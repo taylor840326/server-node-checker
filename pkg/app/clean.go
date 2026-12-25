@@ -1324,7 +1324,24 @@ func (p *cleanPlan) remotePathState(ctx context.Context, rt *cleanRuntime, path 
 }
 
 func (p *cleanPlan) remoteDirInUse(ctx context.Context, rt *cleanRuntime, path string) (bool, error) {
-	script := `if [ -d /proc ]; then for c in /proc/[0-9]*/cmdline; do [ -r "$c" ] || continue; if tr '\0' ' ' < "$c" 2>/dev/null | grep -F -q -e "$1"; then echo INUSE; exit 0; fi; done; echo FREE; else echo UNKNOWN; fi`
+	// The path is passed as an argument, so this shell and its ancestors
+	// (the SSH command wrapper) have the path in their own cmdline: skip the
+	// whole PPID chain before scanning other processes.
+	script := `if [ ! -d /proc ]; then echo UNKNOWN; exit 0; fi
+skip=""
+p=$$
+while [ -n "$p" ] && [ "$p" -gt 1 ]; do
+  skip="$skip $p"
+  p=$(awk '{sub(/^.*\) /, ""); print $2}' "/proc/$p/stat" 2>/dev/null)
+  [ -n "$p" ] || break
+done
+for c in /proc/[0-9]*/cmdline; do
+  pid=${c#/proc/}; pid=${pid%/cmdline}
+  case " $skip " in *" $pid "*) continue;; esac
+  [ -r "$c" ] || continue
+  if tr '\0' ' ' < "$c" 2>/dev/null | grep -F -q -e "$1"; then echo INUSE; exit 0; fi
+done
+echo FREE`
 	res, err := rt.exec.Run(ctx, []string{"sh", "-c", script, "sh", path}, node.RunOptions{Timeout: 30 * time.Second})
 	if err != nil {
 		return false, err

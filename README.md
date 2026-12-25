@@ -7,7 +7,7 @@
 - GitHub 仓库：<https://github.com/taylor840326/server-node-checker>
 - 场景仓库（公开）：<https://github.com/taylor840326/server-node-scenarios>
 - 模块路径：`github.com/taylor840326/server-node-checker`，许可证 Apache-2.0（[LICENSE](LICENSE)）
-- 当前状态：**G0–G5 完成，v0.2.0 已发布**（[Release v0.2.0](https://github.com/taylor840326/server-node-checker/releases/tag/v0.2.0)）：v0.1.0 交付框架 + CPU/内存检查 + Ceph 场景；v0.2.0 新增 `snc clean` 清理命令（系统盘/数据盘/网络检查留待 v2）
+- 当前状态：**G0–G5 完成，v0.2.1 已发布**（[Release v0.2.1](https://github.com/taylor840326/server-node-checker/releases/tag/v0.2.1)）：v0.1.0 交付框架 + CPU/内存检查 + Ceph 场景；v0.2.0 新增 `snc clean` 清理命令；v0.2.1 修复远端清理的在用检测与命令输出流竞态（系统盘/数据盘/网络检查留待 v2）
 
 ## 为什么用它
 
@@ -17,7 +17,7 @@
 - **对交付工程师友好**：多色终端 TUI、单页 Web 控制台（`--web`，Basic Auth）、JSON 状态 API（`/api/v1/status`、SSE `/api/v1/events`）、JSON 报告与终端摘要。
 - **单二进制、少依赖**：`CGO_ENABLED=0` 静态编译，支持 Linux amd64/arm64（Ubuntu 22.04/24.04/26.04、RHEL 8/9/10 及 CentOS/Rocky）。
 
-## 首版范围（v0.1.0，v0.2.0 增量补充）
+## 首版范围（v0.1.0，v0.2.x 增量补充）
 
 | 能力 | 说明 |
 | --- | --- |
@@ -27,7 +27,7 @@
 | 多节点 | `--config nodes.yaml` 指定节点；支持 root 直接执行、普通用户免密 sudo、以及 **sudo 交互密码**（TTY 下掩码输入、仅存内存、可复用全部节点） |
 | 依赖 | `snc deps check|install --scenario ceph [--yes]`；安装优先级：GitHub 预编译静态资产 → apt → dnf(EPEL)；支持 `HTTPS_PROXY`/`HTTP_PROXY` |
 | 呈现 | TUI（bubbletea/lipgloss，英文多色）、`--web` 只读 Web 控制台、状态 API、JSON 报告 + 终端摘要 |
-| 清理（v0.2.0） | `snc clean`：按生成物台账清理报告/日志/拉取场景/本地临时残留；`--remote --config nodes.yaml` 清理远端临时目录，`--tools` 删除 `snc` 新装的工具二进制；`--dry-run` 预览、`--yes` 确认；修改过的文件需 `--force`；系统软件包与 `known_hosts` 永不清理 |
+| 清理（v0.2.0，v0.2.1 修复） | `snc clean`：按生成物台账清理报告/日志/拉取场景/本地临时残留；`--remote --config nodes.yaml` 清理远端临时目录，`--tools` 删除 `snc` 新装的工具二进制；`--dry-run` 预览、`--yes` 确认；修改过的文件需 `--force`；系统软件包与 `known_hosts` 永不清理 |
 | 预留 | `sysdisk` / `datadisk` / `ethernet`（iperf2 全网互打）等场景项已占位，v2 实现 |
 
 ## 安装
@@ -35,7 +35,7 @@
 从 GitHub Release 下载静态二进制（Linux）：
 
 ```bash
-curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.2.0/snc-linux-amd64
+curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.2.1/snc-linux-amd64
 # 或 snc-linux-arm64
 chmod +x snc-linux-amd64
 sudo mv snc-linux-amd64 /usr/local/bin/snc
@@ -46,7 +46,7 @@ snc version
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.2.0" \
+  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.2.1" \
   -o snc ./cmd/snc
 ```
 
@@ -203,7 +203,7 @@ tests/e2e/          容器 e2e 脚本与缩短判定 fixture
 - [前端 Demo](design/demo/index.html)（评审用，模拟数据；真实控制台为 `--web`）
 - [图标资产](design/icon/README.md)（SVG / PNG 16–1024 / ICO / ICNS，`scripts/build-icons.sh` 重新生成）
 
-## 已知限制（v0.2.0）
+## 已知限制（v0.2.1）
 
 - 仅实现 CPU 与内存检查；系统盘/数据盘/网络/RDMA 为 v2 规划（场景中已预留占位）。
 - `snc clean` 只清理有台账记录或能通过内容校验识别的本工具产物；apt/dnf 安装的系统软件包与 `~/.ssh/known_hosts` 永不清理；远端清理需要 `--remote --config nodes.yaml`。
