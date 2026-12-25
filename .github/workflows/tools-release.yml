@@ -108,6 +108,7 @@ jobs:
           set -euo pipefail
           SHA_AMD64="$(grep 'stress-ng-linux-amd64' dist/SHA256SUMS | awk '{print $1}')"
           SHA_ARM64="$(grep 'stress-ng-linux-arm64' dist/SHA256SUMS | awk '{print $1}')"
+          export SHA_AMD64 SHA_ARM64
           python3 - <<'PY'
           import json, os
           path = "tools/manifest.json"
