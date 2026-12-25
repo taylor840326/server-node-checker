@@ -9,12 +9,12 @@ import (
 )
 
 func TestNewStoreDefaults(t *testing.T) {
-	s := NewStore("ceph", "1.0.0", "desc", "fast")
+	s := NewStore("example", "1.0.0", "desc", "fast")
 	snap := s.Snapshot()
 	if snap.SchemaVersion != "1" {
 		t.Errorf("schemaVersion = %q", snap.SchemaVersion)
 	}
-	if snap.Scenario.Name != "ceph" || snap.Scenario.Version != "1.0.0" || snap.Profile != "fast" {
+	if snap.Scenario.Name != "example" || snap.Scenario.Version != "1.0.0" || snap.Profile != "fast" {
 		t.Errorf("scenario/profile = %+v / %q", snap.Scenario, snap.Profile)
 	}
 	if snap.Status.State != RunRunning || snap.Summary.Verdict != "PENDING" {
@@ -23,7 +23,7 @@ func TestNewStoreDefaults(t *testing.T) {
 }
 
 func TestOverallProgress(t *testing.T) {
-	s := NewStore("ceph", "1.0.0", "", "fast")
+	s := NewStore("example", "1.0.0", "", "fast")
 	s.Update(func(snap *Snapshot) {
 		snap.Checks = []CheckInfo{
 			{ID: "a", State: CheckDone},
@@ -37,7 +37,7 @@ func TestOverallProgress(t *testing.T) {
 }
 
 func TestSetRunIDAndDeepCopy(t *testing.T) {
-	s := NewStore("ceph", "1.0.0", "", "fast")
+	s := NewStore("example", "1.0.0", "", "fast")
 	s.SetRunID("20260101-000000-abcd")
 	s.Update(func(snap *Snapshot) {
 		snap.Nodes = []NodeInfo{{Name: "n1", Labels: map[string]string{"arch": "x86_64"}}}
@@ -56,7 +56,7 @@ func TestSetRunIDAndDeepCopy(t *testing.T) {
 }
 
 func TestLogs(t *testing.T) {
-	s := NewStore("ceph", "1.0.0", "", "fast")
+	s := NewStore("example", "1.0.0", "", "fast")
 	s.AddLog("info", "hello")
 	s.Logf("ok", "value=%d", 7)
 	snap := s.Snapshot()
@@ -83,7 +83,7 @@ func TestLogs(t *testing.T) {
 }
 
 func TestSubscribe(t *testing.T) {
-	s := NewStore("ceph", "1.0.0", "", "fast")
+	s := NewStore("example", "1.0.0", "", "fast")
 	ch, cancel := s.Subscribe()
 	s.Update(func(snap *Snapshot) { snap.Status.Message = "x" })
 	select {
@@ -101,7 +101,7 @@ func TestSubscribe(t *testing.T) {
 }
 
 func TestJSONShape(t *testing.T) {
-	s := NewStore("ceph", "1.0.0", "d", "fast")
+	s := NewStore("example", "1.0.0", "d", "fast")
 	data, err := json.Marshal(s.Snapshot())
 	if err != nil {
 		t.Fatal(err)

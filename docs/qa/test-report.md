@@ -41,10 +41,10 @@
 
 | 场景 | 命令要点 | 结果 |
 |---|---|---|
-| FAIL 路径（默认 Ceph 规则，`memory.targetPercent=20`） | `snc check --scenario ceph --yes --no-tui --duration 1m --check-param memory.targetPercent=20 --check-param memory.workers=2` | 退出码 **1**；`FAIL memory`，finding `peak_mem_percent = 62.5 (expected >= 90)`（规则语义：指标须满足 `>= 90` 才通过，故压测目标 20% 时按预期判失败）；`PASS cpu` |
-| PASS 路径（缩短判定 fixture `tests/e2e/ceph-short-criteria.yaml`，加 `--web`） | 同上 + `--criteria ... --web --web-addr 127.0.0.1:8787 --web-user admin --web-password secret` | 退出码 **0**；`connectivity/cpu/memory` 全 PASS；Web：`GET /api/v1/status` 无鉴权 **401**、带 Basic Auth **200**、`GET /` **200**（含 "Server Node Checker"）；最终状态 `passed`；`SIGINT` 后正常退出 |
+| FAIL 路径（默认 Example 规则，`memory.targetPercent=20`） | `snc check --scenario example --yes --no-tui --duration 1m --check-param memory.targetPercent=20 --check-param memory.workers=2` | 退出码 **1**；`FAIL memory`，finding `peak_mem_percent = 62.5 (expected >= 90)`（规则语义：指标须满足 `>= 90` 才通过，故压测目标 20% 时按预期判失败）；`PASS cpu` |
+| PASS 路径（缩短判定 fixture `tests/e2e/example-short-criteria.yaml`，加 `--web`） | 同上 + `--criteria ... --web --web-addr 127.0.0.1:8787 --web-user admin --web-password secret` | 退出码 **0**；`connectivity/cpu/memory` 全 PASS；Web：`GET /api/v1/status` 无鉴权 **401**、带 Basic Auth **200**、`GET /` **200**（含 "Server Node Checker"）；最终状态 `passed`；`SIGINT` 后正常退出 |
 
-记录：`/tmp/snc-e2e-plugin-local4.log`（`e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified, clean verified, plugins verified`）。报告 `dist/e2e/ceph-fail.json`、`dist/e2e/ceph-pass.json` 已人工核对字段与摘要。
+记录：`/tmp/snc-e2e-plugin-local4.log`（`e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified, clean verified, plugins verified`）。报告 `dist/e2e/example-fail.json`、`dist/e2e/example-pass.json` 已人工核对字段与摘要。
 
 ### 2.2 双节点 SSH（`tests/e2e/run-multinode.sh`，提交后加入仓库）
 
@@ -65,7 +65,7 @@
 
 | 检查 | 结果 |
 |---|---|
-| 台账登记 | `artifacts.json` 记录 `/work/dist/e2e/ceph-fail.json`、`/work/dist/e2e/ceph-pass.json`、`scenarios/catalog.yaml`、`scenarios/ceph/scenario.yaml` |
+| 台账登记 | `artifacts.json` 记录 `/work/dist/e2e/example-fail.json`、`/work/dist/e2e/example-pass.json`、`scenarios/catalog.yaml`、`scenarios/example/scenario.yaml` |
 | `snc clean --dry-run --json` | 退出码 **0**；`dryRun: true`、`schemaVersion: "1"`、列出待删报告；`kept: 0`、`errors: 0`；报告与场景目录仍存在（未删除） |
 | `snc clean --yes --json` | 退出码 **0**；删除两份报告与 `/root/.config/snc/scenarios`；台账文件被删除；已安装的 `/usr/local/bin/stress-ng` 与 `/usr/local/bin/snc` 仍可执行（未误删） |
 | 幂等 | 第二次 `snc clean --yes` 输出 `nothing to clean` |
@@ -84,7 +84,7 @@
 | 检查 | 结果 |
 |---|---|
 | 插件仓库 fixture 安装 | 单节点 e2e 内 `snc plugins add /work/dist/e2e/plugins-repo --name ci --yes` 登记本地仓库并下载四个插件（connectivity/cpu/memory/example 的 amd64+arm64 二进制，sha256 按 fixture catalog 校验） |
-| 插件执行 | ceph 检查的 connectivity/cpu/memory 通过外部插件二进制执行（控制节点本地路径，插件 `collect` NDJSON 事件）；e2e 断言与内置时一致（FAIL/PASS 路径、报告与退出码） |
+| 插件执行 | example 检查的 connectivity/cpu/memory 通过外部插件二进制执行（控制节点本地路径，插件 `collect` NDJSON 事件）；e2e 断言与内置时一致（FAIL/PASS 路径、报告与退出码） |
 | 来源展示 | `plugins list` 显示 `SOURCE`/`REPO` 列（`--json` 含 `source`、`repo`、`repoUrl`）；e2e 断言 list 显示仓库来源 |
 | `plugins remove` 不级联删除 | 删除仓库登记后已下载插件二进制仍存在（断言文件保留），`list` 不再列出该仓库插件 |
 | `clean` 清理插件 | `snc clean --yes --plugins --json` 删除已下载插件目录与台账 `plugin` 条目，`kept: 0`、`errors: 0`（默认本地清理类别已包含插件） |
@@ -95,14 +95,14 @@
 
 - 状态快照 schema：`docs/architecture/schemas/status.schema.json`（draft 2020-12）；`go run ./tests/schema/gen_status` 生成的快照经 `python3 jsonschema` 校验通过（CI 中重复执行）。
 - 静态编译：`CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 go build -trimpath` 均成功；CI 执行 `readelf -d | grep NEEDED` 校验（无动态依赖），Release 额外校验无 `INTERP`。
-- 场景仓库：`snc scenarios list --remote`（代理 `127.0.0.1:7890`）返回 ceph；`snc scenarios pull` 拉取 `catalog.yaml` + `ceph/*` 成功；`scenarios show ceph` 输出场景与 criteria 路径。
+- 场景仓库：`snc scenarios list --remote`（代理 `127.0.0.1:7890`）返回 example；`snc scenarios pull` 拉取 `catalog.yaml` + `example/*` 成功；`scenarios show example` 输出场景与 criteria 路径。
 
 ## 4. CI / Release 验证
 
 | 项 | 运行 | 结果 |
 |---|---|---|
 | CI（首次推送，`1cc93ae`） | run `51768093322` | **success**：gofmt / vet / `go test -race -count=1` / amd64+arm64 静态交叉编译（`readelf` 无 NEEDED）/ status schema 校验 / 内嵌 Web 资产检查 |
-| CI（含 e2e job，`6a813b2`） | run `51768970032` | **success**：`test & cross-compile` + `e2e shortened check (ubuntu-latest, sudo path)`；e2e 在 GitHub 托管的 Ubuntu 26.04 amd64（现 runner 镜像）上以非 root 用户通过 `sudo -n` 执行缩短版 ceph 检查并通过报告断言（connectivity/cpu/memory 全 PASS，退出码 0） |
+| CI（含 e2e job，`6a813b2`） | run `51768970032` | **success**：`test & cross-compile` + `e2e shortened check (ubuntu-latest, sudo path)`；e2e 在 GitHub 托管的 Ubuntu 26.04 amd64（现 runner 镜像）上以非 root 用户通过 `sudo -n` 执行缩短版 example 检查并通过报告断言（connectivity/cpu/memory 全 PASS，退出码 0） |
 | Release `v0.1.0` | run `51768970076` | **success**：资产 `snc-linux-amd64`（11,727,032 B，sha256 `0261b1e3f896c55c4019a894791817f3851c9b76d7ee300bdcc75d98ce74b118`）、`snc-linux-arm64`（11,075,768 B，sha256 `e8133e1f95d63cf5f4386a0880e7498ac05d2c9cb0043b90ff2a66512c5cc2b5`）、`SHA256SUMS`；无动态依赖（无 INTERP/NEEDED） |
 | Release `v0.2.0` 首次构建（`62d9583`） | run `51777298508` | **failure**：`TestLocalStartAndStop` 偶发 `lines = []`（`pkg/node`）；修复于 `8a083dc`（见下） |
 | CI（`8a083dc`，含 clean 增量与流修复） | run `51777507649` | **success**：`test & cross-compile` + `e2e shortened check` |
@@ -145,8 +145,8 @@
 
 | 步骤 | 命令 | 结果 |
 |---|---|---|
-| 安装前探测 | `snc deps check --scenario ceph` | 退出码 **1**，`summary: 0 ok · 1 missing · 0 outdated · 0 errors`（`stress-ng` missing） |
-| 安装 | `snc deps install --scenario ceph --yes` | 退出码 **0**；动作 `stress-ng github ok — install -m 0755 <downloaded:stress-ng> /usr/local/bin/stress-ng`；下载经 HTTPS 代理、sha256 与 manifest 一致后安装 |
-| 安装后探测 | `snc deps check --scenario ceph` | 退出码 **0**，`stress-ng 0.18.0 → 0.18.07 OK`；`stress-ng --version` 输出 `stress-ng, version 0.18.07 (gcc 13.3.0, aarch64 Linux ...)`；`--json` 输出 schemaVersion 1 的 deps 结构 |
+| 安装前探测 | `snc deps check --scenario example` | 退出码 **1**，`summary: 0 ok · 1 missing · 0 outdated · 0 errors`（`stress-ng` missing） |
+| 安装 | `snc deps install --scenario example --yes` | 退出码 **0**；动作 `stress-ng github ok — install -m 0755 <downloaded:stress-ng> /usr/local/bin/stress-ng`；下载经 HTTPS 代理、sha256 与 manifest 一致后安装 |
+| 安装后探测 | `snc deps check --scenario example` | 退出码 **0**，`stress-ng 0.18.0 → 0.18.07 OK`；`stress-ng --version` 输出 `stress-ng, version 0.18.07 (gcc 13.3.0, aarch64 Linux ...)`；`--json` 输出 schemaVersion 1 的 deps 结构 |
 
 该验证同时覆盖：`snc scenarios pull --force` 从公开场景仓库拉取、`deps` 从 GitHub Release 下载静态资产并以 manifest sha256 校验、安装到 `/usr/local/bin`、重新探测；代理通过 `HTTPS_PROXY`/`HTTP_PROXY` 传递。

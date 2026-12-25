@@ -133,7 +133,7 @@ func fileExists(p string) bool {
 
 func TestCleanNoYesAndDryRun(t *testing.T) {
 	f := newCleanFixture(t)
-	report := f.write("work/snc-ceph-20261225-100000.json", `{"schemaVersion":"1"}`)
+	report := f.write("work/snc-example-20261225-100000.json", `{"schemaVersion":"1"}`)
 	f.record(artifacts.Entry{Type: artifacts.KindReport, Path: report, RunID: "r1"})
 
 	// Missing --yes prints a preview and exits 2 without deleting anything.
@@ -330,7 +330,7 @@ func TestCleanUnsafePathsAndSymlink(t *testing.T) {
 const cleanScenarioYAML = `apiVersion: snc/v1
 kind: Scenario
 metadata:
-  name: ceph
+  name: example
   version: 1.0.0
   description: test scenario
 spec:
@@ -346,15 +346,15 @@ spec:
 const cleanCatalogYAML = `apiVersion: snc/v1
 kind: Catalog
 scenarios:
-  - name: ceph
+  - name: example
     version: 1.0.0
     description: test
-    path: scenarios/ceph/scenario.yaml
+    path: scenarios/example/scenario.yaml
 `
 
 func writeCleanScenario(t *testing.T, dir string) (sdir string) {
 	t.Helper()
-	sdir = filepath.Join(dir, "ceph")
+	sdir = filepath.Join(dir, "example")
 	if err := os.MkdirAll(sdir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +371,7 @@ func writeCleanScenario(t *testing.T, dir string) (sdir string) {
 	if err := os.WriteFile(filepath.Join(sdir, "criteria-default.yaml"), []byte("apiVersion: snc/v1\nkind: Criteria\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(sdir, "README.md"), []byte("# ceph\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(sdir, "README.md"), []byte("# example\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return sdir
@@ -389,8 +389,8 @@ func oldTime(t *testing.T, paths ...string) {
 
 func TestCleanReportsScan(t *testing.T) {
 	f := newCleanFixture(t)
-	valid := f.write("work/snc-ceph-20261225-100000.json", `{"schemaVersion":"1","runId":"20261225-100000-abcd","tool":{"name":"snc"},"scenario":{"name":"ceph"}}`)
-	invalid := f.write("work/snc-other.json", `{"schemaVersion":"1","runId":"x","tool":{"name":"other"},"scenario":{"name":"ceph"}}`)
+	valid := f.write("work/snc-example-20261225-100000.json", `{"schemaVersion":"1","runId":"20261225-100000-abcd","tool":{"name":"snc"},"scenario":{"name":"example"}}`)
+	invalid := f.write("work/snc-other.json", `{"schemaVersion":"1","runId":"x","tool":{"name":"other"},"scenario":{"name":"example"}}`)
 	badJSON := f.write("work/snc-broken.json", `not json`)
 
 	var out, errw strings.Builder
@@ -495,7 +495,7 @@ func TestCleanTempScan(t *testing.T) {
 	oldTime(t, oldRep)
 
 	// Old .pull-* dir in the scenario dir.
-	oldPull := filepath.Join(f.scenario, ".pull-ceph-123")
+	oldPull := filepath.Join(f.scenario, ".pull-example-123")
 	if err := os.MkdirAll(oldPull, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -774,7 +774,7 @@ func TestCleanUsageErrors(t *testing.T) {
 
 func TestCleanJSONOutput(t *testing.T) {
 	f := newCleanFixture(t)
-	report := f.write("work/snc-ceph-20261225-100000.json", `{"schemaVersion":"1"}`)
+	report := f.write("work/snc-example-20261225-100000.json", `{"schemaVersion":"1"}`)
 	f.record(artifacts.Entry{Type: artifacts.KindReport, Path: report})
 
 	var out, errw strings.Builder
@@ -1095,7 +1095,7 @@ func TestForbiddenLocalPath(t *testing.T) {
 		{"/var/lib/foo", true},
 		{home, true},
 		{filepath.Join(home, ".ssh", "id_rsa"), true},
-		{filepath.Join(home, "reports", "snc-ceph.json"), false},
+		{filepath.Join(home, "reports", "snc-example.json"), false},
 		{ledger, true},
 		{"", true},
 		{filepath.Join(os.TempDir(), "x"), false},
@@ -1117,9 +1117,9 @@ func TestForbiddenLocalPathRootHome(t *testing.T) {
 		{"/root", true},
 		{"/root/.ssh/id_rsa", true},
 		{"/root/.gnupg/secring.gpg", true},
-		{"/root/.config/snc/scenarios/ceph/scenario.yaml", false},
+		{"/root/.config/snc/scenarios/example/scenario.yaml", false},
 		{"/root/.config/snc/scenarios/catalog.yaml", false},
-		{"/root/reports/snc-ceph.json", false},
+		{"/root/reports/snc-example.json", false},
 		{ledger, true},
 		{"/etc/hosts", true},
 	}

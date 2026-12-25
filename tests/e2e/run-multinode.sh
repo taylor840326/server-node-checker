@@ -21,7 +21,7 @@ export GOPATH="$ROOT/.gopath" GOMODCACHE="$ROOT/.gopath/pkg/mod" GOCACHE="$ROOT/
 NET=snc-e2e-net
 WORKER=snc-e2e-w1
 rm -rf dist/e2e/multi && mkdir -p dist/e2e/multi
-rm -f dist/e2e/ceph-multi.json
+rm -f dist/e2e/example-multi.json
 if [ ! -d dist/e2e/scenarios-repo/.git ]; then
   echo "==> cloning scenario repository"
   rm -rf dist/e2e/scenarios-repo
@@ -83,7 +83,7 @@ if docker exec "$WORKER" sh -c 'ls -d /tmp/snc-* >/dev/null 2>&1'; then
 fi
 python3 - <<'PY'
 import json
-r = json.load(open("dist/e2e/ceph-multi.json"))
+r = json.load(open("dist/e2e/example-multi.json"))
 assert r["exitCode"] == 0 and r["verdict"] == "PASS", (r["exitCode"], r["verdict"])
 assert len(r["nodes"]) == 2 and all(n["state"] == "online" for n in r["nodes"]), r["nodes"]
 cpu = next(c for c in r["checks"] if c["id"] == "cpu")

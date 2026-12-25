@@ -8,11 +8,11 @@
 - 场景仓库（公开）：<https://github.com/taylor840326/server-node-scenarios>
 - 插件仓库（公开）：<https://github.com/taylor840326/server-node-checker-plugins>（`connectivity`、`cpu`、`memory`、`example` 源码 + `plugins-v*` Release 插件二进制）
 - 模块路径：`github.com/taylor840326/server-node-checker`，许可证 Apache-2.0（[LICENSE](LICENSE)）
-- 当前状态：**G0–G5 完成，v0.3.0 已发布**（[Release v0.3.0](https://github.com/taylor840326/server-node-checker/releases/tag/v0.3.0)）：v0.1.0 交付框架 + CPU/内存检查 + Ceph 场景；v0.2.0 新增 `snc clean` 清理命令；v0.2.1 修复远端清理的在用检测与命令输出流竞态；v0.3.0 将插件拆分为独立仓库，新增外部插件协议 v1、`snc plugins add/update/remove/list` 与插件仓库管理（系统盘/数据盘/网络检查留待 v2）
+- 当前状态：**G0–G5 完成，v0.3.0 已发布**（[Release v0.3.0](https://github.com/taylor840326/server-node-checker/releases/tag/v0.3.0)）：v0.1.0 交付框架 + CPU/内存检查 + Example 场景；v0.2.0 新增 `snc clean` 清理命令；v0.2.1 修复远端清理的在用检测与命令输出流竞态；v0.3.0 将插件拆分为独立仓库，新增外部插件协议 v1、`snc plugins add/update/remove/list` 与插件仓库管理（系统盘/数据盘/网络检查留待 v2）
 
 ## 为什么用它
 
-- **场景驱动**：同一套插件按不同场景（如 Ceph）的标准评判；场景和默认判定规则放在独立公开仓库 `server-node-scenarios`，不重新发版即可更新。
+- **场景驱动**：同一套插件按不同场景（如 Example）的标准评判；场景和默认判定规则放在独立公开仓库 `server-node-scenarios`，不重新发版即可更新。
 - **一条命令多节点**：控制节点通过纯 Go SSH（不依赖系统 ssh）分发自身二进制并在节点上执行检查，控制节点自身参与检查。
 - **插件即检查项**：插件 = 一个硬件检查项（CPU、内存、系统盘、数据盘、以太网、RDMA…），最小能力为 `Collect → Analyze → Judge`；支持通用指标规则引擎，也允许插件自定义判定。插件实现独立成仓库、按需从插件仓库（官方或私有/定制）拉取预编译二进制并在目标节点本地执行。
 - **对交付工程师友好**：多色终端 TUI、单页 Web 控制台（`--web`，Basic Auth）、JSON 状态 API（`/api/v1/status`、SSE `/api/v1/events`）、JSON 报告与终端摘要。
@@ -25,9 +25,9 @@
 | 框架 | 插件协议 v1（外部静态二进制 + stdio NDJSON）、场景/评判 YAML、规则引擎（`== != > >= < <= in not_in between`、缺失策略、来源可追溯）、状态快照与事件总线、报告、退出码 `0/1/2` |
 | 插件（独立仓库） | `server-node-checker-plugins` 提供 `connectivity`（SSH 免密/提权/二进制分发预检）、`cpu`（stress-ng 全核压测，判定计算错误）、`memory`（stress-ng 填充整机 MemTotal 的 90%，持续换页，判定计算错误与 OOM）与 `example`；`snc plugins add/update/remove/list` 管理插件仓库与来源 |
 | 外部插件管理（v0.3.0） | 默认预置官方仓库 `official`；支持添加私有/定制仓库（`snc plugins add <owner/repo|URL|local-dir> --yes`）、`update` 刷新、`remove` 只删登记与 catalog（不级联删已下载文件）、`list` 输出 `SOURCE/REPO`；下载需 `--yes`；多仓库同名冲突报错；二进制在每个目标节点本地分发并校验 sha256 执行 |
-| 场景 | `ceph`（`fast` 1h / `durable` 24h，均可 `--duration` 或场景内覆盖） |
+| 场景 | `example`（`fast` 1h / `durable` 24h，均可 `--duration` 或场景内覆盖） |
 | 多节点 | `--config nodes.yaml` 指定节点；支持 root 直接执行、普通用户免密 sudo、以及 **sudo 交互密码**（TTY 下掩码输入、仅存内存、可复用全部节点） |
-| 依赖 | `snc deps check|install --scenario ceph [--yes]`；安装优先级：GitHub 预编译静态资产 → apt → dnf(EPEL)；支持 `HTTPS_PROXY`/`HTTP_PROXY` |
+| 依赖 | `snc deps check|install --scenario example [--yes]`；安装优先级：GitHub 预编译静态资产 → apt → dnf(EPEL)；支持 `HTTPS_PROXY`/`HTTP_PROXY` |
 | 呈现 | TUI（bubbletea/lipgloss，英文多色）、`--web` 只读 Web 控制台、状态 API、JSON 报告 + 终端摘要 |
 | 清理（v0.2.0，v0.2.1 修复，v0.3.0 默认含插件） | `snc clean`：按生成物台账清理报告/日志/拉取场景/插件二进制与缓存/本地临时残留；`--remote --config nodes.yaml` 清理远端临时目录，`--tools` 删除 `snc` 新装的工具二进制；`--dry-run` 预览、`--yes` 确认；修改过的文件需 `--force`；系统软件包与 `known_hosts` 永不清理 |
 | 预留 | `sysdisk` / `datadisk` / `ethernet`（iperf2 全网互打）等场景项已占位，v2 实现 |
@@ -58,7 +58,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
 # 1. 拉取场景（默认从公开仓库 server-node-scenarios 拉取到 ~/.config/snc/scenarios）
 snc scenarios pull
 snc scenarios list
-snc scenarios show ceph
+snc scenarios show example
 
 # 2. 拉取插件仓库（默认官方仓库 official → 独立仓库 server-node-checker-plugins），列出插件
 snc plugins update --yes
@@ -66,14 +66,14 @@ snc plugins list --deps
 snc plugins add <owner/repo|URL|local-dir> --name myplugins --yes   # 可选：定制/私有插件仓库
 
 # 3. 检查/安装节点依赖（按场景启用的插件推导，如 stress-ng >= 0.18.0）
-snc deps check  --scenario ceph
-snc deps install --scenario ceph --yes
+snc deps check  --scenario example
+snc deps install --scenario example --yes
 
 # 4. 执行检查（压测类操作必须显式 --yes）
-snc check --scenario ceph --yes
-snc check --scenario ceph --yes --duration 1m --no-tui   # 缩短验证
-snc check --scenario ceph --yes --config nodes.yaml --profile durable
-snc check --scenario ceph --yes --web --web-addr 127.0.0.1:8787
+snc check --scenario example --yes
+snc check --scenario example --yes --duration 1m --no-tui   # 缩短验证
+snc check --scenario example --yes --config nodes.yaml --profile durable
+snc check --scenario example --yes --web --web-addr 127.0.0.1:8787
 
 # 5. 清理本工具生成的产物（先预览，再确认；真删必须 --yes）
 snc clean --dry-run
@@ -132,7 +132,7 @@ snc clean --dry-run                     # 默认本地类别包含插件（--plu
 server-node-scenarios/
 ├── catalog.yaml                     # 场景目录：name / version / path / minSncVersion
 └── scenarios/
-    └── ceph/
+    └── example/
         ├── scenario.yaml            # 场景定义：checks、profile 时长、插件选项
         ├── criteria-default.yaml    # 默认评判规则（可被 --criteria 覆盖）
         └── README.md
@@ -164,7 +164,7 @@ server-node-scenarios/
 
 ## 外部工具与依赖分发
 
-- CPU/内存检查依赖 `stress-ng >= 0.18.0`。`snc deps install --scenario ceph --yes` 会按顺序尝试：GitHub Release 静态资产（本仓库 `tools-stress-ng-<ver>`，带 sha256 校验）→ `apt` → `dnf`（RHEL 允许 EPEL）。也可在 `snc check` 时用 `--install-deps --yes` 自动安装。
+- CPU/内存检查依赖 `stress-ng >= 0.18.0`。`snc deps install --scenario example --yes` 会按顺序尝试：GitHub Release 静态资产（本仓库 `tools-stress-ng-<ver>`，带 sha256 校验）→ `apt` → `dnf`（RHEL 允许 EPEL）。也可在 `snc check` 时用 `--install-deps --yes` 自动安装。
 - 静态资产清单维护在 [tools/manifest.json](tools/manifest.json)，由 `.github/workflows/tools-release.yml` 构建（amd64/arm64）并回填校验和；构建脚本 `scripts/build-stress-ng.sh`。
 - 所有依赖安装写入 `/usr/local/bin`（`--install-dir` 可改），临时目录与下载内容原子替换；支持 `HTTP_PROXY`/`HTTPS_PROXY`。
 

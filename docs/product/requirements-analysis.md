@@ -16,13 +16,13 @@
 
 ### 1.1 背景
 
-服务器（尤其是 Ceph 存储节点）在部署上线前，需要确认硬件、内核、网络、存储等环境满足应用运行要求。现状是检查项分散、命令不统一、结果难追溯。需要一个 **ALL IN ONE** 的部署前硬件环境检查命令行工具：在控制节点上对其他节点发起检查，汇总展示进度与结果。
+服务器（尤其是 Example 存储节点）在部署上线前，需要确认硬件、内核、网络、存储等环境满足应用运行要求。现状是检查项分散、命令不统一、结果难追溯。需要一个 **ALL IN ONE** 的部署前硬件环境检查命令行工具：在控制节点上对其他节点发起检查，汇总展示进度与结果。
 
 ### 1.2 产品目标
 
 1. 一个静态编译的 Linux 单二进制 `snc`，**框架 + 插件**结构；插件负责一类硬件检查项（采集 → 分析 → 判定）。
 2. 首版实现 **CPU 检查** 与 **内存检查**，每项支持 **快速验证（fast）** 与 **耐久验证（durable）** 两档，时长可定制。
-3. 首版内置 **Ceph 场景**（规划包含 CPU、内存、系统盘、数据盘、网络；v1 仅启用 CPU、内存）。
+3. 首版内置 **Example 场景**（规划包含 CPU、内存、系统盘、数据盘、网络；v1 仅启用 CPU、内存）。
 4. 多节点：控制节点通过 SSH 编排，`snc` 由控制节点分发，**控制节点也参与检查**。
 5. 三种呈现方式：**多色终端 TUI**、**状态 API**、**单页 Web**（`--web` 显式开启，基础鉴权）；界面统一英文。
 6. 输出终端摘要 + JSON 报告，退出码 `0/1/2`。
@@ -64,10 +64,10 @@
 
 ### 3.2 典型流程
 
-1. 工程师准备场景（`snc scenarios pull ceph` 或 `git clone` 场景仓库）与节点清单 `nodes.yaml`，确保 SSH 密钥免密登录已配置。
+1. 工程师准备场景（`snc scenarios pull example` 或 `git clone` 场景仓库）与节点清单 `nodes.yaml`，确保 SSH 密钥免密登录已配置。
 2. 在控制节点执行：
    ```bash
-   snc check --scenario ceph --config nodes.yaml --profile fast --web --yes
+   snc check --scenario example --config nodes.yaml --profile fast --web --yes
    ```
 3. 工具依次执行：前置检查（SSH 免密 / sudo / 依赖）→ CPU 压测 → 内存压测 → 汇总。
 4. 终端 TUI 实时展示；浏览器打开 `http://127.0.0.1:8787`（Basic Auth）可看到同一份状态。
@@ -97,7 +97,7 @@
 | D-03 | 每个检查项支持 **fast / durable** 两种类型，参数开关切换 | fast 默认 1h 可定制；durable 默认 24h 可定制 |
 | D-04 | **CPU 检查**：每个节点用 stress-ng 打满 CPU，设定时长内无计算错误即通过 | |
 | D-05 | **内存检查**：用 stress-ng 把内存占用推到 90% 且数据持续更替，设定时长内无计算错误即通过 | |
-| D-06 | 首版内置 **Ceph 场景**（规划含 CPU、内存、系统盘、数据盘、网络测试项）；v1 先实现 CPU、内存 | 系统盘/数据盘/网络在场景中预留 |
+| D-06 | 首版内置 **Example 场景**（规划含 CPU、内存、系统盘、数据盘、网络测试项）；v1 先实现 CPU、内存 | 系统盘/数据盘/网络在场景中预留 |
 | D-07 | 插件编译进单二进制；同时留出插件协议方便第三方开发 | 暂不做运行时外部加载 |
 | D-08 | 控制节点通过 SSH 编排所有节点 | 节点清单见 D-32（`-N` 已去掉，只通过 `--config nodes.yaml` 提供） |
 | D-09 | `snc` 由控制节点分发；**控制节点也参与检查** | |
@@ -264,7 +264,7 @@
 - 代理：下载走 Go `http.ProxyFromEnvironment`（`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`）；apt/dnf 调用时透传代理环境变量（含 `sudo` 场景）。
 - `deps check`：只读探测，退出码 0 全部满足 / 1 有 MISSING/OLD/平台不支持 / 2 执行异常；`deps install`：退出码 0 全部满足 / 1 部分安装失败 / 2 执行异常（含缺 `--yes`）。
 - 运行检查时依赖缺失的默认行为：`check` 报错退出 2 并提示 `snc deps install --scenario <name> ...`；`--install-deps --yes` 时自动安装（已确认保留，D-28）。
-- **验收**：OrbStack Ubuntu 节点删掉 stress-ng 后，`snc deps check --scenario ceph` 能检出、`snc deps install --scenario ceph --yes` 能装回；场景引用未知插件时给出明确报错；GitHub 资产路径在有资产时可用。
+- **验收**：OrbStack Ubuntu 节点删掉 stress-ng 后，`snc deps check --scenario example` 能检出、`snc deps install --scenario example --yes` 能装回；场景引用未知插件时给出明确报错；GitHub 资产路径在有资产时可用。
 
 ### FR-12 安全与确认【v1】
 
@@ -285,7 +285,7 @@
 ### FR-14 场景与评判配置【v1】
 
 - 场景维护在**独立 GitHub 公开仓库** `server-node-scenarios`（D-22、D-33），不内嵌进 `snc`；场景文件结构 `scenarios/<name>/scenario.yaml` + `criteria-default.yaml` + 仓库根 `catalog.yaml`（详见 `cli-reference.md` §8）。
-- Ceph 场景（v1 首版，存放在场景仓库）：`connectivity`、`cpu`、`memory` 启用；`system-disk`、`data-disk`、`ethernet` 预留禁用；fast/durable 默认时长；每项通过 `plugin` 字段引用插件（v0.3.0 起插件实现位于独立仓库 `server-node-checker-plugins`，首次使用前需 `snc plugins update --yes`）。
+- Example 场景（v1 首版，存放在场景仓库）：`connectivity`、`cpu`、`memory` 启用；`system-disk`、`data-disk`、`ethernet` 预留禁用；fast/durable 默认时长；每项通过 `plugin` 字段引用插件（v0.3.0 起插件实现位于独立仓库 `server-node-checker-plugins`，首次使用前需 `snc plugins update --yes`）。
 - `--scenario <name>` 解析顺序：直接文件路径 → `--scenario-dir` → `SNC_SCENARIO_DIR` → `./scenarios` → `~/.config/snc/scenarios`；未找到或 `minSncVersion` 不满足 → 退出 2 并提示拉取方式。
 - 用户可用 YAML 覆盖场景与 criteria；规则优先级：插件默认 < 场景 < 用户 criteria。
 - 规则操作符：`==`、`!=`、`>`、`>=`、`<`、`<=`、`in`、区间；必需指标缺失按 ERROR 处理【提案】。
@@ -345,7 +345,7 @@
 - **注册表与缓存路径（D-53）**：注册表 `$XDG_CONFIG_HOME/snc/plugins/repos.yaml`（默认 `~/.config/snc/plugins/repos.yaml`）；catalog 与二进制缓存 `$XDG_DATA_HOME/snc/plugins/<repo>/...`（默认 `~/.local/share/snc/plugins/`）；不再支持 `SNC_PLUGIN_PATH`；同一本地用户的仓库/缓存共享，不按 SSH 目标用户区分（D-58）。
 - **解析与安全**：场景 check 的 `plugin` 字段在已登记仓库的 catalog 中按名解析（未知/多仓库冲突 → 退出 2，提示 `snc plugins update --yes` 与 `snc plugins list`）；`add`/`update` 原子写入、sha256 必须匹配、失败回滚本次写入的文件与台账；仓库不可达/catalog 非法/校验失败时保留旧缓存并退出 2，不做部分写入；`plugins remove` 后插件立即从解析结果中消失（旧二进制留在磁盘直到 `snc clean`）。
 - **生成物台账**：下载的插件二进制与 `catalog.yaml` 以 `type=plugin` 登记，`snc clean` 默认清理未修改且哈希一致的插件文件，修改过的默认保留、`--force` 才删。
-- **验收**：`snc plugins add`（本地/远程仓库）→ `list --json` 显示来源仓库 → `check --scenario ceph` 使用外部 connectivity/cpu/memory 插件在本地/多节点 e2e 跑通并清理远端临时目录；`plugins update` 更新 catalog/二进制；`plugins remove` 保留已下载文件且 `snc clean` 可清理；缺少 `--yes` 退出 2；独立插件仓库 CI 与 `plugins-v*` Release 资产/校验和可下载验证。
+- **验收**：`snc plugins add`（本地/远程仓库）→ `list --json` 显示来源仓库 → `check --scenario example` 使用外部 connectivity/cpu/memory 插件在本地/多节点 e2e 跑通并清理远端临时目录；`plugins update` 更新 catalog/二进制；`plugins remove` 保留已下载文件且 `snc clean` 可清理；缺少 `--yes` 退出 2；独立插件仓库 CI 与 `plugins-v*` Release 资产/校验和可下载验证。
 
 ---
 
@@ -406,7 +406,7 @@
 ## 9. 首版验收标准（Definition of Done）
 
 1. **构建**：`linux/amd64` 与 `linux/arm64` 静态二进制产出；`snc version` 正常；无 CGO 动态依赖。
-2. **功能**：框架 + CPU 检查 + 内存检查 + Ceph 场景 + fast/durable + 自定义时长 + 评判分层 + `--config nodes.yaml` 节点清单 + 控制节点参与 + 场景仓库子命令。
+2. **功能**：框架 + CPU 检查 + 内存检查 + Example 场景 + fast/durable + 自定义时长 + 评判分层 + `--config nodes.yaml` 节点清单 + 控制节点参与 + 场景仓库子命令。
 3. **多节点**：OrbStack 两台及以上 Linux 节点经真实 SSH 跑通一次完整检查（时长缩短）；SSH 免密/sudo 不满足时终止并给出提示。
 4. **界面**：TUI（多色、实时）、`--web` 单页（英文、Basic Auth、与 Demo 风格一致）、`/api/v1/status` 与 `/api/v1/events`。
 5. **报告**：JSON 报告通过 schema 校验，含证据与规则来源；退出码 0/1/2 验证。
@@ -497,7 +497,7 @@
 | 12. GitHub 仓库预编译静态工具，默认 /usr/local/bin | FR-11、FR-15 | v1 |
 | 13. Ubuntu 22.04+/RHEL 8+ | NFR-03、D-19 | v1 |
 | 用户补充：fast/durable、1h/24h、CPU/内存检查方式 | FR-04、FR-05、FR-06 | v1 |
-| 用户补充：Ceph 场景 | FR-14 | v1（CPU/内存） |
+| 用户补充：Example 场景 | FR-14 | v1（CPU/内存） |
 | 用户补充：插件内编译 + 公开协议 | FR-03 | v1 |
 | 用户补充：`-N` 逗号/文件、控制节点参与、分发 | FR-01、FR-02 | v1 |
 | 用户补充：全互联、串行、iperf2、端口可改、RDMA 设备表 | FR-13 | 预留（v2） |

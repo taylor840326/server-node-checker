@@ -12,9 +12,9 @@ const validScenario = `
 apiVersion: snc/v1
 kind: Scenario
 metadata:
-  name: ceph
+  name: example
   version: 1.0.0
-  description: Ceph storage node pre-deployment hardware check
+  description: Example storage node pre-deployment hardware check
   minSncVersion: v0.1.0
 spec:
   defaultProfile: fast
@@ -47,7 +47,7 @@ func TestParseValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if sc.Metadata.Name != "ceph" || sc.Spec.DefaultProfile != "fast" {
+	if sc.Metadata.Name != "example" || sc.Spec.DefaultProfile != "fast" {
 		t.Fatalf("unexpected scenario: %+v", sc.Metadata)
 	}
 	if len(sc.Spec.Checks) != 4 {
@@ -69,7 +69,7 @@ func TestParseInvalid(t *testing.T) {
 		"bad apiVersion": strings.Replace(validScenario, "apiVersion: snc/v1", "apiVersion: v2", 1),
 		"bad kind":       strings.Replace(validScenario, "kind: Scenario", "kind: Thing", 1),
 		"unknown field":  strings.Replace(validScenario, "  defaultProfile: fast", "  defaultProfile: fast\n  bogus: 1", 1),
-		"no name":        strings.Replace(validScenario, "  name: ceph\n", "", 1),
+		"no name":        strings.Replace(validScenario, "  name: example\n", "", 1),
 		"no version":     strings.Replace(validScenario, "  version: 1.0.0\n", "", 1),
 		"no profiles": strings.Replace(validScenario,
 			"  profiles:\n    fast:    { defaultDuration: 1h }\n    durable: { defaultDuration: 24h }\n", "  profiles: {}\n", 1),
@@ -178,9 +178,9 @@ func writeScenarioTree(t *testing.T, dir, name string) string {
 
 func TestResolveByNameAndPath(t *testing.T) {
 	dir := t.TempDir()
-	want := writeScenarioTree(t, dir, "ceph")
+	want := writeScenarioTree(t, dir, "example")
 
-	got, searched, err := Resolve("ceph", dir)
+	got, searched, err := Resolve("example", dir)
 	if err != nil {
 		t.Fatalf("Resolve by name: %v", err)
 	}
@@ -209,10 +209,10 @@ func TestResolveByNameAndPath(t *testing.T) {
 
 func TestListLocal(t *testing.T) {
 	dir := t.TempDir()
-	writeScenarioTree(t, dir, "ceph")
+	writeScenarioTree(t, dir, "example")
 	// Flat layout <name>.yaml
 	flat := filepath.Join(dir, "flat.yaml")
-	flatDoc := strings.Replace(validScenario, "name: ceph", "name: flat", 1)
+	flatDoc := strings.Replace(validScenario, "name: example", "name: flat", 1)
 	if err := os.WriteFile(flat, []byte(flatDoc), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -224,8 +224,8 @@ func TestListLocal(t *testing.T) {
 	for _, e := range entries {
 		names[e.Name] = e
 	}
-	if _, ok := names["ceph"]; !ok {
-		t.Errorf("ceph not listed: %+v", entries)
+	if _, ok := names["example"]; !ok {
+		t.Errorf("example not listed: %+v", entries)
 	}
 	if _, ok := names["flat"]; !ok {
 		t.Errorf("flat not listed: %+v", entries)

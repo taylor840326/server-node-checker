@@ -4,7 +4,7 @@
 apiVersion: snc/v1
 kind: Criteria
 metadata:
-  name: ceph-short-e2e
+  name: example-short-e2e
 spec:
   checks:
     memory:

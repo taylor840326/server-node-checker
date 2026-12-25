@@ -108,15 +108,15 @@ spec:
 
 func TestRemoteLocalFetchAndPull(t *testing.T) {
 	repo := t.TempDir()
-	writeScenarioDir(t, repo, "ceph")
+	writeScenarioDir(t, repo, "example")
 	catalog := `apiVersion: snc/v1
 kind: Catalog
 scenarios:
-  - name: ceph
+  - name: example
     version: 1.0.0
     description: test scenario
     minSncVersion: v0.1.0
-    path: scenarios/ceph/scenario.yaml
+    path: scenarios/example/scenario.yaml
 `
 	if err := os.WriteFile(filepath.Join(repo, "catalog.yaml"), []byte(catalog), 0o644); err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ scenarios:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cat.Scenarios) != 1 || cat.Scenarios[0].Name != "ceph" || len(raw) == 0 {
+	if len(cat.Scenarios) != 1 || cat.Scenarios[0].Name != "example" || len(raw) == 0 {
 		t.Errorf("FetchCatalog = %+v", cat)
 	}
 
@@ -139,17 +139,17 @@ scenarios:
 	if err != nil {
 		t.Fatalf("Pull all: %v", err)
 	}
-	if len(pulled) != 1 || pulled[0] != "ceph" {
+	if len(pulled) != 1 || pulled[0] != "example" {
 		t.Errorf("pulled = %v", pulled)
 	}
-	if _, err := os.Stat(filepath.Join(target, "ceph", "scenario.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(target, "example", "scenario.yaml")); err != nil {
 		t.Errorf("pulled scenario missing: %v", err)
 	}
 	// Refuses to overwrite without force.
-	if _, err := r.Pull(ctx, []string{"ceph"}, target, false); err == nil || !strings.Contains(err.Error(), "already exists") {
+	if _, err := r.Pull(ctx, []string{"example"}, target, false); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Errorf("Pull without force error = %v", err)
 	}
-	if _, err := r.Pull(ctx, []string{"ceph"}, target, true); err != nil {
+	if _, err := r.Pull(ctx, []string{"example"}, target, true); err != nil {
 		t.Errorf("Pull with force: %v", err)
 	}
 	// Unknown scenario names are rejected.

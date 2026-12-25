@@ -16,7 +16,7 @@ import (
 
 func newTestServer(t *testing.T) (*Server, *state.Store) {
 	t.Helper()
-	store := state.NewStore("ceph", "1.0.0", "demo", "fast")
+	store := state.NewStore("example", "1.0.0", "demo", "fast")
 	srv := New(store, Options{User: "admin", Password: "s3cret", Addr: "127.0.0.1:0"})
 	return srv, store
 }
@@ -95,7 +95,7 @@ func TestAuth(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
 		t.Fatal(err)
 	}
-	if snap.Scenario.Name != "ceph" || snap.SchemaVersion != "1" {
+	if snap.Scenario.Name != "example" || snap.SchemaVersion != "1" {
 		t.Errorf("snapshot = %+v", snap)
 	}
 	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
@@ -181,7 +181,7 @@ func TestRateLimit(t *testing.T) {
 }
 
 func TestEventsSSE(t *testing.T) {
-	store := state.NewStore("ceph", "1.0.0", "demo", "fast")
+	store := state.NewStore("example", "1.0.0", "demo", "fast")
 	srv := New(store, Options{User: "admin", Password: "s3cret"})
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -228,13 +228,13 @@ func TestEventsSSE(t *testing.T) {
 		t.Fatalf("first SSE event = %q / %q", event, data)
 	}
 	var snap state.Snapshot
-	if err := json.Unmarshal([]byte(data), &snap); err != nil || snap.Scenario.Name != "ceph" {
+	if err := json.Unmarshal([]byte(data), &snap); err != nil || snap.Scenario.Name != "example" {
 		t.Errorf("SSE snapshot = %q (%v)", data, err)
 	}
 }
 
 func TestAuthDisabledWhenPasswordEmpty(t *testing.T) {
-	store := state.NewStore("ceph", "1.0.0", "", "fast")
+	store := state.NewStore("example", "1.0.0", "", "fast")
 	srv := New(store, Options{})
 	if rec := doReq(t, srv.Handler(), http.MethodGet, "/api/v1/status", false); rec.Code != http.StatusOK {
 		t.Errorf("no-password status = %d", rec.Code)

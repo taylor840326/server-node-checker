@@ -132,21 +132,21 @@ snc check --scenario <name> [--config nodes.yaml] [--criteria custom.yaml] [flag
 
 ```bash
 # 单节点本地快速检查：fast 档默认 1h，这里覆盖为 30m
-snc check --scenario ceph --duration 30m --yes
+snc check --scenario example --duration 30m --yes
 
 # 3 节点 + 自定义节点配置 + 自定义评判 + Web 控制台
-snc check --scenario ceph --config nodes.yaml --criteria custom.yaml \
+snc check --scenario example --config nodes.yaml --criteria custom.yaml \
   --profile fast --web --yes --output ./reports/
 
 # 使用 --config 清单、durable 档但只跑 2h，关闭 TUI 便于 CI，报告输出到 stdout
-snc check --scenario ceph --config nodes.yaml --profile durable --duration 2h \
+snc check --scenario example --config nodes.yaml --profile durable --duration 2h \
   --yes --no-tui --output -
 
 # 只预览执行计划（不发 SSH、不压测）
-snc check --scenario ceph --config nodes.yaml --dry-run
+snc check --scenario example --config nodes.yaml --dry-run
 
 # 直接使用场景文件路径
-snc check --scenario ./server-node-scenarios/scenarios/ceph/scenario.yaml --config nodes.yaml --yes
+snc check --scenario ./server-node-scenarios/scenarios/example/scenario.yaml --config nodes.yaml --yes
 ```
 
 ## 4. `snc deps check` / `snc deps install`
@@ -207,7 +207,7 @@ snc deps install --scenario <name> [--config nodes.yaml] [--yes] [flags]
 ```json
 {
   "schemaVersion": "1",
-  "scenario": "ceph",
+  "scenario": "example",
   "plugins": ["cpu", "memory"],
   "dependencies": [{ "name": "stress-ng", "minVersion": "0.18.0" }],
   "nodes": [
@@ -230,13 +230,13 @@ snc deps install --scenario <name> [--config nodes.yaml] [--yes] [flags]
 ### 4.6 示例
 
 ```bash
-# 查看 ceph 场景（由插件名推导）所需依赖在 3 个节点上的状态
-snc deps check --scenario ceph --config nodes.yaml
-snc deps check --scenario ceph --config nodes.yaml --json
+# 查看 example 场景（由插件名推导）所需依赖在 3 个节点上的状态
+snc deps check --scenario example --config nodes.yaml
+snc deps check --scenario example --config nodes.yaml --json
 
 # 安装依赖：先 dry-run 看命令，再执行
-snc deps install --scenario ceph --config nodes.yaml --dry-run
-snc deps install --scenario ceph --config nodes.yaml --yes
+snc deps install --scenario example --config nodes.yaml --dry-run
+snc deps install --scenario example --config nodes.yaml --yes
 ```
 
 ## 5. `snc plugins`（v1.2：仓库管理与插件列表）
@@ -339,9 +339,9 @@ snc scenarios list [--scenario-dir <dir>] [--json] [--remote] [--repo <url>]
 {
   "schemaVersion": "1",
   "scenarios": [
-    { "name": "ceph", "version": "1.0.0", "source": "local",
-      "path": "~/.config/snc/scenarios/ceph/scenario.yaml",
-      "description": "Ceph storage node pre-deployment hardware check" }
+    { "name": "example", "version": "1.0.0", "source": "local",
+      "path": "~/.config/snc/scenarios/example/scenario.yaml",
+      "description": "Example storage node pre-deployment hardware check" }
   ]
 }
 ```
@@ -387,7 +387,7 @@ snc v0.1.0 (commit 1a2b3c4, built 2026-12-25T17:00:00Z, go1.27.1 linux/amd64)
 server-node-scenarios/
 ├── catalog.yaml                     # 场景索引
 ├── scenarios/
-│   └── ceph/
+│   └── example/
 │       ├── scenario.yaml            # 场景定义：档位、检查项、插件名、参数
 │       ├── criteria-default.yaml    # 该场景的默认评判规则
 │       └── README.md
@@ -400,22 +400,22 @@ server-node-scenarios/
 apiVersion: snc/v1
 kind: Catalog
 scenarios:
-  - name: ceph
+  - name: example
     version: 1.0.0
-    description: Ceph storage node pre-deployment hardware validation
+    description: Example storage node pre-deployment hardware validation
     minSncVersion: v0.1.0
-    path: scenarios/ceph/scenario.yaml
+    path: scenarios/example/scenario.yaml
 ```
 
-`scenarios/ceph/scenario.yaml`：
+`scenarios/example/scenario.yaml`：
 
 ```yaml
 apiVersion: snc/v1
 kind: Scenario
 metadata:
-  name: ceph
+  name: example
   version: 1.0.0
-  description: Ceph storage node pre-deployment hardware check
+  description: Example storage node pre-deployment hardware check
   minSncVersion: v0.1.0
 spec:
   defaultProfile: fast
@@ -536,8 +536,8 @@ nodes:
 
 ```bash
 # 1) 环境准备：拉取场景定义（或 git clone 场景仓库）
-snc scenarios pull ceph
-snc scenarios show ceph
+snc scenarios pull example
+snc scenarios show example
 
 # 2) 查看/安装插件（外部插件来自插件仓库；首次使用先拉取官方仓库）
 snc plugins list --deps
@@ -545,11 +545,11 @@ snc plugins update --yes
 snc plugins list --json
 
 # 3) 检查节点依赖（只读）→ 需要时安装
-snc deps check   --scenario ceph --config nodes.yaml
-snc deps install --scenario ceph --config nodes.yaml --yes
+snc deps check   --scenario example --config nodes.yaml
+snc deps install --scenario example --config nodes.yaml --yes
 
 # 4) 执行检查
-snc check --scenario ceph --config nodes.yaml --criteria custom.yaml \
+snc check --scenario example --config nodes.yaml --criteria custom.yaml \
   --profile fast --web --yes --output ./reports/
 
 # 5) 清理本工具生成的产物（先预览，再确认）

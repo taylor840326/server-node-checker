@@ -357,7 +357,7 @@
   <div class="top-right">
     <div class="chip"><span class="live-dot" id="liveDot"></span><span id="liveText">LIVE</span></div>
     <div class="chip"><span class="k">RUN</span><span class="mono" id="runIdChip">—</span></div>
-    <div class="chip"><span class="k">SCENARIO</span><b>ceph</b></div>
+    <div class="chip"><span class="k">SCENARIO</span><b>example</b></div>
     <button class="btn" id="btnApi" title="View the live /api/v1/status snapshot">API JSON</button>
     <button class="btn primary" id="btnExport" title="Download the simulated JSON report">Export JSON</button>
   </div>
@@ -437,7 +437,7 @@
       <section class="card runinfo">
         <div><span>Run ID</span><span class="mono" id="riRunId">—</span></div>
         <div><span>Profile</span><span id="riProfile">Fast · 1h</span></div>
-        <div><span>Scenario</span><span>Ceph storage node</span></div>
+        <div><span>Scenario</span><span>Example storage node</span></div>
         <div><span>Access</span><span>SSH key auth</span></div>
         <div><span>Started</span><span class="mono">2026-12-25 10:00:00</span></div>
       </section>
@@ -448,7 +448,7 @@
       <section class="card checks-wrap">
         <div class="card-head">
           <span class="card-title">Checks</span>
-          <span class="card-sub" id="checksSub">ceph · Fast profile</span>
+          <span class="card-sub" id="checksSub">example · Fast profile</span>
         </div>
         <table class="checks">
           <thead>
@@ -492,7 +492,7 @@
 
   <div class="foot">
     <div><b>snc</b> · Server Node Checker · Web Console demo · v0.1 (review draft)</div>
-    <div>Simulated run · <span class="mono">scenario=ceph</span> · <span class="mono">profile=fast|durable</span></div>
+    <div>Simulated run · <span class="mono">scenario=example</span> · <span class="mono">profile=fast|durable</span></div>
   </div>
 </main>
 
@@ -583,7 +583,7 @@
     };
     logCount = 0;
     $("#logList").innerHTML = "";
-    pushLog("info", "run started · scenario=ceph profile=" + state.mode + " nodes=3");
+    pushLog("info", "run started · scenario=example profile=" + state.mode + " nodes=3");
     pushLog("info", "run id " + state.runId + " · snc " + "0.1.0-demo");
     return state;
   }
@@ -767,7 +767,7 @@
     $("#riRunId").textContent = state.runId;
     const profTxt = state.mode === "fast" ? "Fast · 1h" : "Durable · 24h";
     $("#riProfile").textContent = profTxt;
-    $("#checksSub").textContent = "ceph · " + (state.mode === "fast" ? "Fast" : "Durable") + " profile";
+    $("#checksSub").textContent = "example · " + (state.mode === "fast" ? "Fast" : "Durable") + " profile";
 
     /* ----- coverage strip ----- */
     const covEl = $("#covList");
@@ -1061,7 +1061,7 @@
     return {
       schemaVersion: "1",
       runId: state.runId,
-      scenario: "ceph",
+      scenario: "example",
       profile: state.mode,
       status: done ? "passed" : "running",
       startedAt: isoAt(0),
@@ -1091,7 +1091,7 @@
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "snc-report-ceph-" + state.mode + "-demo.json";
+    a.download = "snc-report-example-" + state.mode + "-demo.json";
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);

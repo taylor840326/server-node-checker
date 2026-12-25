@@ -13,7 +13,7 @@ import (
 
 func snapWith(checks ...state.CheckInfo) state.Snapshot {
 	return state.Snapshot{
-		Scenario: state.ScenarioInfo{Name: "ceph", Version: "1.0.0"},
+		Scenario: state.ScenarioInfo{Name: "example", Version: "1.0.0"},
 		Profile:  "fast",
 		Status:   state.Status{State: state.RunPassed},
 		Checks:   checks,
@@ -98,20 +98,20 @@ func TestBuild(t *testing.T) {
 
 func TestResolveOutputPath(t *testing.T) {
 	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
-	if got := ResolveOutputPath("", "ceph", now); got != "snc-ceph-20261225-100000.json" {
+	if got := ResolveOutputPath("", "example", now); got != "snc-example-20261225-100000.json" {
 		t.Errorf("default = %q", got)
 	}
-	if got := ResolveOutputPath("-", "ceph", now); got != "-" {
+	if got := ResolveOutputPath("-", "example", now); got != "-" {
 		t.Errorf("stdout = %q", got)
 	}
 	dir := t.TempDir()
-	if got := ResolveOutputPath(dir+"/", "ceph", now); got != filepath.Join(dir, "snc-ceph-20261225-100000.json") {
+	if got := ResolveOutputPath(dir+"/", "example", now); got != filepath.Join(dir, "snc-example-20261225-100000.json") {
 		t.Errorf("dir slash = %q", got)
 	}
-	if got := ResolveOutputPath(dir, "ceph", now); got != filepath.Join(dir, "snc-ceph-20261225-100000.json") {
+	if got := ResolveOutputPath(dir, "example", now); got != filepath.Join(dir, "snc-example-20261225-100000.json") {
 		t.Errorf("existing dir = %q", got)
 	}
-	if got := ResolveOutputPath(filepath.Join(dir, "out.json"), "ceph", now); got != filepath.Join(dir, "out.json") {
+	if got := ResolveOutputPath(filepath.Join(dir, "out.json"), "example", now); got != filepath.Join(dir, "out.json") {
 		t.Errorf("explicit file = %q", got)
 	}
 }
@@ -147,7 +147,7 @@ func TestWriteJSON(t *testing.T) {
 
 func TestSummaryText(t *testing.T) {
 	r := Report{
-		RunID: "run-1", Scenario: ScenarioInfo{Name: "ceph"}, Profile: "fast",
+		RunID: "run-1", Scenario: ScenarioInfo{Name: "example"}, Profile: "fast",
 		Verdict: "FAIL", ExitCode: 1, DurationSecond: 60,
 		Summary: state.Summary{NodesOnline: 3, NodesTotal: 3, ReportPath: "r.json"},
 		Checks: []state.CheckInfo{{

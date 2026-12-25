@@ -12,7 +12,7 @@ import (
 )
 
 func main() {
-	st := state.NewStore("ceph", "1.0.0", "Ceph storage node pre-deployment hardware validation", "fast")
+	st := state.NewStore("example", "1.0.0", "Example storage node pre-deployment hardware validation", "fast")
 	st.SetRunID("run-20260101-000000")
 	now := time.Now().UTC().Format(time.RFC3339)
 	eta := 1234.5
@@ -45,7 +45,7 @@ func main() {
 			Verdict: "PASS", Message: "All checks passed",
 			ChecksPassed: 1, ChecksTotal: 1, ComputeErrors: 0,
 			NodesTotal: 1, NodesOnline: 1, TotalDurationSeconds: 3600,
-			OverallProgress: 1, ReportPath: "snc-ceph-20260101-000000.json",
+			OverallProgress: 1, ReportPath: "snc-example-20260101-000000.json",
 		}
 	})
 	st.AddLog("INFO", "run finished")

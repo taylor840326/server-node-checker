@@ -43,9 +43,9 @@ snc plugins add /work/dist/e2e/plugins-repo --name local --yes >/dev/null
 
 echo "==> FAIL path (memory target 20% violates default >=90% rule)"
 set +e
-snc check --scenario ceph --yes --no-tui --duration 1m \
+snc check --scenario example --yes --no-tui --duration 1m \
   --check-param memory.targetPercent=20 --check-param memory.workers=2 \
-  --output /work/dist/e2e/ceph-fail.json > /tmp/fail.log 2>&1
+  --output /work/dist/e2e/example-fail.json > /tmp/fail.log 2>&1
 FAIL_EXIT=$?
 set -e
 if [ "$FAIL_EXIT" -ne 1 ]; then
@@ -57,11 +57,11 @@ grep -q 'FAIL memory' /tmp/fail.log
 grep -q 'exit=1' /tmp/fail.log
 
 echo "==> PASS path (relaxed criteria) with Web console & API"
-snc check --scenario ceph --yes --no-tui --duration 1m \
+snc check --scenario example --yes --no-tui --duration 1m \
   --check-param memory.targetPercent=20 --check-param memory.workers=2 \
-  --criteria /work/tests/e2e/ceph-short-criteria.yaml \
+  --criteria /work/tests/e2e/example-short-criteria.yaml \
   --web --web-addr 127.0.0.1:8787 --web-user admin --web-password secret \
-  --output /work/dist/e2e/ceph-pass.json > /tmp/pass.log 2>&1 &
+  --output /work/dist/e2e/example-pass.json > /tmp/pass.log 2>&1 &
 PID=$!
 
 READY=0
@@ -119,10 +119,10 @@ grep -q 'PASS memory' /tmp/pass.log
 echo "==> clean command (ledger-backed, dry-run preview, safe removal)"
 LEDGER=/root/.local/state/snc/artifacts.json
 [ -f "$LEDGER" ]
-grep -q '/work/dist/e2e/ceph-fail.json' "$LEDGER"
-grep -q '/work/dist/e2e/ceph-pass.json' "$LEDGER"
+grep -q '/work/dist/e2e/example-fail.json' "$LEDGER"
+grep -q '/work/dist/e2e/example-pass.json' "$LEDGER"
 grep -q 'scenarios/catalog.yaml' "$LEDGER"
-grep -q 'scenarios/ceph/scenario.yaml' "$LEDGER"
+grep -q 'scenarios/example/scenario.yaml' "$LEDGER"
 grep -q '"type": "plugin"' "$LEDGER"
 
 if ! snc clean --dry-run --json > /tmp/clean-dry.json; then
@@ -132,10 +132,10 @@ if ! snc clean --dry-run --json > /tmp/clean-dry.json; then
 fi
 grep -q '"dryRun": true' /tmp/clean-dry.json
 grep -q '"schemaVersion": "1"' /tmp/clean-dry.json
-grep -q '/work/dist/e2e/ceph-pass.json' /tmp/clean-dry.json
+grep -q '/work/dist/e2e/example-pass.json' /tmp/clean-dry.json
 grep -q '"kept": 0' /tmp/clean-dry.json
 grep -q '"errors": 0' /tmp/clean-dry.json
-[ -f /work/dist/e2e/ceph-pass.json ]
+[ -f /work/dist/e2e/example-pass.json ]
 [ -f /root/.config/snc/scenarios/catalog.yaml ]
 
 if ! snc clean --yes --json > /tmp/clean.json; then
@@ -146,8 +146,8 @@ fi
 grep -q '"dryRun": false' /tmp/clean.json
 grep -q '"kept": 0' /tmp/clean.json
 grep -q '"errors": 0' /tmp/clean.json
-[ ! -e /work/dist/e2e/ceph-pass.json ]
-[ ! -e /work/dist/e2e/ceph-fail.json ]
+[ ! -e /work/dist/e2e/example-pass.json ]
+[ ! -e /work/dist/e2e/example-fail.json ]
 [ ! -e /root/.config/snc/scenarios ]
 [ ! -e /root/.local/share/snc/plugins/local/catalog.yaml ]
 [ ! -e /root/.local/share/snc/plugins/local/cpu ]

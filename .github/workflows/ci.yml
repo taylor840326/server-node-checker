@@ -141,15 +141,15 @@ jobs:
           open(path, "w").write(text)
           PY
 
-      - name: Run shortened ceph check (non-root user via sudo)
+      - name: Run shortened example check (non-root user via sudo)
         run: |
           set -euo pipefail
           go build -trimpath -o dist/snc ./cmd/snc
           git clone --depth 1 https://github.com/taylor840326/server-node-scenarios /tmp/scenarios
           ./dist/snc plugins add /tmp/plugin-repo --name ci --yes
-          ./dist/snc check --scenario ceph --scenario-dir /tmp/scenarios/scenarios --yes --no-tui \
+          ./dist/snc check --scenario example --scenario-dir /tmp/scenarios/scenarios --yes --no-tui \
             --duration 1m --check-param memory.targetPercent=20 --check-param memory.workers=2 \
-            --criteria tests/e2e/ceph-short-criteria.yaml --output dist/e2e-report.json
+            --criteria tests/e2e/example-short-criteria.yaml --output dist/e2e-report.json
           python3 - <<'PY'
           import json
           r = json.load(open("dist/e2e-report.json"))

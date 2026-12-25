@@ -8,10 +8,10 @@ install -m 755 "dist/e2e/stress-ng-linux-$ARCH" /usr/local/bin/stress-ng
 install -m 755 "dist/e2e/snc-linux-$ARCH" /usr/local/bin/snc
 snc scenarios pull --repo /work/dist/e2e/scenarios-repo --force >/dev/null
 snc plugins add /work/dist/e2e/plugins-repo --name local --yes >/dev/null
-snc check --scenario ceph --config /work/dist/e2e/multi/nodes.yaml --yes --no-tui --duration 1m \
+snc check --scenario example --config /work/dist/e2e/multi/nodes.yaml --yes --no-tui --duration 1m \
   --check-param memory.targetPercent=20 --check-param memory.workers=2 \
-  --criteria /work/tests/e2e/ceph-short-criteria.yaml \
-  --output /work/dist/e2e/ceph-multi.json
+  --criteria /work/tests/e2e/example-short-criteria.yaml \
+  --output /work/dist/e2e/example-multi.json
 # Remote temp dirs are cleaned at the end of a run and their ledger entries dropped.
 if [ -f /root/.local/state/snc/artifacts.json ] && grep -q 'remote-dir' /root/.local/state/snc/artifacts.json; then
   echo "remote-dir entry still recorded after successful cleanup"
@@ -39,7 +39,7 @@ if ssh $SSH_OPTS root@snc-e2e-w1 "[ -e $RTMP ]"; then
 fi
 grep -q '"type": "remote-dir"' /tmp/clean-remote.json
 grep -q '"errors": 0' /tmp/clean-remote.json
-[ -f /work/dist/e2e/ceph-multi.json ]
+[ -f /work/dist/e2e/example-multi.json ]
 if [ -d /root/.local/share/snc/plugins/local/cpu ]; then
   : # plugin binaries are still installed here; only clean --plugins removes them
 fi

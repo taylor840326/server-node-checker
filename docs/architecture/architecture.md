@@ -80,7 +80,7 @@ server-node-checker/
 │   ├── web/                   # go:embed 的静态单页（构建产物）
 │   └── version/               # 版本、提交号、构建时间（ldflags 注入）
 ├── tests/fixtures/scenarios/  # 单测/e2e 用场景与评判样例（与独立场景仓库同结构）
-│   └── ceph/{scenario.yaml, criteria-default.yaml}
+│   └── example/{scenario.yaml, criteria-default.yaml}
 ├── tests/e2e/                 # 容器/多节点 e2e（含 build-plugin-repo.sh 本地插件仓库 fixture）
 ├── design/demo/               # 前端视觉 Demo（评审基线）
 ├── docs/
@@ -237,7 +237,7 @@ Node×Check: pending ─► running ─► passed | failed | warn | error | skip
 {
   "schemaVersion": "1",
   "runId": "20261225-100000-7c1e",
-  "scenario": "ceph",
+  "scenario": "example",
   "profile": "fast",
   "status": "running",
   "startedAt": "2026-12-25T10:00:00+08:00",
@@ -411,15 +411,15 @@ type Result struct {
 
 ## 7. 场景与评判
 
-### 7.1 场景 YAML（独立场景仓库 `server-node-scenarios` 中的 `scenarios/ceph/scenario.yaml` 示例）
+### 7.1 场景 YAML（独立场景仓库 `server-node-scenarios` 中的 `scenarios/example/scenario.yaml` 示例）
 
 ```yaml
 apiVersion: snc/v1
 kind: Scenario
 metadata:
-  name: ceph
+  name: example
   version: 1.0.0
-  description: Ceph storage node pre-deployment hardware check
+  description: Example storage node pre-deployment hardware check
   minSncVersion: v0.1.0
 spec:
   defaultProfile: fast
@@ -466,13 +466,13 @@ spec:
 - **场景 → 插件 → 依赖**：场景 `checks[].plugin` 只引用插件名；插件（v0.3.0 起为已登记插件仓库 catalog 中的外部二进制，见 §4.3）通过 `Descriptor` 声明依赖；`snc deps check|install --scenario <name>` 即按此链推导依赖清单，`deps` 不区分 profile。
 - `enabled: false` 的检查项在状态快照中**不出现**，避免误导进度与统计；计划项在文档/场景参考中说明。
 
-### 7.2 评判 YAML（场景仓库中的 `scenarios/ceph/criteria-default.yaml` 示例）
+### 7.2 评判 YAML（场景仓库中的 `scenarios/example/criteria-default.yaml` 示例）
 
 ```yaml
 apiVersion: snc/v1
 kind: Criteria
 metadata:
-  name: ceph-default
+  name: example-default
 spec:
   checks:
     cpu:
@@ -574,8 +574,8 @@ spec:
 - **依赖集合来源（D-23）**：`--scenario <name>` → 场景 YAML → `checks[]` 中 `enabled: true` 的项 → `plugin` 字段得到插件名列表 → 已登记插件仓库 catalog（默认官方仓库 `official`）→ 合并各插件声明的依赖（同名工具取最高最低版本）→ 在目标节点探测。未知插件或未知场景 → 退出 2 并提示 `snc plugins update --yes` 与 `snc plugins list`。依赖与 `--profile` 无关，`deps` 不提供 `--profile`；`connectivity` 预检插件无外部依赖。
 - 探测：远端 `command -v <tool>` + `<tool> --version`（`stress-ng --version`）；缓存每节点探测结果；`--json` 输出结构化结果。
 - 命令（节点范围同 `snc check`：`--config nodes.yaml` / 控制节点自动加入并去重；未给 `--config` 时仅控制节点；`deps` 不带 `--profile`，`install` 必须 `--yes`——D-32、D-35）：
-  - `snc deps check --scenario ceph --config nodes.yaml`（只读；退出码 0/1/2）
-  - `snc deps install --scenario ceph --config nodes.yaml --yes`（默认 `/usr/local/bin`，`--install-dir` 可改；`--dry-run` / `--force` / `--deps-source auto|github|apt|dnf`）
+  - `snc deps check --scenario example --config nodes.yaml`（只读；退出码 0/1/2）
+  - `snc deps install --scenario example --config nodes.yaml --yes`（默认 `/usr/local/bin`，`--install-dir` 可改；`--dry-run` / `--force` / `--deps-source auto|github|apt|dnf`）
 
 ### 9.2 安装策略
 

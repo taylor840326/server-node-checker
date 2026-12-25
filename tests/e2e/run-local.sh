@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shortened end-to-end smoke test of snc against the public Ceph scenario,
+# Shortened end-to-end smoke test of snc against the public Example scenario,
 # executed inside an Ubuntu 24.04 container (OrbStack/Docker on any host).
 #
 # Usage: tests/e2e/run-local.sh [arch]   (default: arm64 on arm hosts, amd64 otherwise)
@@ -43,6 +43,6 @@ if [ ! -f "dist/e2e/stress-ng-linux-$ARCH" ]; then
 fi
 
 echo "==> running e2e in ubuntu:24.04 container (linux/$ARCH)"
-rm -f dist/e2e/ceph-fail.json dist/e2e/ceph-pass.json
+rm -f dist/e2e/example-fail.json dist/e2e/example-pass.json
 docker run --rm --platform "linux/$ARCH" -v "$ROOT":/work -w /work ubuntu:24.04 \
   bash tests/e2e/container-run.sh "$ARCH"
