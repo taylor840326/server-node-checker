@@ -67,11 +67,19 @@
 
 ## 4. CI / Release 验证
 
-- CI（`.github/workflows/ci.yml`）：推送 `main` 后由 GitHub Actions 执行；结果见 Actions 运行记录。
-- Release（`.github/workflows/release.yml`）：`v0.1.0` 标签触发，产物 `snc-linux-amd64`、`snc-linux-arm64`、`SHA256SUMS`。
-- 工具资产（`.github/workflows/tools-release.yml`）：手动触发构建 `tools-stress-ng-0.18.07`（amd64/arm64 静态二进制）并把 sha256 回填 `tools/manifest.json`；随后在容器中验证 `snc deps install --scenario ceph --yes` 从 GitHub Release 下载并校验安装（见第 6 节）。
+| 项 | 运行 | 结果 |
+|---|---|---|
+| CI（首次推送，`1cc93ae`） | run `51768093322` | **success**：gofmt / vet / `go test -race -count=1` / amd64+arm64 静态交叉编译（`readelf` 无 NEEDED）/ status schema 校验 / 内嵌 Web 资产检查 |
+| CI（含 e2e job，`6a813b2`） | run `51768970032` | **success**：`test & cross-compile` + `e2e shortened check (ubuntu-latest, sudo path)`；e2e 在 GitHub 托管的 Ubuntu 26.04 amd64（现 runner 镜像）上以非 root 用户通过 `sudo -n` 执行缩短版 ceph 检查并通过报告断言（connectivity/cpu/memory 全 PASS，退出码 0） |
+| Release `v0.1.0` | run `51768970076` | **success**：资产 `snc-linux-amd64`（11,727,032 B，sha256 `0261b1e3f896c55c4019a894791817f3851c9b76d7ee300bdcc75d98ce74b118`）、`snc-linux-arm64`（11,075,768 B，sha256 `e8133e1f95d63cf5f4386a0880e7498ac05d2c9cb0043b90ff2a66512c5cc2b5`）、`SHA256SUMS`；无动态依赖（无 INTERP/NEEDED） |
+| Tools Release `tools-stress-ng-0.18.07` | run `51768438301` | **success**：`stress-ng-linux-amd64`（12,444,064 B）、`stress-ng-linux-arm64`（6,253,864 B）、`SHA256SUMS` 已发布；sha256 已回填 `tools/manifest.json`（amd64 `29c72424…c5ac`，arm64 `3d9ce93b…5ba2`） |
 
-> 注：本节最终以 Actions 页面记录为准；若 CI 运行有修正提交，以最后一次绿色运行为准。
+发布产物复核：
+
+- 从 `v0.1.0` Release 下载后分别在 `linux/arm64` 与 `linux/amd64` 容器中运行：`snc version --json` 输出 `commit 6a813b2d`、`platform linux/arm64|amd64`；`snc plugins list` 列出 `connectivity 1.0.0`、`cpu 1.0.0`、`memory 1.0.0`。
+- CI 发现并修复的缺陷：`pkg/node/local.go` 的 `Local.Start` 在 `cmd.Wait()` 返回后未等待 stdout/stderr 扫描协程排空，导致 `Wait()` 返回时流式输出行可能尚未回调（`TestLocalStartAndStop` 偶发 `lines = []`，且存在对 stderr buffer 的数据竞争）。修复为两个扫描协程接入 `sync.WaitGroup`，`Wait()` 结果在排空后才发布；`go test -race -count=5 ./pkg/node/ -run TestLocalStartAndStop` 通过。
+
+> 注：以上以最后一次绿色 CI（`6a813b2`）为准；仓库后续如仅有文档提交，代码路径不变。
 
 ## 5. 未验证 / 已知限制
 
@@ -86,4 +94,12 @@
 
 ## 6. 发布后补验（工具资产与依赖安装）
 
-（待在 `tools-release` 与 `v0.1.0` 发布后回填：`deps check/install` 容器验证结果、CI 运行链接、Release 资产校验和。）
+在 `ubuntu:24.04`（arm64）容器中，用带已钉扎 `tools/manifest.json` 的 `snc` 构建验证 GitHub Release 资产安装路径（日志 `/tmp/snc-deps-e2e.log`）：
+
+| 步骤 | 命令 | 结果 |
+|---|---|---|
+| 安装前探测 | `snc deps check --scenario ceph` | 退出码 **1**，`summary: 0 ok · 1 missing · 0 outdated · 0 errors`（`stress-ng` missing） |
+| 安装 | `snc deps install --scenario ceph --yes` | 退出码 **0**；动作 `stress-ng github ok — install -m 0755 <downloaded:stress-ng> /usr/local/bin/stress-ng`；下载经 HTTPS 代理、sha256 与 manifest 一致后安装 |
+| 安装后探测 | `snc deps check --scenario ceph` | 退出码 **0**，`stress-ng 0.18.0 → 0.18.07 OK`；`stress-ng --version` 输出 `stress-ng, version 0.18.07 (gcc 13.3.0, aarch64 Linux ...)`；`--json` 输出 schemaVersion 1 的 deps 结构 |
+
+该验证同时覆盖：`snc scenarios pull --force` 从公开场景仓库拉取、`deps` 从 GitHub Release 下载静态资产并以 manifest sha256 校验、安装到 `/usr/local/bin`、重新探测；代理通过 `HTTPS_PROXY`/`HTTP_PROXY` 传递。
