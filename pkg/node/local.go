@@ -128,10 +128,15 @@ func (l *Local) Start(ctx context.Context, argv []string, opts RunOptions, onLin
 		return nil, err
 	}
 	h := &localHandle{cmd: cmd, done: make(chan Result, 1), out: buf, errb: &bytes.Buffer{}}
-	go func() { scanLines(outPipe, buf, onLine) }()
-	go func() { scanLines(errPipe, h.errb, nil) }()
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); scanLines(outPipe, buf, onLine) }()
+	go func() { defer wg.Done(); scanLines(errPipe, h.errb, nil) }()
 	go func() {
 		waitErr := cmd.Wait()
+		// Drain both output pipes before publishing the result so that all
+		// streamed lines have been delivered to onLine when Wait returns.
+		wg.Wait()
 		res := Result{Stdout: buf.String(), Stderr: h.errb.String(), Duration: time.Since(start)}
 		if waitErr != nil {
 			var ee *exec.ExitError
