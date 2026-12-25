@@ -1,52 +1,199 @@
-# storage-inspection-tool
+# Server Node Checker (snc)
 
-评审材料包：**Server Node Checker（snc）** —— 需求分析、系统架构、CLI 参数说明与前端页面 Demo。
-当前阶段：**需求（G0）、架构（G1）与 CLI 契约（G2，`cli-reference.md` v1.0）均已获用户确认（2026-12-25，见需求分析 §10）**；即将开始实现，尚未在 GitHub 建仓。
+**面向服务器交付前的硬件环境检查框架**：单个静态 Go 二进制，把「采集数据 → 按场景标准评判 → 给出 PASS/FAIL 结论」做成可扩展的插件体系，首版内置 **CPU 压力** 与 **内存压力** 检查，随工具提供多节点 SSH 编排、终端 TUI、状态 API 与只读 Web 控制台。
 
-## 评审材料
+- GitHub 仓库：<https://github.com/taylor840326/server-node-checker>
+- 场景仓库（公开）：<https://github.com/taylor840326/server-node-scenarios>
+- 模块路径：`github.com/taylor840326/server-node-checker`，许可证 Apache-2.0（[LICENSE](LICENSE)）
+- 当前状态：**G0–G4 完成**（v0.1.0）：框架 + CPU/内存检查 + Ceph 场景（系统盘/数据盘/网络检查留待 v2）
 
-| 工件 | 说明 |
+## 为什么用它
+
+- **场景驱动**：同一套插件按不同场景（如 Ceph）的标准评判；场景和默认判定规则放在独立公开仓库 `server-node-scenarios`，不重新发版即可更新。
+- **一条命令多节点**：控制节点通过纯 Go SSH（不依赖系统 ssh）分发自身二进制并在节点上执行检查，控制节点自身参与检查。
+- **插件即检查项**：插件 = 一个硬件检查项（CPU、内存、系统盘、数据盘、以太网、RDMA…），最小能力为 `Collect → Analyze → Judge`；支持通用指标规则引擎，也允许插件自定义判定。
+- **对交付工程师友好**：多色终端 TUI、单页 Web 控制台（`--web`，Basic Auth）、JSON 状态 API（`/api/v1/status`、SSE `/api/v1/events`）、JSON 报告与终端摘要。
+- **单二进制、少依赖**：`CGO_ENABLED=0` 静态编译，支持 Linux amd64/arm64（Ubuntu 22.04/24.04/26.04、RHEL 8/9/10 及 CentOS/Rocky）。
+
+## 首版范围（v0.1.0）
+
+| 能力 | 说明 |
 | --- | --- |
-| [docs/product/requirements-analysis.md](docs/product/requirements-analysis.md) | 需求分析（G0 已确认 v0.4）：背景与目标、用户故事、已确认决策 D-01~D-37、功能需求 FR-01~FR-15、非功能需求 NFR、默认建议 P-01~P-18、验收定义（DoD）、评审确认结果、需求追踪矩阵 |
-| [docs/architecture/architecture.md](docs/architecture/architecture.md) | 架构设计（G1 通过 v0.4）：`pkg/` 目录结构、插件协议（`Plugin` 接口）、状态模型与 JSON 快照、事件流、多节点 SSH 编排、场景与判定规则、依赖分发、安全、风险清单、里程碑、ADR、架构确认结果 |
-| [docs/architecture/cli-reference.md](docs/architecture/cli-reference.md) | **CLI 参数说明（v1.0 已冻结）**：`snc check`、`snc deps check\|install`（按 `--scenario` 从场景的插件列表推导依赖）、`snc plugins list`、`snc scenarios list \| pull \| show`、`snc version` 的全部参数 / 默认值 / 退出码 / 环境变量 / 示例；独立公开场景仓库 `server-node-scenarios` 的结构与场景解析顺序 |
-| [design/demo/index.html](design/demo/index.html) | **Web 控制台前端 Demo（单文件，可直接用浏览器打开）**：模拟一次 Ceph 场景巡检的完整运行过程（Fast 1h / Durable 24h 两种 Profile） |
+| 框架 | 插件协议、场景/评判 YAML、规则引擎（`== != > >= < <= in not_in between`、缺失策略、来源可追溯）、状态快照与事件总线、报告、退出码 `0/1/2` |
+| 内置插件 | `connectivity`（SSH 免密/提权/二进制分发预检）、`cpu`（stress-ng 全核压测，判定计算错误）、`memory`（stress-ng 填充整机 MemTotal 的 90%，持续换页，判定计算错误与 OOM） |
+| 场景 | `ceph`（`fast` 1h / `durable` 24h，均可 `--duration` 或场景内覆盖） |
+| 多节点 | `--config nodes.yaml` 指定节点；支持 root 直接执行、普通用户免密 sudo、以及 **sudo 交互密码**（TTY 下掩码输入、仅存内存、可复用全部节点） |
+| 依赖 | `snc deps check|install --scenario ceph [--yes]`；安装优先级：GitHub 预编译静态资产 → apt → dnf(EPEL)；支持 `HTTPS_PROXY`/`HTTP_PROXY` |
+| 呈现 | TUI（bubbletea/lipgloss，英文多色）、`--web` 只读 Web 控制台、状态 API、JSON 报告 + 终端摘要 |
+| 预留 | `sysdisk` / `datadisk` / `ethernet`（iperf2 全网互打）等场景项已占位，v2 实现 |
 
-Demo 预览图（1440×1080 实际渲染截图）：
+## 安装
 
-- [fast-cpu.png](design/demo/previews/fast-cpu.png) — CPU 压测进行中
-- [fast-memory.png](design/demo/previews/fast-memory.png) — 内存压测进行中
-- [fast-done.png](design/demo/previews/fast-done.png) — 全部通过
-- [durable-done.png](design/demo/previews/durable-done.png) — Durable 24h 全部通过
-
-## 查看前端 Demo
-
-直接双击 `design/demo/index.html`，或用浏览器打开（无需服务器、无外部依赖）：
+从 GitHub Release 下载静态二进制（Linux）：
 
 ```bash
-open design/demo/index.html
+curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.1.0/snc-linux-amd64
+# 或 snc-linux-arm64
+chmod +x snc-linux-amd64
+sudo mv snc-linux-amd64 /usr/local/bin/snc
+snc version
 ```
 
-Demo 说明：
+从源码构建（Go ≥ 1.24）：
 
-- 全程为**模拟数据**（加速动画，约 50 秒跑完 Fast 流程），用于确认页面布局与信息层次，不是真实巡检结果。
-- 可交互：**Fast / Durable** 切换（实时改写时长：1h / 24h）、**Pause / Resume**、**Finish now**（跳到完成态）、**Restart**、**API JSON** 弹窗（展示 `GET /api/v1/status` 快照）、**Export JSON**（下载模拟报告 `snc-report-ceph-<mode>-demo.json`）。
-- 也支持 URL 参数直达：`?mode=durable`（切到 Durable），`?mode=durable&state=done`（直接显示完成态）。
-- 页面结构对应真实 Web 端的 `pkg/web` 单页应用 + `pkg/api` 的 `/api/v1/status`；后续由 Go 二进制内嵌，并通过 Basic Auth 保护（`--web` 显式开启）。
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.1.0" \
+  -o snc ./cmd/snc
+```
 
-## 已确认的关键约束（摘要）
+## 快速开始
 
-- 首期范围：**框架 + CPU 压力检查 + 内存压力检查**；每个检查支持 **Fast（默认 1h，可改）** 与 **Durable（默认 24h，可改）** 两种时长。
-- 首个场景为 **Ceph**（放在**独立的公开场景 GitHub 仓库 `server-node-scenarios`** 中维护，`snc` 不内嵌场景，内置 `scenarios pull/show/list --remote`），预留系统盘、数据盘、网络（iperf2/3、RDMA）等检查项。
-- `snc deps check|install` **必须带 `--scenario <名称>`**：读取场景启用检查项的 `plugin` 字段得到插件列表，再按插件声明的依赖在节点上探测 / 安装。
-- 控制节点通过 **SSH** 编排全部节点，节点清单通过 `--config nodes.yaml` 提供（未给时只查控制节点自身）；控制节点自身参与检查。
-- 节点连通性与 SSH 免密是**检查项**，不满足则中止并提示；普通用户通过 `sudo` 提权（支持免密 sudo 与 **sudo 交互密码**，密码仅存内存、不回显、不落盘），root 直接执行。
-- 压测/写盘类操作必须带 `--yes`；内置保守默认阈值，可修改。
-- 插件**编译进单一二进制**，同时保留第三方插件协议。
-- 分发：新建独立 GitHub 仓库 `server-node-checker`，GitHub Hosted Runner 构建 Linux amd64/arm64 静态二进制与压力工具，GitHub Release 分发；目标系统 Ubuntu 22.04/24.04/26.04、RHEL 8/9/10 及 CentOS/Rocky。
-- 产物：JSON 报告（默认当前目录，`--output` 可指定）+ 终端摘要；退出码 0 全部通过 / 1 存在失败 / 2 执行错误。
+```bash
+# 1. 拉取场景（默认从公开仓库 server-node-scenarios 拉取到 ~/.config/snc/scenarios）
+snc scenarios pull
+snc scenarios list
+snc scenarios show ceph
 
-## 下一步
+# 2. 检查/安装节点依赖（按场景启用的插件推导，如 stress-ng >= 0.18.0）
+snc deps check  --scenario ceph
+snc deps install --scenario ceph --yes
 
-1. 请评审上述四份材料（需求与架构已确认，待确认的是 `cli-reference.md` §14 的 9 个 CLI 问题，以及 `requirements-analysis.md` §10 中仍未单独表态的 Go module/license、工具资产同仓、stress-ng 命令细节）。
-2. 确认后按软件工程团队流程进入 G2（设计定稿）→ G3（实现）→ G4（验证）→ G5（发布），并按确认结果创建 GitHub 仓库与 CI/Release 流水线。
+# 3. 执行检查（压测类操作必须显式 --yes）
+snc check --scenario ceph --yes
+snc check --scenario ceph --yes --duration 1m --no-tui   # 缩短验证
+snc check --scenario ceph --yes --config nodes.yaml --profile durable
+snc check --scenario ceph --yes --web --web-addr 127.0.0.1:8787
+```
+
+默认只检查控制节点自身；要在多节点上执行，用 `--config nodes.yaml` 描述节点：
+
+```yaml
+apiVersion: snc/v1
+kind: NodeConfig
+ssh:
+  user: ubuntu            # 可选，默认当前用户
+  port: 22
+  key: ~/.ssh/id_ed25519  # 可选，默认依次尝试 id_ed25519 / id_rsa / ssh-agent
+  timeout: 10s
+  hostKeyPolicy: accept-new   # accept-new（TOFU）或 strict
+nodes:
+  - name: snc-01
+    address: 10.24.8.11
+    role: control         # control 使用本地执行，worker 通过 SSH
+    labels: { rack: r1 }
+  - name: snc-02
+    address: 10.24.8.12
+    role: worker
+  - name: snc-03
+    address: 10.24.8.13
+    role: worker
+```
+
+- 控制节点通过 SSH 编排 worker：预检阶段验证 SSH 免密、提权能力（root 或 `sudo -n`，或 TTY 下交互输入 sudo 密码）、分发自身二进制（`/tmp/snc-<version>-<runID>/snc`，运行后清理）并校验 sha256。
+- 节点连通性/SSH 免密不满足时运行中止，按执行错误退出（退出码 2）并给出修复提示。
+- 报告默认写到当前目录 `snc-<scenario>-<YYYYMMDD-HHMMSS>.json`，`--output <file|dir|->` 可改；`-` 输出到 stdout（摘要走 stderr）。
+- 退出码：`0` 全部通过；`1` 存在 FAIL；`2` 执行错误（含中断、SSH/依赖问题）。
+
+完整参数、默认值与示例见 [docs/architecture/cli-reference.md](docs/architecture/cli-reference.md)。
+
+## 场景与评判规则
+
+场景仓库结构：
+
+```
+server-node-scenarios/
+├── catalog.yaml                     # 场景目录：name / version / path / minSncVersion
+└── scenarios/
+    └── ceph/
+        ├── scenario.yaml            # 场景定义：checks、profile 时长、插件选项
+        ├── criteria-default.yaml    # 默认评判规则（可被 --criteria 覆盖）
+        └── README.md
+```
+
+评判规则语义：`规则 = <metric> <op> <value> => <severity>`，**实际指标满足条件则通过**，不满足时按 `severity`（`fail`/`warn`）给出结论；例如 `compute_errors == 0 fail` 表示计算错误必须为 0，`peak_mem_percent >= 90 fail` 表示内存必须真正压到整机 MemTotal 的 90%。规则合并顺序：插件默认 `<` 场景 `criteria-default.yaml` `<` 用户 `--criteria`（同 metric 覆盖，来源记录在 `ruleFrom`）。指标缺失由 `missing: error|warn|ignore` 决定。
+
+场景查找顺序：显式路径 → `--scenario-dir` → `$SNC_SCENARIO_DIR` → `./scenarios` → `~/.config/snc/scenarios`。
+
+## Web 控制台与 API
+
+`--web` 显式开启（只读，默认监听 `127.0.0.1:8787`），Basic Auth 默认用户 `admin`：未指定 `--web-password` 时生成随机密码并在启动时打印一次。运行结束后 Web 保持打开直到 `Ctrl-C`，便于查看最终结论；页面无外部资源、由 `go:embed` 内嵌在二进制中。
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET /api/v1/healthz` | 存活检查（免鉴权） |
+| `GET /api/v1/status` | 当前状态快照 JSON（schemaVersion `"1"`，结构见 [status.schema.json](docs/architecture/schemas/status.schema.json)） |
+| `GET /api/v1/events` | SSE 状态事件流（15s 心跳，支持 `Last-Event-ID`） |
+
+> 安全提示：Basic Auth 走明文 HTTP，默认只监听本机；远程暴露请放在 TLS 反向代理之后。API 有每 IP 限流与安全响应头。
+
+## 外部工具与依赖分发
+
+- CPU/内存检查依赖 `stress-ng >= 0.18.0`。`snc deps install --scenario ceph --yes` 会按顺序尝试：GitHub Release 静态资产（本仓库 `tools-stress-ng-<ver>`，带 sha256 校验）→ `apt` → `dnf`（RHEL 允许 EPEL）。也可在 `snc check` 时用 `--install-deps --yes` 自动安装。
+- 静态资产清单维护在 [tools/manifest.json](tools/manifest.json)，由 `.github/workflows/tools-release.yml` 构建（amd64/arm64）并回填校验和；构建脚本 `scripts/build-stress-ng.sh`。
+- 所有依赖安装写入 `/usr/local/bin`（`--install-dir` 可改），临时目录与下载内容原子替换；支持 `HTTP_PROXY`/`HTTPS_PROXY`。
+
+## 开发与测试
+
+```bash
+go test ./...                 # 单元测试
+go test -race ./...           # CI 同样执行
+go vet ./... && gofmt -l cmd pkg plugins tests tools
+
+# 缩短版容器 e2e（Ubuntu 24.04 容器，需 Docker/OrbStack；约 4 分钟）
+tests/e2e/run-local.sh arm64
+
+# 状态快照 schema 校验（需要 python3 + jsonschema）
+go run ./tests/schema/gen_status > /tmp/status.json
+python3 -c 'import json,jsonschema; jsonschema.validate(json.load(open("/tmp/status.json")), json.load(open("docs/architecture/schemas/status.schema.json")))'
+```
+
+CI/CD（GitHub Actions）：
+
+- [ci.yml](.github/workflows/ci.yml)：gofmt、`go vet`、`go test -race`、linux amd64/arm64 静态交叉编译、status schema 校验、内嵌 Web 资产检查。
+- [release.yml](.github/workflows/release.yml)：推送 `v*` 标签时构建并发布 `snc-linux-amd64`、`snc-linux-arm64` 与 `SHA256SUMS`。
+- [tools-release.yml](.github/workflows/tools-release.yml)：手动触发，构建静态 `stress-ng` 资产、发布 `tools-stress-ng-<ver>` Release 并把 sha256 回填到 `tools/manifest.json`。
+
+## 仓库结构
+
+```
+cmd/snc/            入口（注册内置插件）
+pkg/
+  plugin/           插件协议、注册表、Base 默认实现、Conformance 套件
+  plugins 实现      plugins/{connectivity,cpu,memory,example}
+  criteria/         规则引擎（解析/合并/评判）
+  scenario/         场景加载、校验、远端仓库拉取
+  state/            状态快照、进度、日志、事件订阅
+  node/             Executor 接口、本地执行器、SSH 执行器、sudo 封装、nodes.yaml
+  deps/             工具清单、探测、安装（GitHub→apt→dnf）
+  runner/           多节点编排、预检、并发执行、聚合、清理
+  report/           JSON 报告、退出码、终端摘要
+  tui/              bubbletea TUI
+  api/              HTTP API / SSE / Basic Auth / 限流 / 安全头
+  web/              go:embed 单页控制台
+  app/ cli/         应用流程与 cobra 命令
+plugins/            内置检查插件
+tools/              tools/manifest.json 与嵌入
+docs/               需求分析、架构、CLI 参数说明、状态 schema、QA 记录
+design/demo/        评审用前端 Demo（与 Web 端视觉一致）
+scripts/            工具构建脚本
+tests/e2e/          容器 e2e 脚本与缩短判定 fixture
+```
+
+## 文档
+
+- [需求分析](docs/product/requirements-analysis.md)（G0 已确认 v0.4，D-01~D-37）
+- [架构设计](docs/architecture/architecture.md)（G1 通过 v0.4）
+- [CLI 参数说明](docs/architecture/cli-reference.md)（v1.0 冻结）
+- [状态快照 schema](docs/architecture/schemas/status.schema.json)
+- [QA 验证记录](docs/qa/test-report.md)
+- [前端 Demo](design/demo/index.html)（评审用，模拟数据；真实控制台为 `--web`）
+
+## 已知限制（v0.1.0）
+
+- 仅实现 CPU 与内存检查；系统盘/数据盘/网络/RDMA 为 v2 规划（场景中已预留占位）。
+- 24h 档只做相同代码路径的缩短验证，未在 CI 中真实运行 24h；交付现场按需用 `--profile durable`。
+- 纯 Go SSH 不解析 `~/.ssh/config`，请用 `nodes.yaml` 或 `--ssh-user/--ssh-key/--ssh-port`。
+- 强制使用 `--config nodes.yaml`，不提供 `-N/--nodes`（D-32）。
+- 交互式 sudo 密码仅在 TTY 下可用；非交互环境需配置 NOPASSWD 或改用 root 免密。
+- 界面（TUI/Web）为英文。

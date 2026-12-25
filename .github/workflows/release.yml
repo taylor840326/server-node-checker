@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: build & publish snc release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test
+        run: go test -count=1 ./...
+
+      - name: Build static binaries
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          COMMIT="${GITHUB_SHA::8}"
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          LDEFLAGS="-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=${VERSION} -X github.com/taylor840326/server-node-checker/pkg/version.Commit=${COMMIT} -X github.com/taylor840326/server-node-checker/pkg/version.BuildDate=${BUILD_DATE}"
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags "$LDEFLAGS" -o "dist/snc-linux-$arch" ./cmd/snc
+          done
+
+      - name: Verify linkage & version
+        run: |
+          set -euo pipefail
+          file dist/snc-linux-*
+          for arch in amd64 arm64; do
+            if readelf -d "dist/snc-linux-$arch" 2>/dev/null | grep -q NEEDED; then
+              echo "dist/snc-linux-$arch is dynamically linked"
+              exit 1
+            fi
+            if readelf -l "dist/snc-linux-$arch" 2>/dev/null | grep -q 'INTERP'; then
+              echo "dist/snc-linux-$arch requests a dynamic interpreter"
+              exit 1
+            fi
+          done
+          ./dist/snc-linux-amd64 version --json | tee version.json
+          grep -q "\"version\": \"${GITHUB_REF_NAME}\"" version.json
+
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum snc-linux-amd64 snc-linux-arm64 > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/snc-linux-amd64 dist/snc-linux-arm64 dist/SHA256SUMS \
+            --title "snc ${GITHUB_REF_NAME}" \
+            --generate-notes

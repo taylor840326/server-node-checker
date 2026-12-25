@@ -1,0 +1,215 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/taylor840326/server-node-checker/pkg/node"
+	_ "github.com/taylor840326/server-node-checker/plugins/connectivity"
+	_ "github.com/taylor840326/server-node-checker/plugins/cpu"
+	_ "github.com/taylor840326/server-node-checker/plugins/memory"
+)
+
+const scenarioYAML = `apiVersion: snc/v1
+kind: Scenario
+metadata:
+  name: testscn
+  version: 1.0.0
+  description: test scenario
+spec:
+  defaultProfile: fast
+  profiles:
+    fast:
+      defaultDuration: 1h
+    durable:
+      defaultDuration: 24h
+  checks:
+    - name: cpu
+      plugin: cpu
+      profiles:
+        fast:
+          duration: 10m
+      options:
+        method: all
+`
+
+func writeTempScenario(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "testscn.yaml")
+	if err := os.WriteFile(path, []byte(scenarioYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestLoadScenario(t *testing.T) {
+	path := writeTempScenario(t)
+	sc, err := LoadScenario(path, "")
+	if err != nil {
+		t.Fatalf("LoadScenario: %v", err)
+	}
+	if sc.Metadata.Name != "testscn" {
+		t.Errorf("name = %q", sc.Metadata.Name)
+	}
+	if _, err := LoadScenario("no-such-scenario", t.TempDir()); err == nil {
+		t.Error("expected error for missing scenario")
+	} else if CodeOf(err) != 2 {
+		t.Errorf("missing scenario code = %d, want 2", CodeOf(err))
+	}
+}
+
+func TestParseCheckParams(t *testing.T) {
+	path := writeTempScenario(t)
+	sc, err := LoadScenario(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := ParseCheckParams([]string{"cpu.workers=8", "cpu.method=vm", "cpu.ratio=0.5"}, sc)
+	if err != nil {
+		t.Fatalf("unexpected: %v", err)
+	}
+	if out["cpu"]["workers"] != int64(8) || out["cpu"]["method"] != "vm" || out["cpu"]["ratio"] != 0.5 {
+		t.Errorf("parsed = %#v", out)
+	}
+	bad := []string{"cpu.duration=5m", "cpu.noequals", "unknown.cpu=1", "cpu.workers="}
+	for _, p := range bad {
+		if _, err := ParseCheckParams([]string{p}, sc); err == nil {
+			t.Errorf("ParseCheckParams(%q) should fail", p)
+		}
+	}
+}
+
+func TestFilterChecks(t *testing.T) {
+	path := writeTempScenario(t)
+	sc, err := LoadScenario(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	only, err := FilterChecks(sc, nil, []string{"cpu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(only.EnabledChecks()) != 1 || only.EnabledChecks()[0].Name != "cpu" {
+		t.Errorf("only = %+v", only.EnabledChecks())
+	}
+	skip, err := FilterChecks(sc, []string{"cpu"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(skip.EnabledChecks()) != 0 {
+		t.Errorf("skip left %d enabled checks", len(skip.EnabledChecks()))
+	}
+	if _, err := FilterChecks(sc, []string{"nope"}, nil); err == nil {
+		t.Error("unknown check should fail")
+	}
+}
+
+func TestBuildPlan(t *testing.T) {
+	path := writeTempScenario(t)
+	sc, err := LoadScenario(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, _, err := LoadNodes("", node.FlagOverrides{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	crit, src, err := LoadCriteria(sc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := crit.Spec.Checks["cpu"]; !ok {
+		t.Errorf("criteria missing cpu check: %v", crit.Spec.Checks)
+	}
+	if len(src) == 0 {
+		t.Error("criteria sources empty")
+	}
+	plan, err := BuildPlan(sc, "fast", 0, nil, nodes, src)
+	if err != nil {
+		t.Fatalf("BuildPlan: %v", err)
+	}
+	if len(plan.Checks) != 2 {
+		t.Fatalf("checks = %d, want connectivity + cpu", len(plan.Checks))
+	}
+	if plan.Checks[0].Name != "connectivity" {
+		t.Errorf("first check = %q, want connectivity", plan.Checks[0].Name)
+	}
+	cpu := plan.Checks[1]
+	if cpu.Name != "cpu" || cpu.Duration != 10*time.Minute {
+		t.Errorf("cpu check = %+v", cpu)
+	}
+	if !strings.Contains(cpu.Method, "stress-ng") {
+		t.Errorf("cpu method = %q", cpu.Method)
+	}
+	if len(plan.Dependencies) != 1 || plan.Dependencies[0].Name != "stress-ng" {
+		t.Errorf("deps = %+v", plan.Dependencies)
+	}
+
+	// --duration overrides every check.
+	plan2, err := BuildPlan(sc, "fast", 2*time.Minute, map[string]map[string]any{"cpu": {"workers": 4}}, nodes, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan2.Checks[1].Duration != 2*time.Minute {
+		t.Errorf("override duration = %v", plan2.Checks[1].Duration)
+	}
+	if plan2.Checks[1].Options["workers"] != 4 {
+		t.Errorf("override options = %v", plan2.Checks[1].Options)
+	}
+
+	// durable falls back to the profile default when the check does not override it.
+	plan3, err := BuildPlan(sc, "durable", 0, nil, nodes, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan3.Checks[1].Duration != 24*time.Hour {
+		t.Errorf("durable duration = %v, want 24h", plan3.Checks[1].Duration)
+	}
+
+	var buf strings.Builder
+	PrintPlan(&buf, plan)
+	for _, want := range []string{"testscn", "stress-ng", "dry-run", "connectivity", "cpu"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("plan output missing %q:\n%s", want, buf.String())
+		}
+	}
+
+	if _, err := BuildPlan(sc, "nope", 0, nil, nodes, src); err == nil {
+		t.Error("unknown profile should fail")
+	}
+}
+
+func TestRunDryRun(t *testing.T) {
+	path := writeTempScenario(t)
+	var out, errw strings.Builder
+	code := Run(context.Background(), &CheckOptions{
+		ScenarioArg: path, Profile: "fast", DryRun: true,
+		Out: &out, Err: &errw,
+	})
+	if code != 0 {
+		t.Fatalf("dry-run exit = %d, stderr=%s", code, errw.String())
+	}
+	if !strings.Contains(out.String(), "dry-run") {
+		t.Errorf("dry-run output = %s", out.String())
+	}
+}
+
+func TestRunNeedsYes(t *testing.T) {
+	path := writeTempScenario(t)
+	var out, errw strings.Builder
+	code := Run(context.Background(), &CheckOptions{
+		ScenarioArg: path, Profile: "fast", Yes: false,
+		Out: &out, Err: &errw,
+	})
+	if code != 2 {
+		t.Fatalf("missing --yes exit = %d, want 2", code)
+	}
+	if !strings.Contains(errw.String(), "--yes") {
+		t.Errorf("stderr = %s, want hint about --yes", errw.String())
+	}
+}

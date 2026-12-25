@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test & cross-compile
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check formatting (gofmt)
+        run: |
+          out=$(gofmt -l cmd pkg plugins tests tools)
+          if [ -n "$out" ]; then
+            echo "The following files are not gofmt-formatted:"
+            echo "$out"
+            exit 1
+          fi
+
+      - name: Vet (go vet)
+        run: go vet ./...
+
+      - name: Unit tests (race detector)
+        run: go test -race -count=1 ./...
+
+      - name: Cross-compile static binaries (linux/amd64, linux/arm64)
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          VERSION=ci
+          COMMIT="${GITHUB_SHA::8}"
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          LDEFLAGS="-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=${VERSION} -X github.com/taylor840326/server-node-checker/pkg/version.Commit=${COMMIT} -X github.com/taylor840326/server-node-checker/pkg/version.BuildDate=${BUILD_DATE}"
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags "$LDEFLAGS" -o "dist/snc-linux-$arch" ./cmd/snc
+          done
+          file dist/snc-linux-*
+          for arch in amd64 arm64; do
+            if readelf -d "dist/snc-linux-$arch" 2>/dev/null | grep -q NEEDED; then
+              echo "dist/snc-linux-$arch is dynamically linked"
+              exit 1
+            fi
+          done
+          echo "static linkage OK"
+
+      - name: Validate status snapshot against JSON schema
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet jsonschema
+          go run ./tests/schema/gen_status > status-sample.json
+          python3 - <<'PY'
+          import json
+          import jsonschema
+          schema = json.load(open("docs/architecture/schemas/status.schema.json"))
+          sample = json.load(open("status-sample.json"))
+          jsonschema.validate(sample, schema)
+          print("status schema validation OK")
+          PY
+
+      - name: Embedded web console asset check
+        run: |
+          set -euo pipefail
+          grep -q 'go:embed index.html' pkg/web/web.go
+          grep -q '/api/v1/status' pkg/web/index.html
+          grep -q 'api/v1/events' pkg/api/api.go
+          echo "embedded web assets OK"

@@ -1,0 +1,135 @@
+name: Tools Release
+
+# Builds static Linux binaries for the external tools listed in tools/manifest.json
+# and publishes them as GitHub Release assets in this repository. After upload
+# the pinned sha256 checksums in tools/manifest.json are updated on main.
+#
+# Trigger manually: Actions -> Tools Release -> Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      stress_ng_version:
+        description: "stress-ng release version (tag V<version> upstream)"
+        required: true
+        default: "0.18.07"
+      update_manifest:
+        description: "Commit updated sha256 checksums to tools/manifest.json on main"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build stress-ng (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build static stress-ng
+        run: |
+          set -euo pipefail
+          bash scripts/build-stress-ng.sh "${{ inputs.stress_ng_version }}" "dist/stress-ng-linux-${{ matrix.arch }}"
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          ./dist/stress-ng-linux-${{ matrix.arch }} --version
+          ./dist/stress-ng-linux-${{ matrix.arch }} --cpu 1 --timeout 1s --metrics-brief
+          file dist/stress-ng-linux-${{ matrix.arch }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stress-ng-linux-${{ matrix.arch }}
+          path: dist/stress-ng-linux-${{ matrix.arch }}
+          if-no-files-found: error
+
+  publish:
+    name: publish release & pin checksums
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: stress-ng-linux-*
+          path: dist
+          merge-multiple: true
+
+      - name: Prepare release assets
+        id: prep
+        run: |
+          set -euo pipefail
+          TAG="tools-stress-ng-${{ inputs.stress_ng_version }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          ls -l dist
+          file dist/stress-ng-linux-*
+          cd dist
+          sha256sum stress-ng-linux-amd64 stress-ng-linux-arm64 > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.prep.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/stress-ng-linux-amd64 dist/stress-ng-linux-arm64 dist/SHA256SUMS --clobber
+          else
+            gh release create "$TAG" \
+              dist/stress-ng-linux-amd64 dist/stress-ng-linux-arm64 dist/SHA256SUMS \
+              --title "$TAG" \
+              --notes "Static Linux binaries of stress-ng ${{ inputs.stress_ng_version }} (amd64 and arm64) used by snc CPU/memory checks."
+          fi
+
+      - name: Pin checksums in tools/manifest.json
+        if: ${{ inputs.update_manifest }}
+        env:
+          VERSION: ${{ inputs.stress_ng_version }}
+          TAG: ${{ steps.prep.outputs.tag }}
+        run: |
+          set -euo pipefail
+          SHA_AMD64="$(grep 'stress-ng-linux-amd64' dist/SHA256SUMS | awk '{print $1}')"
+          SHA_ARM64="$(grep 'stress-ng-linux-arm64' dist/SHA256SUMS | awk '{print $1}')"
+          python3 - <<'PY'
+          import json, os
+          path = "tools/manifest.json"
+          with open(path) as f:
+              manifest = json.load(f)
+          tool = manifest["tools"]["stress-ng"]
+          tool["releaseTag"] = os.environ["TAG"]
+          tool["assets"]["linux/amd64"] = "stress-ng-linux-amd64"
+          tool["assets"]["linux/arm64"] = "stress-ng-linux-arm64"
+          tool["sha256"]["linux/amd64"] = os.environ["SHA_AMD64"]
+          tool["sha256"]["linux/arm64"] = os.environ["SHA_ARM64"]
+          with open(path, "w") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tools/manifest.json
+          if git diff --cached --quiet; then
+            echo "manifest already up to date"
+            exit 0
+          fi
+          git commit -m "tools: pin stress-ng ${{ inputs.stress_ng_version }} checksums"
+          git pull --rebase origin main
+          git push origin HEAD:main

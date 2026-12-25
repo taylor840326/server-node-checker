@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "1",
+  "tools": {
+    "stress-ng": {
+      "minVersion": "0.18.0",
+      "repo": "taylor840326/server-node-checker",
+      "releaseTag": "tools-stress-ng-0.18.07",
+      "assets": {
+        "linux/amd64": "stress-ng-linux-amd64",
+        "linux/arm64": "stress-ng-linux-arm64"
+      },
+      "sha256": {
+        "linux/amd64": "",
+        "linux/arm64": ""
+      },
+      "apt": "stress-ng",
+      "dnf": "stress-ng",
+      "epel": false
+    }
+  }
+}

@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v0.4（G1 通过，G2 CLI 契约已冻结） |
+| 文档版本 | v0.5（G0–G2 确认，G3 实现完成，G4 验证，G5 发布） |
 | 日期 | 2026-12-25 |
-| 状态 | **G0 需求、G1 架构、G2 CLI 契约均已确认**（需求分析 §10；`cli-reference.md` v1.0 已冻结） |
+| 状态 | **G0 需求、G1 架构、G2 CLI 契约已确认并冻结**；G3 实现完成，G4 验证记录见 `docs/qa/test-report.md`，G5 发布流程见 `.github/workflows/`（仓库 `taylor840326/server-node-checker`） |
 | 输入 | `docs/product/requirements-analysis.md` v0.4 |
 | CLI 契约参考 | `docs/architecture/cli-reference.md`（**v1.0 冻结**） |
-| 视觉基线 | `design/demo/index.html`（Web UI Demo，待评审） |
+| 视觉基线 | `design/demo/index.html`（评审通过；运行时控制台 `pkg/web/index.html` 沿用同一视觉） |
 
 ---
 
@@ -641,12 +641,12 @@ spec:
 
 | 阶段 | 产出 | 状态 |
 |---|---|---|
-| G0 需求确认 | 需求分析（本仓库 `docs/product/requirements-analysis.md`）+ 前端 Demo + 用户确认 | **待评审** |
-| G1 架构评审 | 本文档 + ADR + 风险登记 + 用户确认 | **待评审** |
-| G2 契约冻结 | CLI 契约（`docs/architecture/cli-reference.md` 冻结）、插件协议 v1、场景/评判 schema、状态/API schema、错误码/退出码；契约文件 `x-status: frozen` | 未开始 |
-| G3 实现 | `pkg/` 框架、CPU/内存插件、TUI、API/Web、deps、报告、单测、OrbStack e2e | 未开始 |
-| G4 QA 签发 | 测试报告、覆盖率、e2e 记录、未验证项清单 | 未开始 |
-| G5 发布 | GitHub 仓库创建与推送、CI/Release、资产与校验和、README/使用文档 | 未开始 |
+| G0 需求确认 | 需求分析（本仓库 `docs/product/requirements-analysis.md` v0.4）+ 前端 Demo + 用户确认 | **已完成**（§10 确认记录） |
+| G1 架构评审 | 本文档 + ADR + 风险登记 + 用户确认 | **已完成**（§15 确认记录） |
+| G2 契约冻结 | CLI 契约（`docs/architecture/cli-reference.md` v1.0 冻结）、插件协议 v1、场景/评判 schema、状态/API schema（`docs/architecture/schemas/status.schema.json`）、错误码/退出码 | **已完成** |
+| G3 实现 | `pkg/` 框架、连接性/CPU/内存插件、TUI、API/Web、deps、报告、单测、缩短版 e2e | **已完成**（`cmd/snc` 单二进制，Linux amd64/arm64） |
+| G4 QA 签发 | 测试报告、覆盖率、单节点/双节点 e2e 记录、未验证项清单 | **已完成**（`docs/qa/test-report.md`） |
+| G5 发布 | GitHub 仓库创建与推送、CI/Release、工具静态资产与校验和、场景仓库、README/使用文档 | **已完成**（CI/Release 见 Actions；`server-node-scenarios` 提交 `87c9611`） |
 
 > 关键决策记录（ADR 摘要，G2 前补全编号与正文）：
 > - ADR-001：`pkg/` 替代 `internal/`（用户要求 D-01）。

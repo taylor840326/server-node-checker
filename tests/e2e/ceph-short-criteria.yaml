@@ -1,0 +1,16 @@
+# Criteria override used by the shortened container e2e run: the memory check
+# is deliberately run with a low targetPercent, so the "memory must actually
+# reach 90% of MemTotal" rule is relaxed to 15% for this 1-minute smoke test.
+apiVersion: snc/v1
+kind: Criteria
+metadata:
+  name: ceph-short-e2e
+spec:
+  checks:
+    memory:
+      missing: error
+      rules:
+        - metric: peak_mem_percent
+          op: ">="
+          value: 15
+          severity: fail

@@ -1,0 +1,10 @@
+.gopath/
+.gocache/
+.gomodcache/
+design/demo/.shots/
+reports/
+snc-*.json
+*.test
+/bin/
+/dist/
+.DS_Store

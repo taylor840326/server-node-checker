@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/taylor840326/server-node-checker/schemas/status.schema.json",
+  "title": "snc live status snapshot",
+  "description": "Shape of GET /api/v1/status, each SSE event in GET /api/v1/events and the SSE 'status' event payload (architecture.md §6.5, frozen at G2).",
+  "type": "object",
+  "required": ["schemaVersion", "status", "scenario", "profile", "nodes", "checks", "summary"],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1" },
+    "runId": { "type": "string" },
+    "status": { "$ref": "#/$defs/status" },
+    "scenario": { "$ref": "#/$defs/scenario" },
+    "profile": { "type": "string" },
+    "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+    "checks": { "type": "array", "items": { "$ref": "#/$defs/check" } },
+    "summary": { "$ref": "#/$defs/summary" },
+    "logs": { "type": "array", "items": { "$ref": "#/$defs/log" } }
+  },
+  "$defs": {
+    "status": {
+      "type": "object",
+      "required": ["state", "elapsedSeconds"],
+      "properties": {
+        "state": { "enum": ["running", "passed", "failed", "error", "interrupted"] },
+        "message": { "type": "string" },
+        "startedAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "elapsedSeconds": { "type": "number", "minimum": 0 },
+        "etaSeconds": { "type": "number" },
+        "exitCode": { "type": "integer", "enum": [0, 1, 2] }
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "node": {
+      "type": "object",
+      "required": ["name", "address", "role", "state", "progress"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "address": { "type": "string" },
+        "role": { "type": "string" },
+        "state": { "enum": ["unknown", "online", "offline"] },
+        "currentCheck": { "type": "string" },
+        "checkState": { "enum": ["pending", "running", "done", ""] },
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "message": { "type": "string" },
+        "platform": { "type": "string" },
+        "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": ["id", "name", "plugin", "state", "progress"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string" },
+        "plugin": { "type": "string" },
+        "category": { "type": "string" },
+        "method": { "type": "string" },
+        "state": { "enum": ["pending", "running", "done"] },
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "durationSeconds": { "type": "number", "minimum": 0 },
+        "elapsedSeconds": { "type": "number", "minimum": 0 },
+        "remainingSeconds": { "type": "number", "minimum": 0 },
+        "startedAt": { "type": "string" },
+        "finishedAt": { "type": "string" },
+        "message": { "type": "string" },
+        "error": { "type": "string" },
+        "evidence": { "type": "string" },
+        "metrics": { "type": "array", "items": { "$ref": "#/$defs/metric" } },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+        "nodeVerdicts": { "type": "object", "additionalProperties": { "$ref": "#/$defs/verdict" } },
+        "nodeMessages": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "required": ["key", "label", "value"],
+      "properties": {
+        "key": { "type": "string" },
+        "label": { "type": "string" },
+        "value": { "type": "number" },
+        "display": { "type": "string" },
+        "state": { "type": "string" }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["metric", "expected", "verdict", "message"],
+      "properties": {
+        "metric": { "type": "string" },
+        "actual": { "type": "number" },
+        "actualOk": { "type": "boolean" },
+        "expected": { "type": "string" },
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "ruleFrom": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    "log": {
+      "type": "object",
+      "required": ["time", "level", "message"],
+      "properties": {
+        "time": { "type": "string" },
+        "level": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "verdict", "checksPassed", "checksFailed", "checksWarn", "checksError",
+        "checksTotal", "computeErrors", "nodesTotal", "nodesOnline",
+        "totalDurationSeconds", "overallProgress"
+      ],
+      "properties": {
+        "verdict": { "enum": ["PASS", "FAIL", "ERROR", ""] },
+        "message": { "type": "string" },
+        "checksPassed": { "type": "integer", "minimum": 0 },
+        "checksFailed": { "type": "integer", "minimum": 0 },
+        "checksWarn": { "type": "integer", "minimum": 0 },
+        "checksError": { "type": "integer", "minimum": 0 },
+        "checksSkipped": { "type": "integer", "minimum": 0 },
+        "checksTotal": { "type": "integer", "minimum": 0 },
+        "computeErrors": { "type": "integer", "minimum": 0 },
+        "nodesTotal": { "type": "integer", "minimum": 0 },
+        "nodesOnline": { "type": "integer", "minimum": 0 },
+        "totalDurationSeconds": { "type": "number", "minimum": 0 },
+        "reportPath": { "type": "string" },
+        "overallProgress": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "verdict": { "enum": ["PASS", "WARN", "FAIL", "ERROR", "SKIP", ""] }
+  }
+}
