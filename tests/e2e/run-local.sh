@@ -21,7 +21,7 @@ export GOPATH="$ROOT/.gopath" GOMODCACHE="$ROOT/.gopath/pkg/mod" GOCACHE="$ROOT/
 echo "==> cross-compiling snc (linux/$ARCH)"
 mkdir -p dist/e2e
 CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath \
-  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.2.0-e2e" \
+  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.3.0-e2e" \
   -o "dist/e2e/snc-linux-$ARCH" ./cmd/snc
 
 if [ ! -d dist/e2e/scenarios-repo/.git ]; then
@@ -32,6 +32,9 @@ else
   git -C dist/e2e/scenarios-repo fetch --depth 1 origin main >/dev/null 2>&1 || true
   git -C dist/e2e/scenarios-repo reset --hard origin/main >/dev/null 2>&1 || true
 fi
+
+echo "==> building plugin repository fixture (linux/$ARCH)"
+bash tests/e2e/build-plugin-repo.sh "$ARCH"
 
 if [ ! -f "dist/e2e/stress-ng-linux-$ARCH" ]; then
   echo "==> building static stress-ng asset (linux/$ARCH)"

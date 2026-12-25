@@ -94,8 +94,11 @@ type Env struct {
 	Logf func(format string, args ...any)
 	// BinaryPath is the local path of the running snc binary (for distribution).
 	BinaryPath string
-	RunID      string
-	IsControl  bool
+	// PluginBinary is the path of this plugin's executable on the target node
+	// (for runtime-loaded plugins). It is set by the runner per node.
+	PluginBinary string
+	RunID        string
+	IsControl    bool
 }
 
 // Data is what a plugin's Collect returns.

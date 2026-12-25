@@ -29,6 +29,7 @@ const (
 	KindScenario  Kind = "scenario"
 	KindRemoteDir Kind = "remote-dir"
 	KindTool      Kind = "tool"
+	KindPlugin    Kind = "plugin"
 )
 
 // Entry describes one artifact. For local files SHA256 and Size are the

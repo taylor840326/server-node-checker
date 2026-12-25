@@ -1174,3 +1174,104 @@ func TestDirContentsOK(t *testing.T) {
 		t.Error("dir with extra file should not be OK")
 	}
 }
+
+func TestCleanPlugins(t *testing.T) {
+	f := newCleanFixture(t)
+	dataDir := filepath.Join(f.root, "data", "snc", "plugins")
+	repoRoot := filepath.Join(dataDir, "local")
+	writePlugin := func(rel, content string) (string, string) {
+		t.Helper()
+		p := filepath.Join(repoRoot, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256([]byte(content))
+		return p, hex.EncodeToString(sum[:])
+	}
+	binA, shaA := writePlugin("cpu/1.0.0/linux/amd64/snc-plugin-cpu-linux-amd64", "cpu amd64")
+	f.record(artifacts.Entry{Type: artifacts.KindPlugin, Path: binA, Root: repoRoot, SHA256: shaA})
+	binB, shaB := writePlugin("cpu/1.0.0/linux/arm64/snc-plugin-cpu-linux-arm64", "cpu arm64")
+	f.record(artifacts.Entry{Type: artifacts.KindPlugin, Path: binB, Root: repoRoot, SHA256: shaB})
+	// Modify binB after recording so it is kept without --force.
+	if err := os.WriteFile(binB, []byte("tampered"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pre, shaP := writePlugin("connectivity/1.0.0/linux/amd64/snc-plugin-connectivity-linux-amd64", "pre")
+	f.record(artifacts.Entry{Type: artifacts.KindPlugin, Path: pre, Root: repoRoot, SHA256: shaP, ExistedBefore: true})
+	catPath, shaC := writePlugin("catalog.yaml", "catalog")
+	f.record(artifacts.Entry{Type: artifacts.KindPlugin, Path: catPath, Root: repoRoot, SHA256: shaC})
+
+	// Explicit reports-only clean must not touch plugins.
+	var out, errw strings.Builder
+	code := Clean(context.Background(), f.opts(func(o *CleanOptions) {
+		o.Out = &out
+		o.Err = &errw
+		o.Yes = true
+		o.JSON = true
+		o.Reports = true
+	}))
+	if code != 0 {
+		t.Fatalf("reports-only clean exit = %d (out=%s err=%s)", code, out.String(), errw.String())
+	}
+	if !fileExists(binA) {
+		t.Fatal("reports-only clean removed a plugin binary")
+	}
+
+	// Default clean (no category flags) includes plugins.
+	out.Reset()
+	errw.Reset()
+	code = Clean(context.Background(), f.opts(func(o *CleanOptions) {
+		o.Out = &out
+		o.Err = &errw
+		o.Yes = true
+		o.JSON = true
+	}))
+	if code != 1 {
+		t.Fatalf("default clean exit = %d, want 1 (out=%s err=%s)", code, out.String(), errw.String())
+	}
+	if fileExists(binA) || fileExists(catPath) {
+		t.Errorf("plugin binary/catalog should be removed")
+	}
+	if !fileExists(binB) || !fileExists(pre) {
+		t.Errorf("modified/pre-existing plugins should remain")
+	}
+	armDir := filepath.Dir(binB)
+	if _, err := os.Stat(filepath.Join(repoRoot, "cpu", "1.0.0", "linux", "amd64")); !os.IsNotExist(err) {
+		t.Errorf("empty plugin dir should be pruned, err=%v", err)
+	}
+	rep := parseCleanJSON(t, out.String())
+	if it, ok := findItem(rep.Kept, binB); !ok || !strings.Contains(it.Reason, "modified") {
+		t.Errorf("binB kept item = %+v ok=%v", it, ok)
+	}
+	if it, ok := findItem(rep.Kept, pre); !ok || !strings.Contains(it.Reason, "pre-existing") {
+		t.Errorf("pre kept item = %+v ok=%v", it, ok)
+	}
+	if len(rep.Errors) != 0 {
+		t.Errorf("errors = %+v", rep.Errors)
+	}
+	_ = armDir
+
+	// --plugins --force removes the modified plugin but never pre-existing.
+	out.Reset()
+	errw.Reset()
+	code = Clean(context.Background(), f.opts(func(o *CleanOptions) {
+		o.Out = &out
+		o.Err = &errw
+		o.Yes = true
+		o.JSON = true
+		o.Plugins = true
+		o.Force = true
+	}))
+	if code != 1 {
+		t.Fatalf("force clean exit = %d, want 1", code)
+	}
+	if fileExists(binB) {
+		t.Error("modified plugin should be removed with --force")
+	}
+	if !fileExists(pre) {
+		t.Error("pre-existing plugin must never be removed")
+	}
+}

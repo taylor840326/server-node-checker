@@ -114,7 +114,8 @@ type defaultCriteriaProvider interface {
 // LoadCriteria merges default rules in precedence order plugin < scenario <
 // user (--criteria files, later file wins). It returns the merged criteria and
 // the human-readable source list.
-func LoadCriteria(sc *scenario.Scenario, userFiles []string) (criteria.Criteria, []string, error) {
+func LoadCriteria(p plugin.Provider, sc *scenario.Scenario, userFiles []string) (criteria.Criteria, []string, error) {
+	p = plugin.ProviderOf(p)
 	merged := criteria.Criteria{
 		APIVersion: "snc/v1",
 		Kind:       "Criteria",
@@ -123,11 +124,11 @@ func LoadCriteria(sc *scenario.Scenario, userFiles []string) (criteria.Criteria,
 	var sources []string
 
 	for _, c := range sc.EnabledChecks() {
-		p, ok := plugin.Get(c.Plugin)
+		pl, ok := p.Get(c.Plugin)
 		if !ok {
 			continue
 		}
-		dc, ok := p.(defaultCriteriaProvider)
+		dc, ok := pl.(defaultCriteriaProvider)
 		if !ok {
 			continue
 		}
@@ -287,8 +288,9 @@ type Plan struct {
 
 // BuildPlan resolves checks, effective durations, methods and dependencies
 // without touching any node.
-func BuildPlan(sc *scenario.Scenario, profile string, durationOverride time.Duration,
+func BuildPlan(p plugin.Provider, sc *scenario.Scenario, profile string, durationOverride time.Duration,
 	checkParams map[string]map[string]any, nodes []node.Node, critSources []string) (*Plan, error) {
+	p = plugin.ProviderOf(p)
 
 	enabled := sc.EnabledChecks()
 	hasConn := false
@@ -306,11 +308,11 @@ func BuildPlan(sc *scenario.Scenario, profile string, durationOverride time.Dura
 	seenPlugin := map[string]bool{}
 	var descs []plugin.Descriptor
 	for _, c := range checks {
-		p, ok := plugin.Get(c.Plugin)
+		pl, ok := p.Get(c.Plugin)
 		if !ok {
-			return nil, Usagef("check %q refers to unknown plugin %q", c.Name, c.Plugin)
+			return nil, Usagef("check %q refers to unknown plugin %q; run `snc plugins update --yes` to download plugins, or `snc plugins list` to see installed plugins", c.Name, c.Plugin)
 		}
-		desc := p.Descriptor()
+		desc := pl.Descriptor()
 		if !seenPlugin[c.Plugin] {
 			seenPlugin[c.Plugin] = true
 			descs = append(descs, desc)
@@ -336,7 +338,7 @@ func BuildPlan(sc *scenario.Scenario, profile string, durationOverride time.Dura
 				dur = d
 			}
 			pc.Duration = dur
-			if d, ok := p.(plugin.Describer); ok {
+			if d, ok := pl.(plugin.Describer); ok {
 				pc.Method = d.Describe(opts, dur)
 			}
 		}
@@ -420,6 +422,7 @@ type CheckOptions struct {
 	IsTTY           bool // stdin is a terminal (interactive sudo prompt allowed)
 	StdoutTTY       bool // stdout is a terminal (TUI console allowed)
 	LogFile         string
+	Plugins         plugin.Provider
 }
 
 func (o *CheckOptions) out() io.Writer {
@@ -471,7 +474,8 @@ func Run(ctx context.Context, o *CheckOptions) int {
 	if err != nil {
 		return fail(err)
 	}
-	crit, critSources, err := LoadCriteria(filtered, o.Criteria)
+	prov := plugin.ProviderOf(o.Plugins)
+	crit, critSources, err := LoadCriteria(prov, filtered, o.Criteria)
 	if err != nil {
 		return fail(err)
 	}
@@ -479,7 +483,7 @@ func Run(ctx context.Context, o *CheckOptions) int {
 	if err != nil {
 		return fail(err)
 	}
-	plan, err := BuildPlan(filtered, profile, o.Duration, checkParams, nodes, critSources)
+	plan, err := BuildPlan(prov, filtered, profile, o.Duration, checkParams, nodes, critSources)
 	if err != nil {
 		return fail(err)
 	}
@@ -561,6 +565,7 @@ func Run(ctx context.Context, o *CheckOptions) int {
 		InstallDir:      o.InstallDir,
 		AskSudo:         askSudo,
 		LedgerPath:      artifacts.DefaultPath(),
+		Plugins:         prov,
 	}
 	if !o.Quiet {
 		ropts.Out = out

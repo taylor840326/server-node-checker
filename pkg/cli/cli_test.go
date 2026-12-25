@@ -9,9 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/taylor840326/server-node-checker/plugins/connectivity"
-	_ "github.com/taylor840326/server-node-checker/plugins/cpu"
-	_ "github.com/taylor840326/server-node-checker/plugins/memory"
+	"github.com/taylor840326/server-node-checker/pkg/pluginrepo/repotest"
 )
 
 func runCLI(args ...string) error {
@@ -50,6 +48,19 @@ func exitCodeOf(t *testing.T, err error) int {
 	return -1
 }
 
+func setupPluginRepo(t *testing.T) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	repoDir := repotest.WriteLocalRepo(t)
+	if _, err := captureStdout(t, func() error {
+		return runCLI("plugins", "add", repoDir, "--name", "local", "--yes")
+	}); err != nil {
+		t.Fatalf("plugins add: %v", err)
+	}
+}
+
 func TestVersionJSON(t *testing.T) {
 	out, err := captureStdout(t, func() error { return runCLI("version", "--json") })
 	if err != nil {
@@ -65,11 +76,12 @@ func TestVersionJSON(t *testing.T) {
 }
 
 func TestPluginsListJSON(t *testing.T) {
+	setupPluginRepo(t)
 	out, err := captureStdout(t, func() error { return runCLI("plugins", "list", "--deps", "--json") })
 	if err != nil {
 		t.Fatalf("plugins list: %v", err)
 	}
-	for _, name := range []string{"connectivity", "cpu", "memory", "stress-ng"} {
+	for _, name := range []string{"connectivity", "cpu", "memory", "stress-ng", "source", "local"} {
 		if !strings.Contains(out, name) {
 			t.Errorf("plugins list missing %q: %s", name, out)
 		}
@@ -106,6 +118,7 @@ func TestCheckValidationErrors(t *testing.T) {
 }
 
 func TestCheckDryRun(t *testing.T) {
+	setupPluginRepo(t)
 	dir := t.TempDir()
 	scPath := filepath.Join(dir, "mini.yaml")
 	const yaml = `apiVersion: snc/v1
@@ -152,6 +165,8 @@ func TestCheckDryRunUnknownScenario(t *testing.T) {
 
 func TestCleanCLI(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 
 	out, err := captureStdout(t, func() error {
@@ -199,5 +214,83 @@ func TestCleanHelp(t *testing.T) {
 		if flags.Lookup(name) == nil {
 			t.Errorf("clean flag --%s is missing", name)
 		}
+	}
+}
+
+func TestPluginsRepoCommands(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	repoDir := repotest.WriteLocalRepo(t)
+
+	// add (text output includes repo details and counts)
+	out, err := captureStdout(t, func() error { return runCLI("plugins", "add", repoDir, "--name", "local", "--yes") })
+	if err != nil {
+		t.Fatalf("plugins add: %v", err)
+	}
+	if !strings.Contains(out, "repo local") || !strings.Contains(out, "downloaded=8") {
+		t.Errorf("add output = %s", out)
+	}
+	// duplicate add → exit 1
+	err = runCLI("plugins", "add", repoDir, "--name", "local", "--yes")
+	if code := exitCodeOf(t, err); code != 1 {
+		t.Errorf("duplicate add exit = %d, want 1 (err=%v)", code, err)
+	}
+	// list text shows source and repo URL
+	out, err = captureStdout(t, func() error { return runCLI("plugins", "list", "--deps") })
+	if err != nil {
+		t.Fatalf("plugins list: %v", err)
+	}
+	if !strings.Contains(out, "local") || !strings.Contains(out, "stress-ng >= 0.18.0") {
+		t.Errorf("list output = %s", out)
+	}
+	// dry-run update with JSON
+	out, err = captureStdout(t, func() error { return runCLI("plugins", "update", "local", "--dry-run", "--json") })
+	if err != nil {
+		t.Fatalf("plugins update: %v", err)
+	}
+	var upd struct {
+		SchemaVersion string `json:"schemaVersion"`
+		Results       []struct {
+			Name   string `json:"name"`
+			DryRun bool   `json:"dryRun"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal([]byte(out), &upd); err != nil {
+		t.Fatalf("update JSON: %v\n%s", err, out)
+	}
+	if upd.SchemaVersion != "1" || len(upd.Results) != 1 || !upd.Results[0].DryRun {
+		t.Errorf("update JSON = %+v", upd)
+	}
+	// unknown repo → exit 1
+	if err := runCLI("plugins", "update", "no-such"); exitCodeOf(t, err) != 1 {
+		t.Errorf("unknown update exit = %d, want 1", exitCodeOf(t, err))
+	}
+	// remove keeps downloaded binaries and reports it
+	out, err = captureStdout(t, func() error { return runCLI("plugins", "remove", "local", "--json") })
+	if err != nil {
+		t.Fatalf("plugins remove: %v", err)
+	}
+	if !strings.Contains(out, `"removed": "local"`) && !strings.Contains(out, `"removed":"local"`) {
+		t.Errorf("remove output = %s", out)
+	}
+	// list no longer shows the repo's plugins
+	out, err = captureStdout(t, func() error { return runCLI("plugins", "list", "--json") })
+	if err != nil {
+		t.Fatalf("list after remove: %v", err)
+	}
+	if strings.Contains(out, `"name": "cpu"`) {
+		t.Errorf("cpu still listed after remove: %s", out)
+	}
+	// removing again → exit 1
+	if err := runCLI("plugins", "remove", "local"); exitCodeOf(t, err) != 1 {
+		t.Errorf("remove again exit = %d, want 1", exitCodeOf(t, err))
+	}
+	// missing args → Cobra argument validation error (Execute maps it to exit 2)
+	if err := runCLI("plugins", "add"); err == nil {
+		t.Error("add without args should return an error")
+	}
+	if err := runCLI("plugins", "remove"); err == nil {
+		t.Error("remove without args should return an error")
 	}
 }

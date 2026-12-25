@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v0.5（G0 需求已确认；新增 `snc clean` 增量需求确认，CLI 契约 v1.1 已冻结） |
+| 文档版本 | v0.6（G0 需求已确认；v0.3.0 外部插件仓库增量需求确认，CLI 契约 v1.2 已冻结） |
 | 日期 | 2026-12-25 |
-| 状态 | **G0 已通过**（用户 2026-12-25 逐条确认：首轮/第二轮见 §10.1–§10.2，`snc clean` 增量见 §10.3 D-38~D-46）；CLI 契约 `cli-reference.md` v1.1 已冻结 |
+| 状态 | **G0 已通过**（用户 2026-12-25 逐条确认：首轮/第二轮见 §10.1–§10.2，`snc clean` 增量见 §10.3 D-38~D-46，外部插件仓库增量见 §10.4 D-47~D-58）；CLI 契约 `cli-reference.md` v1.2 已冻结 |
 | 对应仓库 | `server-node-checker`（拟定，GitHub 账号 `taylor840326`） |
 | 相关产物 | 架构设计 `docs/architecture/architecture.md`；CLI 参数说明 `docs/architecture/cli-reference.md`；前端 Demo `design/demo/index.html` |
 
@@ -28,11 +28,12 @@
 6. 输出终端摘要 + JSON 报告，退出码 `0/1/2`。
 7. 提供外部依赖（stress-ng 等）的检测与安装能力：GitHub 预编译静态工具 + apt/dnf 回退，支持 `HTTP_PROXY`/`HTTPS_PROXY`，默认装到 `/usr/local/bin`。
 8. 面向 **Ubuntu 22.04/24.04/26.04**、**RHEL 8/9/10 + CentOS + Rocky**；**linux/amd64** 与 **linux/arm64**。
+9. 插件源码拆分为独立 GitHub 仓库 `server-node-checker-plugins`；`snc` 通过插件仓库（官方默认 + 可添加私有/定制仓库）管理插件，编译后的插件二进制随该仓库 Release 发布，在目标节点本地运行。
 
 ### 1.3 非目标（v1 不做）
 
 - 不实现 DMI、系统盘、数据盘、以太网（iperf2）、RDMA（ib_send_bw/ib_write_bw）检查项；只在场景/配置 schema 中预留。
-- 不实现运行时动态加载外部插件（插件编译进单二进制；公开协议供第三方源码级接入）。
+- 不从源码编译或安装时构建第三方插件（v0.1/v0.2 为编译进单二进制；v0.3.0 起插件拆分为独立仓库，以预编译静态二进制 + 协议 v1 运行时加载，见 FR-17）。
 - 不做 Web 端写操作/远程管理；不做用户体系（仅 Basic Auth）。
 - 不做长期常驻的监控/调度服务（`snc` 是一次性检查进程）。
 
@@ -137,6 +138,18 @@
 | D-44 | 真正删除必须 `--yes`；`--dry-run` 仅预览；不带 `--yes` 打印计划并以退出码 `2` 拒绝（不做交互式确认） | 用户确认（第 7 条） |
 | D-45 | 生成物台账位于 `$XDG_STATE_HOME/snc/artifacts.json`（默认 `~/.local/state/snc/artifacts.json`）；清理完无剩余条目时删除台账文件及空目录 | 用户确认（第 8 条） |
 | D-46 | `snc clean` 退出码：`0` 成功 / `1` 有跳过或失败 / `2` 用法或执行错误 | 用户确认（第 9 条） |
+| D-47 | `plugins` 目录拆分为独立 GitHub 仓库 `server-node-checker-plugins`；`connectivity`/`cpu`/`memory`（及示例）插件源码迁出，逻辑不变；主仓库保留插件 SDK（`pkg/plugin`）、stdio 协议、宿主与插件仓库管理 | 用户确认（外部插件第 1、4 条及 §10.4 Q1） |
+| D-48 | 插件以预编译静态二进制 + 协议 v1 分发；不在安装时源码编译；插件二进制按节点架构（linux/amd64、linux/arm64）在目标节点本地运行（预检分发 + sha256 校验） | 用户确认（§10.4 Q1、Q3） |
+| D-49 | `snc plugins` 增加 `add <owner/repo\|URL\|local-dir>`、`update [name...]`、`remove <name>`；`list` 输出插件来源仓库（`source`/`repo`/`repoUrl`）；均支持 `--json`；`add` 支持 `--name`/`--branch`/`--dry-run`、`update` 支持 `--dry-run` | 用户确认（原始第 2 条、§10.4 Q2、Q4） |
+| D-50 | 默认预置官方插件仓库 `official` → `github.com/taylor840326/server-node-checker-plugins`；支持添加私有/定制插件仓库；`plugins remove` 只删除仓库登记与 catalog 缓存，不级联删除已下载插件二进制/依赖，统一由 `snc clean` 清理 | 用户确认（§10.4 Q2、Q5） |
+| D-51 | 每个插件仓库按版本发布 Release（tag `plugins-v<version>`），资产包含全部插件 linux/amd64、linux/arm64 静态二进制 + catalog/manifest + checksums（sha256、protocolVersion、minSncVersion）；官方仓库发布 connectivity/cpu/memory/example 二进制 | 用户确认（原始第 3 条、§10.4 Q10） |
+| D-52 | 插件下载与更新需 `--yes`（`--dry-run` 预览；缺少 `--yes` 打印计划并以退出码 2 拒绝）；下载文件与 catalog 记录到生成物台账 `type=plugin` | 用户确认（§10.4 Q7） |
+| D-53 | 插件仓库注册表 `$XDG_CONFIG_HOME/snc/plugins/repos.yaml`（默认 `~/.config/snc/plugins/repos.yaml`）；插件二进制与 catalog 缓存 `$XDG_DATA_HOME/snc/plugins/<repo>/...`（默认 `~/.local/share/snc/plugins/`）；不再支持 `SNC_PLUGIN_PATH` | 用户确认（§10.4 Q8） |
+| D-54 | 默认 `snc clean` 本地范围包含插件（下载的插件二进制与缓存）；插件仓库登记仅由 `snc plugins remove` 管理；`--tools` 仍为显式开关 | 用户确认（§10.4 Q6） |
+| D-55 | 场景引用的插件名在已登记插件仓库的 catalog 中解析；多仓库同名插件冲突报错；缺失插件/版本/平台 → 退出 2 并提示 `snc plugins update --yes` 与 `snc plugins list` | 用户确认（§10.4 Q11） |
+| D-56 | 插件仓库不可达或 catalog/校验失败时保留旧缓存并退出 2，不做部分写入；插件进程崩溃/输出非法 → 该检查 ERROR、退出 2；协议版本不匹配显式报错退出 2 | 用户确认（§10.4 Q9、Q11） |
+| D-57 | catalog 格式由插件仓库维护：`apiVersion snc/v1`、`kind PluginCatalog`、`protocolVersion=1`、`releaseTag`、`minSncVersion`、每个插件声明 platforms/assets（含 sha256）、默认 criteria 与依赖 | 用户确认（§10.4 Q10） |
+| D-58 | 插件仓库与缓存为运行 `snc` 的本地用户共享（不按 SSH 目标用户区分）；不同用户通过各自 HOME/XDG 隔离 | 用户确认（§10.4 Q12） |
 
 ---
 
@@ -171,16 +184,16 @@
 - 运行结束或 Ctrl-C 时清理远端临时目录与残留 stress-ng 进程。
 - **验收**：在 OrbStack 两台 Linux 机器间真实 SSH 验证：通过（root / 免密 sudo）、普通用户 sudo 需密码时的交互输入成功路径、以及错误密钥 / 无 sudo 权限 / 非交互缺 NOPASSWD 的失败路径。
 
-### FR-03 插件框架与协议【v1】
+### FR-03 插件框架与协议【v1；v1.2 外部插件扩展】
 
-- 插件在编译期通过注册表注册；每个插件对应一个检查项（如 `cpu`、`memory`）。
-- 固定生命周期：**Collect（采集）→ Analyze（分析）→ Judge（判定）**。
+- 插件对应一个检查项（如 `cpu`、`memory`）；固定生命周期：**Collect（采集）→ Analyze（分析）→ Judge（判定）**。
 - 评判支持：
   - **通用指标评判**：由规则引擎按指标名/操作符/阈值判定；
   - **可定制指标评判**：场景或用户 criteria 覆盖规则；插件也可实现自定义 Analyze/Judge（如拓扑、矩阵类检查）。
 - 规则优先级：**插件默认 < 场景 < 用户 criteria**；报告中记录每条规则来源。
-- 公开插件协议：接口定义 + 开发指南 + 示例插件 + 一致性测试套件；第三方实现后编译进 `snc` 即可运行。
-- **验收**：`snc plugins list` 可列出内置插件；`plugins/example` 通过协议一致性测试；文档可从零实现一个示例插件。
+- v1.0 插件编译进单二进制；v0.3.0（v1.2，FR-17）起插件改为独立仓库中的**预编译静态二进制**，`snc` 通过协议 v1（stdio NDJSON + `SNC_REQUEST_B64` 请求）在目标节点本地执行 `describe`/`collect`；主仓库保留 SDK（`pkg/plugin`、`pluginmain`、`plugintest`）与宿主（`pkg/pluginrepo`）。
+- 公开插件协议：接口定义 + 开发指南 + 示例插件 + 一致性测试套件；第三方插件仓库构建的二进制在插件仓库 Release 发布，由 `snc plugins` 下载后运行。
+- **验收**：`snc plugins list` 列出已下载插件及其来源仓库；独立仓库的 connectivity/cpu/memory/example 通过协议一致性测试并可被 `snc check` 执行；文档可从零搭建一个插件仓库。
 
 ### FR-04 CPU 检查【v1】
 
@@ -242,7 +255,7 @@
 - `snc deps check --scenario <name>` / `snc deps install --scenario <name>`：**由场景配置决定要查什么**——
   1. 加载场景 YAML，取 `checks[]` 中 `enabled: true` 的项；
   2. 读取每项的 `plugin` 字段得到插件名列表（去重）；
-  3. 在二进制内置插件注册表中查插件（未知插件 → 退出 2 并提示 `snc plugins list`）；
+  3. 在已登记插件仓库（默认官方仓库 `official`，可用 `snc plugins add` 增加）的已下载 catalog 中查插件（未知插件 → 退出 2 并提示 `snc plugins update --yes` 与 `snc plugins list`）；
   4. 合并插件声明的依赖（同名工具取最高最低版本）→ 在目标节点探测 / 安装。
   - 依赖集合与 `--profile` 无关，因此 `deps` 命令**不提供** `--profile`（已确认）；`connectivity` 预检插件无外部依赖。
 - 节点范围与 `snc check` 相同：`--config nodes.yaml` / 控制节点自动加入并去重；未给 `--config` 时仅控制节点（本地）。
@@ -272,7 +285,7 @@
 ### FR-14 场景与评判配置【v1】
 
 - 场景维护在**独立 GitHub 公开仓库** `server-node-scenarios`（D-22、D-33），不内嵌进 `snc`；场景文件结构 `scenarios/<name>/scenario.yaml` + `criteria-default.yaml` + 仓库根 `catalog.yaml`（详见 `cli-reference.md` §8）。
-- Ceph 场景（v1 首版，存放在场景仓库）：`connectivity`、`cpu`、`memory` 启用；`system-disk`、`data-disk`、`ethernet` 预留禁用；fast/durable 默认时长；每项通过 `plugin` 字段引用内置插件。
+- Ceph 场景（v1 首版，存放在场景仓库）：`connectivity`、`cpu`、`memory` 启用；`system-disk`、`data-disk`、`ethernet` 预留禁用；fast/durable 默认时长；每项通过 `plugin` 字段引用插件（v0.3.0 起插件实现位于独立仓库 `server-node-checker-plugins`，首次使用前需 `snc plugins update --yes`）。
 - `--scenario <name>` 解析顺序：直接文件路径 → `--scenario-dir` → `SNC_SCENARIO_DIR` → `./scenarios` → `~/.config/snc/scenarios`；未找到或 `minSncVersion` 不满足 → 退出 2 并提示拉取方式。
 - 用户可用 YAML 覆盖场景与 criteria；规则优先级：插件默认 < 场景 < 用户 criteria。
 - 规则操作符：`==`、`!=`、`>`、`>=`、`<`、`<=`、`in`、区间；必需指标缺失按 ERROR 处理【提案】。
@@ -299,8 +312,9 @@
 | `scenario` | `snc scenarios pull` 拉取的 `catalog.yaml` 与各场景文件（记录 `root` 场景目录） |
 | `remote-dir` | worker 节点上运行的临时目录 `/tmp/snc-<version>-<runId>`（正常结束自动清理并删除条目；异常残留由 `snc clean --remote` 清理） |
 | `tool` | `snc deps install` / `check --install-deps` 通过 GitHub 资产新安装的工具二进制（记 `existedBefore=false`、真实路径、sha256） |
+| `plugin` | `snc plugins add` / `update` 下载的插件二进制与 `catalog.yaml`（`.local/share/snc/plugins/<repo>/...`） |
 
-- **范围与开关**（D-39）：默认只清理本地类别（报告、日志、拉取场景、本地临时残留）；`--reports` / `--logs` / `--scenarios` / `--temp` 可单独指定；`--tools` 显式清理已安装工具；`--remote` 需要 `--config <nodes.yaml>`（沿用 `--ssh-*` 参数）才清理远端节点残留目录与远端工具；apt/dnf 安装的系统软件包**永不卸载**，`~/.ssh/known_hosts` **永不修改**。
+- **范围与开关**（D-39、D-54）：默认清理本地类别（报告、日志、拉取场景、**插件二进制与缓存**、本地临时残留）；`--reports` / `--logs` / `--scenarios` / `--plugins` / `--temp` 可单独指定；`--tools` 显式清理已安装工具；`--remote` 需要 `--config <nodes.yaml>`（沿用 `--ssh-*` 参数）才清理远端节点残留目录与远端工具；apt/dnf 安装的系统软件包**永不卸载**，`~/.ssh/known_hosts` **永不修改**。
 - **安全删除规则**（D-40~D-44）：
   - 台账条目只删普通文件、不删符号链接；拒绝 `/`、家目录本身、`~/.ssh`、`~/.gnupg` 以及 `/etc`、`/usr`、`/var`、`/opt`、`/boot` 等系统目录（`os.TempDir()` 与家目录下普通子路径允许），校验不过则保留并报告（`unsafe path`）；
   - 本地文件删除前校验 sha256 与登记一致；**创建后被用户修改过的文件默认保留并报告**（`modified`），仅 `--force` 才删除已登记条目；**生成前已存在的文件**（`existedBefore=true`，例如覆盖/追加了用户已有报告或日志）**永不自动删除**；
@@ -313,6 +327,25 @@
 - **台账收尾（D-45）**：清理成功删除的条目从台账移除；无剩余条目时删除台账文件及其空目录。
 - **退出码（D-46）**：`0` 全部清理成功或无可清理项；`1` 有跳过/保留/删除失败；`2` 用法或执行错误（含缺 `--yes`、SSH/配置错误）。
 - **验收**：单测覆盖台账/路径守卫/修改文件保留/`--force`/dry-run/JSON/旧产物扫描/退出码；OrbStack 本地与双节点 e2e 验证报告、日志、拉取场景、工具、远端临时目录清理及 `--yes`/`--dry-run` 行为；`snc clean` 不触及系统包与 `known_hosts`。
+
+### FR-17 插件独立仓库与外部插件管理【v1.2 / v0.3.0】
+
+> 用户新增需求（m03517）：「plugins 目录拆分到独立的 GitHub 仓库；`plugins` 命令不仅列出，还可以增加定制化仓库地址应用别人的仓库（私有插件放单独仓库）；支持 `update` 子命令更新指定插件仓库信息；`list` 输出哪个定制化插件仓库；可以删除指定仓库，删除仓库已安装的依赖不用级联删除，可通过 `clean` 统一清理；plugins 编译的二进制文件包放到该独立 plugins 仓库的 Release；connectivity、CPU、memory 插件可以不动。」
+> 12 个设计与边界问题已逐条确认（D-47~D-58，见 §10.4）。
+
+- **仓库拆分**：主仓库 `server-node-checker` 保留 `pkg/plugin`（SDK/协议/注册表）、`pkg/plugin/pluginmain`（插件入口）、`pkg/plugin/plugintest`（一致性测试）与 `pkg/pluginrepo`（仓库管理/外部插件宿主）；插件实现迁至独立仓库 `server-node-checker-plugins`，connectivity/cpu/memory/example 逻辑保持不变。
+- **插件仓库布局**：`catalog.yaml`（`apiVersion: snc/v1`、`kind: PluginCatalog`、`protocolVersion: 1`、`releaseTag`、`minSncVersion`、`plugins[]` 含 `assets` 每平台 sha256 / `defaultCriteria` / `requirements` / `defaults`）、`plugins/<name>/` 源码、`cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）与 `.github/workflows/`（CI + 发布 `plugins-v<version>` Release）。发布资产包含全部插件的 linux/amd64、linux/arm64 静态二进制、`catalog.yaml`（或 manifest）与 `SHA256SUMS`/checksums。
+- **插件运行时**：插件进程为目标节点本地静态二进制，子命令 `describe`/`collect`；请求经环境变量 `SNC_REQUEST_B64`（base64 JSON：`protocolVersion=1`、`node`、`profile`、`duration`、`options`、`runId`、`isControl`）传入；stdout 输出 NDJSON 事件（`metric`/`label`/`evidence`/`log`/`result`/`error`）。检测框架在预检阶段按节点平台分发 `snc-plugin-<name>` 到目标节点（控制节点本地使用缓存路径），校验 sha256 后在节点本地执行并回传结果；不支持的平台/缺少二进制 → 退出 2。
+- **插件仓库管理命令**：
+  - `snc plugins add <owner/repo|URL|local-dir> [--name <n>] [--branch <b>] [--dry-run] [--yes] [--json]`：登记插件仓库并下载 catalog 与各平台插件二进制；默认官方仓库 `official`（`github.com/taylor840326/server-node-checker-plugins`）预置在注册表中；支持私有仓库（下载时使用 `GITHUB_TOKEN`）。
+  - `snc plugins update [name...] [--dry-run] [--yes] [--json]`：刷新 catalog 并下载变更的二进制；无名称时更新全部已登记仓库。
+  - `snc plugins remove <name> [--json]`：只删除注册表登记与 catalog 缓存，**不删除**已下载插件二进制/依赖，由 `snc clean`（默认含插件）或 `snc clean --plugins` 统一清理。
+  - `snc plugins list [--deps] [--json]`：列出已下载插件，输出 `name/version/source（仓库名）/repo（仓库地址）/description/checks`，`--deps` 追加插件声明的依赖；无插件时提示 `snc plugins add`/`update`。
+- **下载确认（D-52）**：`plugins add`/`update` 实际下载插件二进制必须带 `--yes`；`--dry-run` 只拉取/校验 catalog 并给出计划（不写文件）；缺 `--yes` 时输出计划并以退出码 2 拒绝。
+- **注册表与缓存路径（D-53）**：注册表 `$XDG_CONFIG_HOME/snc/plugins/repos.yaml`（默认 `~/.config/snc/plugins/repos.yaml`）；catalog 与二进制缓存 `$XDG_DATA_HOME/snc/plugins/<repo>/...`（默认 `~/.local/share/snc/plugins/`）；不再支持 `SNC_PLUGIN_PATH`；同一本地用户的仓库/缓存共享，不按 SSH 目标用户区分（D-58）。
+- **解析与安全**：场景 check 的 `plugin` 字段在已登记仓库的 catalog 中按名解析（未知/多仓库冲突 → 退出 2，提示 `snc plugins update --yes` 与 `snc plugins list`）；`add`/`update` 原子写入、sha256 必须匹配、失败回滚本次写入的文件与台账；仓库不可达/catalog 非法/校验失败时保留旧缓存并退出 2，不做部分写入；`plugins remove` 后插件立即从解析结果中消失（旧二进制留在磁盘直到 `snc clean`）。
+- **生成物台账**：下载的插件二进制与 `catalog.yaml` 以 `type=plugin` 登记，`snc clean` 默认清理未修改且哈希一致的插件文件，修改过的默认保留、`--force` 才删。
+- **验收**：`snc plugins add`（本地/远程仓库）→ `list --json` 显示来源仓库 → `check --scenario ceph` 使用外部 connectivity/cpu/memory 插件在本地/多节点 e2e 跑通并清理远端临时目录；`plugins update` 更新 catalog/二进制；`plugins remove` 保留已下载文件且 `snc clean` 可清理；缺少 `--yes` 退出 2；独立插件仓库 CI 与 `plugins-v*` Release 资产/校验和可下载验证。
 
 ---
 
@@ -382,7 +415,8 @@
 8. **CI/CD**：GitHub Actions 绿灯（lint、test、交叉编译）；Release 资产与校验和可下载。
 9. **文档**：README、使用说明、插件协议、场景/评判参考、架构文档与 ADR。
 10. **QA**：QA 签发（G4）；未验证项（如 24h 实跑、真实硬件内存错误）在交付说明中显式列出。
-11. **清理**（FR-16）：`snc clean` 清理报告/日志/拉取场景/临时残留/远端临时目录/已安装工具，具备台账校验、`--dry-run`、`--yes` 与危险路径防护；不破坏系统环境；本地与双节点 e2e 验证通过。
+11. **清理**（FR-16）：`snc clean` 清理报告/日志/拉取场景/插件二进制与缓存/临时残留/远端临时目录/已安装工具，具备台账校验、`--dry-run`、`--yes` 与危险路径防护；不破坏系统环境；本地与双节点 e2e 验证通过。
+12. **外部插件**（FR-17）：`plugins/` 实现拆分为独立仓库 `server-node-checker-plugins` 并在其 Release 发布 linux/amd64+arm64 插件二进制；`snc plugins list/add/update/remove` 支持官方与定制/私有仓库，场景通过外部插件执行，`plugins remove` 不级联删除下载文件（由 `snc clean` 清理）；主仓库/插件仓库 CI 与多节点 e2e 验证通过。
 
 ---
 
@@ -428,6 +462,23 @@
 | 8 | 台账位置 | `$XDG_STATE_HOME/snc/artifacts.json`，无剩余条目时删台账与空目录 | D-45 |
 | 9 | 退出码 | 0 成功 / 1 跳过或失败 / 2 用法或执行错误 | D-46 |
 
+### 10.4 第四轮（外部插件仓库，12 问全部确认）
+
+| # | 问题 | 结论 | 决策 |
+| --- | --- | --- | --- |
+| 1 | 插件分发形态 | 选择 B：插件协议 v1，预编译二进制经插件仓库分发，不在安装时源码编译；插件源码拆到独立仓库 `server-node-checker-plugins`，connectivity/cpu/memory 逻辑不变 | D-47、D-48 |
+| 2 | 默认插件仓库与私有仓库 | 默认官方仓库 `server-node-checker-plugins`（`github.com/taylor840326/server-node-checker-plugins`，name `official`）；支持添加私有/定制仓库地址 | D-49、D-50 |
+| 3 | 插件二进制分发位置 | 节点本地运行：按目标节点平台分发到各节点并本地执行（含控制节点）；不通过控制节点 RPC 代理远端执行 | D-48 |
+| 4 | `plugins` 命令集合 | `add` 下载二进制、`update` 刷新仓库信息；`add`/`update` 支持 `--dry-run`；`remove`/`list` 按用户需求 | D-49 |
+| 5 | 删除仓库语义 | 仅删除仓库登记与 catalog 缓存，不删除已下载插件二进制/资源；由 `snc clean` 统一清理 | D-50 |
+| 6 | `clean` 默认范围 | 默认 `snc clean` 就包含插件（插件二进制与缓存）；`--tools` 仍显式；仓库登记由 `plugins remove` 管理 | D-54 |
+| 7 | 下载确认 | `plugins add`/`update` 下载需要 `--yes`；`--dry-run` 预览；缺 `--yes` 打印计划退出 2 | D-52 |
+| 8 | 本地路径 | 注册表 `$XDG_CONFIG_HOME/snc/plugins/repos.yaml`；缓存 `$XDG_DATA_HOME/snc/plugins/<repo>/`；不再支持 `SNC_PLUGIN_PATH` | D-53 |
+| 9 | 离线/仓库不可达 | 保留旧缓存，退出 2，不做部分修改 | D-56 |
+| 10 | catalog 与 Release 规范 | catalog 由插件仓库维护（protocolVersion 1、releaseTag、minSncVersion、资产 sha256）；Release tag `plugins-v<version>` 含双架构二进制 + manifest/catalog + checksums | D-51、D-57 |
+| 11 | 错误处理 | 仓库不可达/非法保留旧缓存退出 2；场景缺插件退出 2；插件崩溃/非法输出 → 检查 ERROR 退出 2；协议版本不匹配、版本/平台缺失 → 显式报错退出 2 | D-55、D-56 |
+| 12 | 插件仓库共享 | 同一本地用户共享仓库/缓存（不按 SSH 目标用户区分），不同用户由 HOME/XDG 隔离 | D-58 |
+
 ## 11. 需求追溯矩阵
 
 | 用户需求 | 功能需求 | 状态 |
@@ -467,3 +518,7 @@
 | 用户确认：时长统一 `--duration`；deps 无 `--profile`；`deps install --yes`；保留 `--install-deps` | FR-01、FR-06、FR-11、D-34、D-35 | v1 |
 | 用户补充：清理命令（清理该工具生成的任何文件且不破坏系统环境） | FR-16、FR-12、D-38~D-46 | v1.1（v0.2.0） |
 | 用户确认：`snc clean` 边界（仅本地默认、工具仅新装、修改保留、`--yes` 确认、台账位置、退出码） | FR-16、D-38~D-46 | v1.1（v0.2.0） |
+| 用户补充：plugins 目录拆分到独立 GitHub 仓库；编译后的插件二进制放到该仓库 Release | FR-03、FR-17、D-47、D-51 | v1.2（v0.3.0） |
+| 用户补充：`snc plugins` 支持添加定制/私有仓库、`update` 更新指定仓库、`list` 输出插件来源仓库、删除仓库不级联删除已下载插件（由 `clean` 统一清理） | FR-17、D-49、D-50 | v1.2（v0.3.0） |
+| 用户补充：connectivity、CPU、memory 插件可不动（迁移到独立仓库，逻辑不变） | FR-04、FR-05、FR-17、D-47 | v1.2（v0.3.0） |
+| 用户确认：插件协议 v1（预编译二进制）、默认官方插件仓库、节点本地分发执行、`add/update --yes`、仓库登记与缓存路径、错误处理与退出码、默认 `clean` 含插件 | FR-17、FR-16、FR-12、D-47~D-58 | v1.2（v0.3.0） |

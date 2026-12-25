@@ -9,3 +9,4 @@ snc-*.json
 /dist/
 .DS_Store
 .cache/
+server-node-checker-plugins/

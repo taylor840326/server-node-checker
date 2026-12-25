@@ -15,6 +15,7 @@ import (
 
 	"github.com/taylor840326/server-node-checker/pkg/app"
 	"github.com/taylor840326/server-node-checker/pkg/node"
+	"github.com/taylor840326/server-node-checker/pkg/pluginrepo"
 	"github.com/taylor840326/server-node-checker/pkg/scenario"
 	"github.com/taylor840326/server-node-checker/pkg/version"
 )
@@ -144,6 +145,11 @@ func newCheckCmd(g *globals) *cobra.Command {
 			opts.StdoutTTY = stdoutTTY()
 			opts.Out = os.Stdout
 			opts.Err = os.Stderr
+			mgr, err := pluginrepo.DefaultManager()
+			if err != nil {
+				return &exitError{code: 2, msg: fmt.Sprintf("load plugin repositories: %v", err)}
+			}
+			opts.Plugins = mgr
 			code := app.Run(cmd.Context(), opts)
 			if code != 0 {
 				return &exitError{code: code, silent: true}
@@ -260,6 +266,7 @@ func newCleanCmd(g *globals) *cobra.Command {
 	f.BoolVar(&opts.Reports, "reports", false, "clean only report JSON files")
 	f.BoolVar(&opts.Logs, "logs", false, "clean only log files written via --log-file")
 	f.BoolVar(&opts.Scenarios, "scenarios", false, "clean only pulled scenarios")
+	f.BoolVar(&opts.Plugins, "plugins", false, "clean only downloaded plugin binaries and caches")
 	f.BoolVar(&opts.Temp, "temp", false, "clean only leftover temp files and directories")
 	f.BoolVar(&opts.Tools, "tools", false, "clean only external tools installed by snc")
 	f.BoolVar(&opts.Remote, "remote", false, "also clean remote node artifacts (requires --config)")
@@ -292,6 +299,11 @@ func newDepsCmd(g *globals) *cobra.Command {
 	addDepsFlags(check, checkOpts, false)
 	check.RunE = func(cmd *cobra.Command, args []string) error {
 		common(checkOpts)
+		mgr, err := pluginrepo.DefaultManager()
+		if err != nil {
+			return &exitError{code: 2, msg: fmt.Sprintf("load plugin repositories: %v", err)}
+		}
+		checkOpts.Plugins = mgr
 		code := app.DepsCheck(cmd.Context(), checkOpts)
 		if code != 0 {
 			return &exitError{code: code, silent: true}
@@ -308,6 +320,11 @@ func newDepsCmd(g *globals) *cobra.Command {
 	addDepsFlags(install, installOpts, true)
 	install.RunE = func(cmd *cobra.Command, args []string) error {
 		common(installOpts)
+		mgr, err := pluginrepo.DefaultManager()
+		if err != nil {
+			return &exitError{code: 2, msg: fmt.Sprintf("load plugin repositories: %v", err)}
+		}
+		installOpts.Plugins = mgr
 		code := app.DepsInstall(cmd.Context(), installOpts)
 		if code != 0 {
 			return &exitError{code: code, silent: true}
@@ -321,25 +338,82 @@ func newDepsCmd(g *globals) *cobra.Command {
 func newPluginsCmd(g *globals) *cobra.Command {
 	pluginsCmd := &cobra.Command{
 		Use:   "plugins",
-		Short: "Inspect the plugins compiled into this binary",
+		Short: "Manage plugin repositories and inspect installed plugins",
 	}
-	opts := &app.PluginsOptions{}
+	listOpts := &app.PluginsOptions{}
 	list := &cobra.Command{
 		Use:   "list",
-		Short: "List compiled-in plugins",
+		Short: "List installed plugins and the repository they come from",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			opts.Out = os.Stdout
-			opts.Err = os.Stderr
-			if code := app.PluginsList(opts); code != 0 {
+			listOpts.Out = os.Stdout
+			listOpts.Err = os.Stderr
+			if code := app.PluginsList(listOpts); code != 0 {
 				return &exitError{code: code, silent: true}
 			}
 			return nil
 		},
 	}
-	list.Flags().BoolVar(&opts.Deps, "deps", false, "also list each plugin's dependencies")
-	list.Flags().BoolVar(&opts.JSON, "json", false, "machine-readable JSON output")
-	pluginsCmd.AddCommand(list)
+	list.Flags().BoolVar(&listOpts.Deps, "deps", false, "also list each plugin's dependencies")
+	list.Flags().BoolVar(&listOpts.JSON, "json", false, "machine-readable JSON output")
+
+	addOpts := &app.PluginRepoOptions{}
+	add := &cobra.Command{
+		Use:   "add <owner/repo | URL | local-dir>",
+		Short: "Register a plugin repository and download its plugins",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			addOpts.Repo = args[0]
+			addOpts.Out = os.Stdout
+			addOpts.Err = os.Stderr
+			if code := app.PluginsAdd(cmd.Context(), addOpts); code != 0 {
+				return &exitError{code: code, silent: true}
+			}
+			return nil
+		},
+	}
+	add.Flags().StringVar(&addOpts.Name, "name", "", "repository name (default: derived from the repository URL)")
+	add.Flags().StringVar(&addOpts.Branch, "branch", "main", "repository branch")
+	add.Flags().BoolVar(&addOpts.DryRun, "dry-run", false, "fetch and validate the catalog without writing files")
+	add.Flags().BoolVar(&addOpts.Yes, "yes", false, "confirm downloading plugin binaries (required unless --dry-run)")
+	add.Flags().BoolVar(&addOpts.JSON, "json", false, "machine-readable JSON output")
+
+	updOpts := &app.PluginRepoOptions{}
+	upd := &cobra.Command{
+		Use:   "update [name...]",
+		Short: "Refresh catalogs and download updated plugin binaries",
+		Args:  cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			updOpts.Names = args
+			updOpts.Out = os.Stdout
+			updOpts.Err = os.Stderr
+			if code := app.PluginsUpdate(cmd.Context(), updOpts); code != 0 {
+				return &exitError{code: code, silent: true}
+			}
+			return nil
+		},
+	}
+	upd.Flags().BoolVar(&updOpts.DryRun, "dry-run", false, "check for updates without writing files")
+	upd.Flags().BoolVar(&updOpts.Yes, "yes", false, "confirm downloading plugin binaries (required unless --dry-run)")
+	upd.Flags().BoolVar(&updOpts.JSON, "json", false, "machine-readable JSON output")
+
+	rmOpts := &app.PluginRepoOptions{}
+	rm := &cobra.Command{
+		Use:   "remove <name>",
+		Short: "Remove a plugin repository registration (downloaded files are kept)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			rmOpts.Names = args
+			rmOpts.Out = os.Stdout
+			rmOpts.Err = os.Stderr
+			if code := app.PluginsRemove(rmOpts); code != 0 {
+				return &exitError{code: code, silent: true}
+			}
+			return nil
+		},
+	}
+	rm.Flags().BoolVar(&rmOpts.JSON, "json", false, "machine-readable JSON output")
+	pluginsCmd.AddCommand(list, add, upd, rm)
 	return pluginsCmd
 }
 

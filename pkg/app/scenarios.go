@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/taylor840326/server-node-checker/pkg/artifacts"
-	"github.com/taylor840326/server-node-checker/pkg/plugin"
+	"github.com/taylor840326/server-node-checker/pkg/pluginrepo"
 	"github.com/taylor840326/server-node-checker/pkg/scenario"
 	"github.com/taylor840326/server-node-checker/pkg/version"
 )
@@ -239,6 +240,8 @@ type PluginsOptions struct {
 	JSON bool
 	Out  io.Writer
 	Err  io.Writer
+	// Manager overrides the default plugin repository manager (tests).
+	Manager *pluginrepo.Manager
 }
 
 type pluginDepJSON struct {
@@ -252,6 +255,9 @@ type pluginDepJSON struct {
 type pluginJSON struct {
 	Name         string          `json:"name"`
 	Version      string          `json:"version"`
+	Source       string          `json:"source"`
+	Repo         string          `json:"repo"`
+	RepoURL      string          `json:"repoUrl"`
 	Description  string          `json:"description"`
 	Checks       []string        `json:"checks"`
 	Dependencies []pluginDepJSON `json:"dependencies,omitempty"`
@@ -262,13 +268,29 @@ type pluginsJSON struct {
 	Plugins       []pluginJSON `json:"plugins"`
 }
 
+func pluginManager(o *PluginsOptions) (*pluginrepo.Manager, error) {
+	if o.Manager != nil {
+		return o.Manager, nil
+	}
+	return pluginrepo.DefaultManager()
+}
+
 // PluginsList implements `snc plugins list`.
 func PluginsList(o *PluginsOptions) int {
 	out, errw := o.out(), o.errw()
-	descs := plugin.List()
-	list := make([]pluginJSON, 0, len(descs))
-	for _, d := range descs {
-		pj := pluginJSON{Name: d.Name, Version: d.Version, Description: d.Description, Checks: nonNil(d.Checks)}
+	mgr, err := pluginManager(o)
+	if err != nil {
+		fmt.Fprintln(errw, "snc: error:", err)
+		return 2
+	}
+	installed := mgr.Installed()
+	list := make([]pluginJSON, 0, len(installed))
+	for _, it := range installed {
+		d := it.Entry
+		pj := pluginJSON{
+			Name: d.Name, Version: d.Version, Source: it.Source, Repo: it.RepoURL, RepoURL: it.RepoURL,
+			Description: d.Description, Checks: nonNil(d.Checks),
+		}
 		if o.Deps {
 			for _, r := range d.Requirements {
 				pj.Dependencies = append(pj.Dependencies, pluginDepJSON{
@@ -283,7 +305,7 @@ func PluginsList(o *PluginsOptions) int {
 		return 0
 	}
 	if o.Deps {
-		fmt.Fprintf(out, "%-14s %-9s %-44s %s\n", "NAME", "VERSION", "DESCRIPTION", "DEPENDENCIES")
+		fmt.Fprintf(out, "%-14s %-9s %-12s %-40s %-44s %s\n", "NAME", "VERSION", "SOURCE", "REPO", "DESCRIPTION", "DEPENDENCIES")
 		for _, p := range list {
 			depsTxt := "-"
 			if len(p.Dependencies) > 0 {
@@ -293,17 +315,147 @@ func PluginsList(o *PluginsOptions) int {
 				}
 				depsTxt = strings.Join(parts, ", ")
 			}
-			fmt.Fprintf(out, "%-14s %-9s %-44s %s\n", p.Name, p.Version, p.Description, depsTxt)
+			fmt.Fprintf(out, "%-14s %-9s %-12s %-40s %-44s %s\n", p.Name, p.Version, p.Source, p.Repo, p.Description, depsTxt)
 		}
 		return 0
 	}
-	fmt.Fprintf(out, "%-14s %-9s %s\n", "NAME", "VERSION", "DESCRIPTION")
+	fmt.Fprintf(out, "%-14s %-9s %-12s %-40s %s\n", "NAME", "VERSION", "SOURCE", "REPO", "DESCRIPTION")
 	for _, p := range list {
-		fmt.Fprintf(out, "%-14s %-9s %s\n", p.Name, p.Version, p.Description)
+		fmt.Fprintf(out, "%-14s %-9s %-12s %-40s %s\n", p.Name, p.Version, p.Source, p.Repo, p.Description)
 	}
 	if len(list) == 0 {
-		fmt.Fprintln(errw, "no plugins registered")
+		fmt.Fprintln(out, "no plugins installed (add a plugin repository with `snc plugins add <owner/repo|url>`, then `snc plugins update`)")
 	}
+	return 0
+}
+
+// PluginRepoOptions carries options for `snc plugins add|update|remove`.
+type PluginRepoOptions struct {
+	Name    string
+	Repo    string
+	Branch  string
+	Names   []string
+	DryRun  bool
+	Yes     bool
+	JSON    bool
+	Out     io.Writer
+	Err     io.Writer
+	Manager *pluginrepo.Manager
+}
+
+func (o *PluginRepoOptions) out() io.Writer {
+	if o.Out != nil {
+		return o.Out
+	}
+	return os.Stdout
+}
+func (o *PluginRepoOptions) errw() io.Writer {
+	if o.Err != nil {
+		return o.Err
+	}
+	return os.Stderr
+}
+
+func pluginRepoFail(o *PluginRepoOptions, err error) int {
+	fmt.Fprintln(o.errw(), "snc: error:", err)
+	if errors.Is(err, pluginrepo.ErrUnknownRepo) || errors.Is(err, pluginrepo.ErrRepoExists) {
+		return 1
+	}
+	return 2
+}
+
+type repoResultsJSON struct {
+	SchemaVersion string                  `json:"schemaVersion"`
+	Results       []pluginrepo.RepoResult `json:"results"`
+}
+
+func writeRepoResults(o *PluginRepoOptions, results []pluginrepo.RepoResult) {
+	out := o.out()
+	if o.JSON {
+		if results == nil {
+			results = []pluginrepo.RepoResult{}
+		}
+		writeJSONOut(out, repoResultsJSON{SchemaVersion: SchemaVersion, Results: results})
+		return
+	}
+	for _, r := range results {
+		fmt.Fprintf(out, "repo %s  %s  plugins=%d downloaded=%d updated=%d skipped=%d\n", r.Name, r.Repo, len(r.Plugins), r.Downloaded, r.Updated, r.Skipped)
+		for _, pl := range r.Plugins {
+			fmt.Fprintf(out, "  plugin %s\n", pl)
+		}
+	}
+	if len(results) == 0 {
+		fmt.Fprintln(out, "no plugin repositories registered")
+	}
+}
+
+// PluginsAdd implements `snc plugins add <repo>`.
+func PluginsAdd(ctx context.Context, o *PluginRepoOptions) int {
+	mgr, err := pluginManager(&PluginsOptions{Manager: o.Manager})
+	if err != nil {
+		return pluginRepoFail(o, err)
+	}
+	if !o.DryRun && !o.Yes {
+		// Preview what would be downloaded, then refuse to write without --yes.
+		res, err := mgr.AddRepo(ctx, o.Repo, o.Name, o.Branch, true)
+		if err != nil {
+			return pluginRepoFail(o, err)
+		}
+		writeRepoResults(o, []pluginrepo.RepoResult{*res})
+		fmt.Fprintln(o.errw(), "snc: error: downloading plugin binaries requires --yes (use --dry-run to preview)")
+		return 2
+	}
+	res, err := mgr.AddRepo(ctx, o.Repo, o.Name, o.Branch, o.DryRun)
+	if err != nil {
+		return pluginRepoFail(o, err)
+	}
+	writeRepoResults(o, []pluginrepo.RepoResult{*res})
+	return 0
+}
+
+// PluginsUpdate implements `snc plugins update [name...]`.
+func PluginsUpdate(ctx context.Context, o *PluginRepoOptions) int {
+	mgr, err := pluginManager(&PluginsOptions{Manager: o.Manager})
+	if err != nil {
+		return pluginRepoFail(o, err)
+	}
+	if !o.DryRun && !o.Yes {
+		// Preview what would be updated, then refuse to write without --yes.
+		results, err := mgr.UpdateRepos(ctx, o.Names, true)
+		if err != nil {
+			return pluginRepoFail(o, err)
+		}
+		writeRepoResults(o, results)
+		fmt.Fprintln(o.errw(), "snc: error: downloading plugin binaries requires --yes (use --dry-run to preview)")
+		return 2
+	}
+	results, err := mgr.UpdateRepos(ctx, o.Names, o.DryRun)
+	if err != nil {
+		return pluginRepoFail(o, err)
+	}
+	writeRepoResults(o, results)
+	return 0
+}
+
+// PluginsRemove implements `snc plugins remove <name>`.
+func PluginsRemove(o *PluginRepoOptions) int {
+	out := o.out()
+	mgr, err := pluginManager(&PluginsOptions{Manager: o.Manager})
+	if err != nil {
+		return pluginRepoFail(o, err)
+	}
+	name := o.Names[0]
+	if err := mgr.RemoveRepo(name); err != nil {
+		return pluginRepoFail(o, err)
+	}
+	if o.JSON {
+		writeJSONOut(out, struct {
+			SchemaVersion string `json:"schemaVersion"`
+			Removed       string `json:"removed"`
+		}{SchemaVersion: SchemaVersion, Removed: name})
+		return 0
+	}
+	fmt.Fprintf(out, "removed plugin repository %s (downloaded plugin files are kept; remove them with `snc clean`)\n", name)
 	return 0
 }
 

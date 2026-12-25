@@ -2,7 +2,12 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"io/fs"
+	"os"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -10,9 +15,12 @@ import (
 	"github.com/taylor840326/server-node-checker/pkg/criteria"
 	"github.com/taylor840326/server-node-checker/pkg/node"
 	"github.com/taylor840326/server-node-checker/pkg/plugin"
+	"github.com/taylor840326/server-node-checker/pkg/pluginrepo"
+	"github.com/taylor840326/server-node-checker/pkg/pluginrepo/repotest"
 	"github.com/taylor840326/server-node-checker/pkg/report"
 	"github.com/taylor840326/server-node-checker/pkg/scenario"
 	"github.com/taylor840326/server-node-checker/pkg/state"
+	"github.com/taylor840326/server-node-checker/pkg/version"
 )
 
 // probePlugin is a deterministic plugin used only by runner tests.
@@ -276,5 +284,162 @@ func TestHelpers(t *testing.T) {
 	}
 	if got := checkLogLevel(plugin.Fail); got != "FAIL" {
 		t.Errorf("checkLogLevel = %q", got)
+	}
+}
+
+type fakeHandle struct{ res node.Result }
+
+func (h *fakeHandle) Wait() node.Result { return h.res }
+func (h *fakeHandle) Stop() error       { return nil }
+
+// fakePluginExec simulates a remote/local executor for external plugin
+// dispatch tests. It keeps copied files in memory and streams NDJSON events
+// when a plugin binary is started.
+type fakePluginExec struct {
+	files  map[string][]byte
+	starts [][]string
+	events []string
+}
+
+func (f *fakePluginExec) Name() string { return "fake" }
+func (f *fakePluginExec) Run(ctx context.Context, argv []string, opts node.RunOptions) (node.Result, error) {
+	if len(argv) >= 3 && argv[0] == "sh" && strings.Contains(argv[2], "sha256sum") {
+		for _, p := range sortedKeys(f.files) {
+			if strings.Contains(argv[2], shellQuote(p)) {
+				sum := sha256.Sum256(f.files[p])
+				return node.Result{ExitCode: 0, Stdout: hex.EncodeToString(sum[:]) + "  " + p + "\n"}, nil
+			}
+		}
+		return node.Result{ExitCode: 1, Stderr: "no such file"}, nil
+	}
+	if len(argv) > 0 && strings.HasPrefix(argv[0], "/tmp/snc-") && strings.HasSuffix(argv[0], "/plugins/cpu") && len(argv) > 1 && argv[1] == "collect" {
+		return node.Result{ExitCode: 0}, nil
+	}
+	return node.Result{ExitCode: 0}, nil
+}
+func (f *fakePluginExec) Start(ctx context.Context, argv []string, opts node.RunOptions, onLine func(string)) (node.Handle, error) {
+	f.starts = append(f.starts, argv)
+	events := f.events
+	if events == nil {
+		events = []string{
+			`{"type":"metric","metric":"compute_errors","value":0}`,
+			`{"type":"metric","metric":"exit_code","value":0}`,
+			`{"type":"metric","metric":"cpu_busy_percent","value":99}`,
+			`{"type":"result","data":{"metrics":{"compute_errors":0,"exit_code":0,"cpu_busy_percent":99},"evidence":"external plugin evidence"}}`,
+		}
+	}
+	for _, line := range events {
+		if onLine != nil {
+			onLine(line)
+		}
+	}
+	return &fakeHandle{res: node.Result{ExitCode: 0}}, nil
+}
+func (f *fakePluginExec) Copy(ctx context.Context, localPath, remotePath string, mode fs.FileMode) error {
+	data, err := os.ReadFile(localPath)
+	if err != nil {
+		return err
+	}
+	f.files[remotePath] = data
+	return nil
+}
+func (f *fakePluginExec) Close() error { return nil }
+
+func sortedKeys(m map[string][]byte) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func TestRunnerExternalPluginDispatchAndCollect(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	repoDir := repotest.WriteLocalRepo(t, "cpu")
+	m, err := pluginrepo.NewManager(t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AddRepo(context.Background(), repoDir, "local", "main", false); err != nil {
+		t.Fatal(err)
+	}
+	// The local control node and a fake remote worker both need the platform
+	// binary; control uses the local file, worker gets a dispatched copy.
+	sc := &scenario.Scenario{
+		APIVersion: "snc/v1", Kind: "Scenario",
+		Metadata: scenario.Metadata{Name: "ext", Version: "1.0.0"},
+		Spec: scenario.Spec{
+			DefaultProfile: "fast",
+			Profiles:       map[string]scenario.ProfileDef{"fast": {DefaultDuration: "1h"}},
+			Checks:         []scenario.CheckSpec{{Name: "cpu", Plugin: "cpu"}},
+		},
+	}
+	pl, ok := m.Get("cpu")
+	if !ok {
+		t.Fatal("cpu plugin not loaded")
+	}
+	criteria := pl.(interface {
+		DefaultCriteria() criteria.Criteria
+	}).DefaultCriteria()
+	nodes := []node.Node{
+		{Name: "ctl", Address: "127.0.0.1", Role: node.RoleControl},
+		{Name: "w1", Address: "10.0.0.2", Role: node.RoleWorker, User: "root", Port: 22},
+	}
+	r := newTestRun(sc, criteria, nodes, "fast")
+	r.opts.Plugins = m
+	r.opts.Nodes = nodes
+	r.opts.RunID = "test-ext"
+	r.rts = []*nodeRuntime{
+		{idx: 0, node: nodes[0], exec: &fakePluginExec{files: map[string][]byte{}}, online: true, platform: "linux/amd64", pluginBins: map[string]string{}, sudoMode: "root"},
+		{idx: 1, node: nodes[1], exec: &fakePluginExec{files: map[string][]byte{}}, online: true, platform: "linux/amd64", pluginBins: map[string]string{}, sudoMode: "root"},
+	}
+	if err := r.dispatchPlugins(context.Background()); err != nil {
+		t.Fatalf("dispatchPlugins: %v", err)
+	}
+	if r.rts[0].err != nil || r.rts[1].err != nil {
+		t.Fatalf("dispatch node errors: %v / %v", r.rts[0].err, r.rts[1].err)
+	}
+	ctlBin := r.rts[0].pluginBins["cpu"]
+	wBin := r.rts[1].pluginBins["cpu"]
+	if ctlBin == "" || wBin != "/tmp/snc-"+sanitize(version.Version)+"-test-ext/plugins/cpu" {
+		t.Errorf("pluginBins = %q / %q", ctlBin, wBin)
+	}
+	wexec := r.rts[1].exec.(*fakePluginExec)
+	if _, ok := wexec.files[wBin]; !ok {
+		t.Errorf("worker plugin binary not copied: %v", wexec.files)
+	}
+
+	// Missing platform binary marks the node failed.
+	r.rts[1].platform = "linux/riscv64"
+	r.rts[1].pluginBins = map[string]string{}
+	_ = r.dispatchPlugins(context.Background())
+	if r.rts[1].err == nil || !strings.Contains(r.rts[1].err.Error(), "no binary for platform linux/riscv64") {
+		t.Errorf("missing platform err = %v", r.rts[1].err)
+	}
+
+	// Collect through the external plugin binary protocol on the control node.
+	r.rts[1].err = nil
+	r.rts[1].platform = "linux/amd64"
+	if err := r.dispatchPlugins(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	v := r.runCheck(context.Background(), sc.Spec.Checks[0])
+	if v != plugin.Pass {
+		t.Fatalf("verdict = %s, want PASS (err=%s)", v, r.st.Snapshot().Checks[r.findCheck("cpu")].Error)
+	}
+	snap := r.st.Snapshot()
+	ci := snap.Checks[r.findCheck("cpu")]
+	if len(ci.Metrics) == 0 || ci.Metrics[0].Key == "" {
+		t.Errorf("metrics = %+v", ci.Metrics)
+	}
+	if !strings.Contains(ci.Evidence, "external plugin evidence") {
+		t.Errorf("evidence = %q", ci.Evidence)
+	}
+	for _, rt := range r.rts {
+		fe := rt.exec.(*fakePluginExec)
+		if len(fe.starts) == 0 || fe.starts[0][1] != "collect" {
+			t.Errorf("start calls = %v", fe.starts)
+		}
 	}
 }

@@ -2,7 +2,11 @@ package plugin
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/taylor840326/server-node-checker/pkg/criteria"
 )
@@ -147,3 +151,43 @@ type stubPlugin struct {
 }
 
 func (s *stubPlugin) Collect(context.Context, *Env) (Data, error) { return Data{}, nil }
+
+func TestEncodeDecodeRequest(t *testing.T) {
+	in := Request{
+		ProtocolVersion: ProtocolVersion, Node: "n1", Profile: "fast",
+		Duration: 3600 * time.Second, Options: map[string]any{"workers": float64(4)},
+		RunID: "run-1", IsControl: true,
+	}
+	enc, err := EncodeRequest(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := DecodeRequest(enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.ProtocolVersion != ProtocolVersion || out.Node != "n1" || out.Profile != "fast" || out.Duration != 3600*time.Second || out.RunID != "run-1" || !out.IsControl {
+		t.Errorf("decoded = %+v", out)
+	}
+	if out.Options["workers"] != float64(4) {
+		t.Errorf("options = %v", out.Options)
+	}
+	// zero version defaults to current protocol.
+	enc2, err := EncodeRequest(Request{Node: "n2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out2, err := DecodeRequest(enc2)
+	if err != nil || out2.ProtocolVersion != ProtocolVersion {
+		t.Errorf("default protocol decode = %+v, %v", out2, err)
+	}
+	for _, bad := range []string{"", "not-base64", "e30="} { // last is {}
+		if _, err := DecodeRequest(bad); err == nil {
+			t.Errorf("DecodeRequest(%q) should fail", bad)
+		}
+	}
+	badVersion, _ := json.Marshal(Request{ProtocolVersion: 99})
+	if _, err := DecodeRequest(base64.StdEncoding.EncodeToString(badVersion)); err == nil || !strings.Contains(err.Error(), "protocol version") {
+		t.Errorf("bad version error = %v", err)
+	}
+}

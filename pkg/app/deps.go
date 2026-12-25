@@ -30,6 +30,7 @@ type DepsOptions struct {
 	InstallDir  string
 	Out         io.Writer
 	Err         io.Writer
+	Plugins     plugin.Provider
 }
 
 func (o *DepsOptions) out() io.Writer {
@@ -49,7 +50,8 @@ func (o *DepsOptions) errw() io.Writer {
 // scenarioPlugins returns the deduplicated plugin names and descriptors of the
 // enabled checks, skipping the framework connectivity preflight. Unknown
 // plugins are usage errors (D-14).
-func scenarioPlugins(sc *scenario.Scenario) ([]string, []plugin.Descriptor, error) {
+func scenarioPlugins(p plugin.Provider, sc *scenario.Scenario) ([]string, []plugin.Descriptor, error) {
+	p = plugin.ProviderOf(p)
 	var names []string
 	var descs []plugin.Descriptor
 	seen := map[string]bool{}
@@ -62,7 +64,7 @@ func scenarioPlugins(sc *scenario.Scenario) ([]string, []plugin.Descriptor, erro
 		}
 		p, ok := plugin.Get(c.Plugin)
 		if !ok {
-			return nil, nil, Usagef("scenario %q references unknown plugin %q; run `snc plugins list` to see the compiled-in plugins", sc.Metadata.Name, c.Plugin)
+			return nil, nil, Usagef("scenario %q references unknown plugin %q; run `snc plugins update --yes` to download plugins, or `snc plugins list` to see installed plugins", sc.Metadata.Name, c.Plugin)
 		}
 		seen[c.Plugin] = true
 		names = append(names, c.Plugin)
@@ -211,7 +213,7 @@ func DepsCheck(ctx context.Context, o *DepsOptions) int {
 	if err != nil {
 		return fail(err)
 	}
-	pluginNames, descs, err := scenarioPlugins(sc)
+	pluginNames, descs, err := scenarioPlugins(o.Plugins, sc)
 	if err != nil {
 		return fail(err)
 	}
@@ -279,7 +281,7 @@ func DepsInstall(ctx context.Context, o *DepsOptions) int {
 	if !o.DryRun && !o.Yes {
 		return fail(Usagef("refusing to install dependencies without --yes (use --dry-run to preview)"))
 	}
-	pluginNames, descs, err := scenarioPlugins(sc)
+	pluginNames, descs, err := scenarioPlugins(o.Plugins, sc)
 	if err != nil {
 		return fail(err)
 	}

@@ -54,19 +54,22 @@ type Options struct {
 	// LedgerPath records generated remote artifacts so `snc clean --remote`
 	// can remove leftovers; empty disables recording.
 	LedgerPath string
+	// Plugins resolves check plugins (defaults to the compiled-in registry).
+	Plugins plugin.Provider
 }
 
 type nodeRuntime struct {
-	idx       int
-	node      node.Node
-	exec      node.Executor
-	dialErr   error
-	err       error
-	online    bool
-	sudoMode  string // root | passwordless | password
-	platform  string
-	remoteBin string
-	notes     []string
+	idx        int
+	node       node.Node
+	exec       node.Executor
+	dialErr    error
+	err        error
+	online     bool
+	sudoMode   string // root | passwordless | password
+	platform   string
+	remoteBin  string
+	pluginBins map[string]string
+	notes      []string
 }
 
 type run struct {
@@ -181,7 +184,7 @@ func (r *run) initState() {
 		}
 		for _, c := range checks {
 			ci := state.CheckInfo{ID: c.Name, Name: checkDisplayName(c.Name), Plugin: c.Plugin, State: state.CheckPending}
-			p, ok := plugin.Get(c.Plugin)
+			p, ok := r.provider().Get(c.Plugin)
 			if ok {
 				d := p.Descriptor()
 				ci.Category = d.Category
@@ -199,6 +202,8 @@ func (r *run) initState() {
 		s.Summary.ChecksTotal = len(s.Checks)
 	})
 }
+
+func (r *run) provider() plugin.Provider { return plugin.ProviderOf(r.opts.Plugins) }
 
 func (r *run) checkDuration(c scenario.CheckSpec) time.Duration {
 	if c.Name == "connectivity" {
@@ -241,7 +246,7 @@ func (r *run) preflight(ctx context.Context) bool {
 
 	r.rts = make([]*nodeRuntime, len(r.opts.Nodes))
 	for i, n := range r.opts.Nodes {
-		rt := &nodeRuntime{idx: i, node: n, remoteBin: binaryRemotePath(r.opts.RunID)}
+		rt := &nodeRuntime{idx: i, node: n, remoteBin: binaryRemotePath(r.opts.RunID), pluginBins: map[string]string{}}
 		r.rts[i] = rt
 	}
 	// Dial workers in parallel.
@@ -378,6 +383,12 @@ func (r *run) preflight(ctx context.Context) bool {
 		rt.notes = append(rt.notes, "snc binary dispatched, sha256 verified")
 	}
 
+	// Dispatch runtime-loaded plugin binaries to each node according to its
+	// platform (plugins from external repositories).
+	if err := r.dispatchPlugins(ctx); err != nil {
+		r.log("ERROR", "%v", err)
+	}
+
 	// Dependency probing / installation for all enabled check plugins.
 	reqs := r.requirements()
 	if len(reqs) > 0 {
@@ -507,13 +518,89 @@ func (r *run) rtByName(name string) *nodeRuntime {
 	return nil
 }
 
+// dispatchPlugins copies each external-plugin binary required by the
+// scenario to every node (platform-specific) and records the per-node path.
+func (r *run) dispatchPlugins(ctx context.Context) error {
+	names := map[string]plugin.Plugin{}
+	for _, c := range r.opts.Scenario.EnabledChecks() {
+		if c.Name == "connectivity" {
+			continue
+		}
+		if _, ok := names[c.Plugin]; ok {
+			continue
+		}
+		p, ok := r.provider().Get(c.Plugin)
+		if !ok {
+			continue
+		}
+		if _, ok := p.(plugin.BinaryProvider); !ok {
+			continue
+		}
+		names[c.Plugin] = p
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	for _, rt := range r.rts {
+		if rt.err != nil {
+			continue
+		}
+		for name, p := range names {
+			bp := p.(plugin.BinaryProvider)
+			b, ok := bp.Binary(rt.platform)
+			if !ok || b.Path == "" {
+				rt.err = fmt.Errorf("plugin %s has no binary for platform %s on node %s", name, rt.platform, rt.node.Name)
+				break
+			}
+			sum, _, err := artifacts.HashFile(b.Path)
+			if err != nil {
+				rt.err = fmt.Errorf("plugin %s: local binary %s unavailable: %w", name, b.Path, err)
+				break
+			}
+			if b.SHA256 != "" && sum != b.SHA256 {
+				rt.err = fmt.Errorf("plugin %s: local binary sha256 mismatch (got %s, want %s)", name, shortSHA(sum), shortSHA(b.SHA256))
+				break
+			}
+			if rt.node.Role == node.RoleControl {
+				rt.pluginBins[name] = b.Path
+				continue
+			}
+			dir := binaryRemoteDir(r.opts.RunID) + "/plugins"
+			if _, err := rt.exec.Run(ctx, []string{"mkdir", "-p", "-m", "700", dir}, node.RunOptions{}); err != nil {
+				rt.err = fmt.Errorf("create remote plugin dir: %w", err)
+				break
+			}
+			remote := dir + "/" + sanitize(name)
+			if err := rt.exec.Copy(ctx, b.Path, remote, 0o755); err != nil {
+				rt.err = fmt.Errorf("dispatch plugin %s: %w", name, err)
+				break
+			}
+			rsha, err := remoteSHA256(ctx, rt.exec, remote)
+			if err != nil {
+				rt.err = fmt.Errorf("verify dispatch of plugin %s: %w", name, err)
+				break
+			}
+			if rsha != sum {
+				rt.err = fmt.Errorf("plugin %s: dispatched binary sha256 mismatch (local %s, remote %s)", name, shortSHA(sum), shortSHA(rsha))
+				break
+			}
+			rt.pluginBins[name] = remote
+			rt.notes = append(rt.notes, fmt.Sprintf("plugin %s dispatched, sha256 verified", name))
+		}
+		if rt.err != nil {
+			continue
+		}
+	}
+	return nil
+}
+
 func (r *run) requirements() []plugin.Requirement {
 	var descs []plugin.Descriptor
 	for _, c := range r.opts.Scenario.EnabledChecks() {
 		if c.Name == "connectivity" {
 			continue
 		}
-		p, ok := plugin.Get(c.Plugin)
+		p, ok := r.provider().Get(c.Plugin)
 		if !ok {
 			continue
 		}
@@ -599,7 +686,7 @@ func (r *run) runCheck(ctx context.Context, c scenario.CheckSpec) plugin.Verdict
 	optsMap := r.checkOptions(c)
 
 	// Resolve plugin and criteria.
-	pInst, ok := plugin.Get(c.Plugin)
+	pInst, ok := r.provider().Get(c.Plugin)
 	if !ok {
 		r.markCheckError(idx, start, fmt.Errorf("unknown plugin %q", c.Plugin))
 		return plugin.Error
@@ -811,6 +898,7 @@ func (r *run) collectNode(ctx context.Context, rt *nodeRuntime, c scenario.Check
 			r.log("INFO", "["+rt.node.Name+"] "+format, args...)
 		},
 		BinaryPath: r.opts.BinaryPath, RunID: r.opts.RunID, IsControl: rt.node.Role == node.RoleControl,
+		PluginBinary: rt.pluginBins[c.Plugin],
 	}
 	data, err := p.Collect(ctxTimeout, env)
 	if err != nil {

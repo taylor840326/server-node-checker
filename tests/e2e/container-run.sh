@@ -5,13 +5,41 @@
 set -euo pipefail
 ARCH="${1:-arm64}"
 
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl >/dev/null
+# Self-contained: no apt/network access is required (the scenario repo and the
+# plugin repository fixture are mounted from the host).
+cat > /tmp/http_get.sh <<'SH'
+# http_get URL [AUTH_B64] [OUTFILE] -> prints HTTP status code
+http_get() {
+  local url="$1" auth="${2:-}" out="${3:-/dev/null}"
+  local rest="${url#http://}"
+  local host="${rest%%/*}" path="/${rest#*/}"
+  local hostname="${host%%:*}" port="${host##*:}"
+  exec 3<>"/dev/tcp/${hostname}/${port}" || { echo 000; return 0; }
+  {
+    printf 'GET %s HTTP/1.0\r\nHost: %s\r\n' "$path" "$hostname"
+    [ -n "$auth" ] && printf 'Authorization: Basic %s\r\n' "$auth"
+    printf 'Connection: close\r\n\r\n'
+  } >&3
+  local first="" code=""
+  IFS= read -r first <&3 || true
+  code=$(printf '%s' "$first" | tr -d '\r' | awk '{print $2}')
+  while IFS= read -r line <&3; do
+    line=$(printf '%s' "$line" | tr -d '\r')
+    [ -z "$line" ] && break
+  done
+  cat <&3 > "$out"
+  exec 3<&-
+  printf '%s\n' "${code:-000}"
+}
+SH
+. /tmp/http_get.sh
+AUTH_B64=$(printf 'admin:secret' | base64)
 install -m 0755 "dist/e2e/stress-ng-linux-$ARCH" /usr/local/bin/stress-ng
 install -m 0755 "dist/e2e/snc-linux-$ARCH" /usr/local/bin/snc
 # The scenario repo is cloned on the host and mounted at /work/dist/e2e/scenarios-repo,
 # so the e2e does not depend on GitHub raw access from the container.
 snc scenarios pull --repo /work/dist/e2e/scenarios-repo --force >/dev/null
+snc plugins add /work/dist/e2e/plugins-repo --name local --yes >/dev/null
 
 echo "==> FAIL path (memory target 20% violates default >=90% rule)"
 set +e
@@ -38,7 +66,7 @@ PID=$!
 
 READY=0
 for _ in $(seq 1 40); do
-  if curl -s -o /dev/null http://127.0.0.1:8787/api/v1/healthz; then
+  if [ "$(http_get http://127.0.0.1:8787/api/v1/healthz)" = 200 ]; then
     READY=1
     break
   fi
@@ -50,9 +78,9 @@ if [ "$READY" -ne 1 ]; then
   exit 1
 fi
 
-CODE401=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/api/v1/status)
-CODE200=$(curl -s -o /tmp/status.json -w '%{http_code}' -u admin:secret http://127.0.0.1:8787/api/v1/status)
-INDEX=$(curl -s -o /tmp/index.html -w '%{http_code}' -u admin:secret http://127.0.0.1:8787/)
+CODE401=$(http_get http://127.0.0.1:8787/api/v1/status)
+CODE200=$(http_get http://127.0.0.1:8787/api/v1/status "$AUTH_B64" /tmp/status.json)
+INDEX=$(http_get http://127.0.0.1:8787/ "$AUTH_B64" /tmp/index.html)
 echo "web: status-no-auth=$CODE401 status-auth=$CODE200 index=$INDEX"
 [ "$CODE401" = 401 ] && [ "$CODE200" = 200 ] && [ "$INDEX" = 200 ]
 grep -q 'Server Node Checker' /tmp/index.html
@@ -60,8 +88,8 @@ grep -q '"schemaVersion":"1"' /tmp/status.json
 
 STATE=""
 for _ in $(seq 1 200); do
-  STATE=$(curl -s -u admin:secret http://127.0.0.1:8787/api/v1/status \
-    | grep -o '"state": *"[a-z]*"' | head -1 | sed 's/.*"\([a-z]*\)"$/\1/')
+  http_get http://127.0.0.1:8787/api/v1/status "$AUTH_B64" /tmp/status.json >/dev/null
+  STATE=$(grep -o '"state": *"[a-z]*"' /tmp/status.json | head -1 | sed 's/.*"\([a-z]*\)"$/\1/')
   if [ -n "$STATE" ] && [ "$STATE" != running ]; then
     break
   fi
@@ -95,6 +123,7 @@ grep -q '/work/dist/e2e/ceph-fail.json' "$LEDGER"
 grep -q '/work/dist/e2e/ceph-pass.json' "$LEDGER"
 grep -q 'scenarios/catalog.yaml' "$LEDGER"
 grep -q 'scenarios/ceph/scenario.yaml' "$LEDGER"
+grep -q '"type": "plugin"' "$LEDGER"
 
 if ! snc clean --dry-run --json > /tmp/clean-dry.json; then
   echo "clean --dry-run exited non-zero:"
@@ -120,6 +149,8 @@ grep -q '"errors": 0' /tmp/clean.json
 [ ! -e /work/dist/e2e/ceph-pass.json ]
 [ ! -e /work/dist/e2e/ceph-fail.json ]
 [ ! -e /root/.config/snc/scenarios ]
+[ ! -e /root/.local/share/snc/plugins/local/catalog.yaml ]
+[ ! -e /root/.local/share/snc/plugins/local/cpu ]
 [ ! -e "$LEDGER" ]
 [ -x /usr/local/bin/stress-ng ]
 [ -x /usr/local/bin/snc ]
@@ -127,4 +158,21 @@ grep -q '"errors": 0' /tmp/clean.json
 snc clean --yes > /tmp/clean2.log
 grep -q 'nothing to clean' /tmp/clean2.log
 
-echo "e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified, clean verified"
+echo "==> plugin commands (list shows repo, remove keeps binaries, clean removes plugins)"
+# clean removed binaries but keeps repo registration; unregister before re-adding
+snc plugins remove local >/dev/null
+snc plugins add /work/dist/e2e/plugins-repo --name local --yes >/dev/null
+snc plugins list --json > /tmp/plugins.json
+grep -q '"name": "cpu"' /tmp/plugins.json
+grep -q '"source": "local"' /tmp/plugins.json
+snc plugins remove local >/dev/null
+[ -f /root/.local/share/snc/plugins/local/cpu/1.0.0/linux/$ARCH/snc-plugin-cpu-linux-$ARCH ]
+if snc plugins list --json | grep -q '"name": "cpu"'; then
+  echo "plugins list still shows cpu after remove"
+  exit 1
+fi
+snc clean --yes --plugins --json > /tmp/clean-plugins.json
+grep -q '"errors": 0' /tmp/clean-plugins.json
+[ ! -e /root/.local/share/snc/plugins/local ]
+
+echo "e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified, clean verified, plugins verified"

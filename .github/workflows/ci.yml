@@ -25,7 +25,7 @@ jobs:
 
       - name: Check formatting (gofmt)
         run: |
-          out=$(gofmt -l cmd pkg plugins tests tools)
+          out=$(gofmt -l cmd pkg tests tools)
           if [ -n "$out" ]; then
             echo "The following files are not gofmt-formatted:"
             echo "$out"
@@ -112,11 +112,41 @@ jobs:
           sudo install -m 0755 /tmp/stress-ng /usr/local/bin/stress-ng
           stress-ng --version
 
+      - name: Build local plugin repository fixture
+        run: |
+          set -euo pipefail
+          MAIN="$PWD"
+          rm -rf /tmp/plugin-repo-src /tmp/plugin-repo
+          git clone --depth 1 https://github.com/taylor840326/server-node-checker-plugins /tmp/plugin-repo-src
+          mkdir -p /tmp/plugin-repo
+          cp /tmp/plugin-repo-src/catalog.yaml /tmp/plugin-repo/catalog.yaml
+          (cd /tmp/plugin-repo-src && go mod edit -replace=github.com/taylor840326/server-node-checker="$MAIN")
+          for arch in amd64 arm64; do
+            for name in connectivity cpu memory example; do
+              (cd /tmp/plugin-repo-src && GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+                go build -trimpath -ldflags "-s -w" \
+                -o "/tmp/plugin-repo/snc-plugin-${name}-linux-${arch}" "./cmd/snc-plugin-${name}")
+            done
+          done
+          python3 - <<'PY'
+          import hashlib, os, re
+          out = "/tmp/plugin-repo"
+          path = os.path.join(out, "catalog.yaml")
+          text = open(path).read()
+          def repl(m):
+              f = m.group(2)
+              h = hashlib.sha256(open(os.path.join(out, f), "rb").read()).hexdigest()
+              return m.group(1) + f + "\n" + m.group(3) + h
+          text = re.sub(r"(\s+file: )(snc-plugin-[^\n]+)\n(\s+sha256: )[0-9a-f]+", repl, text)
+          open(path, "w").write(text)
+          PY
+
       - name: Run shortened ceph check (non-root user via sudo)
         run: |
           set -euo pipefail
           go build -trimpath -o dist/snc ./cmd/snc
           git clone --depth 1 https://github.com/taylor840326/server-node-scenarios /tmp/scenarios
+          ./dist/snc plugins add /tmp/plugin-repo --name ci --yes
           ./dist/snc check --scenario ceph --scenario-dir /tmp/scenarios/scenarios --yes --no-tui \
             --duration 1m --check-param memory.targetPercent=20 --check-param memory.workers=2 \
             --criteria tests/e2e/ceph-short-criteria.yaml --output dist/e2e-report.json

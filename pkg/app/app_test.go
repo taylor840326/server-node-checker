@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/taylor840326/server-node-checker/pkg/node"
-	_ "github.com/taylor840326/server-node-checker/plugins/connectivity"
-	_ "github.com/taylor840326/server-node-checker/plugins/cpu"
-	_ "github.com/taylor840326/server-node-checker/plugins/memory"
+	"github.com/taylor840326/server-node-checker/pkg/plugin"
+	"github.com/taylor840326/server-node-checker/pkg/pluginrepo"
+	"github.com/taylor840326/server-node-checker/pkg/pluginrepo/repotest"
 )
 
 const scenarioYAML = `apiVersion: snc/v1
@@ -36,6 +36,20 @@ spec:
       options:
         method: all
 `
+
+func testProvider(t *testing.T) plugin.Provider {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	repoDir := repotest.WriteLocalRepo(t)
+	m, err := pluginrepo.NewManager(t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if _, err := m.AddRepo(context.Background(), repoDir, "local", "main", false); err != nil {
+		t.Fatalf("AddRepo: %v", err)
+	}
+	return m
+}
 
 func writeTempScenario(t *testing.T) string {
 	t.Helper()
@@ -119,7 +133,8 @@ func TestBuildPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	crit, src, err := LoadCriteria(sc, nil)
+	prov := testProvider(t)
+	crit, src, err := LoadCriteria(prov, sc, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +144,7 @@ func TestBuildPlan(t *testing.T) {
 	if len(src) == 0 {
 		t.Error("criteria sources empty")
 	}
-	plan, err := BuildPlan(sc, "fast", 0, nil, nodes, src)
+	plan, err := BuildPlan(prov, sc, "fast", 0, nil, nodes, src)
 	if err != nil {
 		t.Fatalf("BuildPlan: %v", err)
 	}
@@ -151,7 +166,7 @@ func TestBuildPlan(t *testing.T) {
 	}
 
 	// --duration overrides every check.
-	plan2, err := BuildPlan(sc, "fast", 2*time.Minute, map[string]map[string]any{"cpu": {"workers": 4}}, nodes, src)
+	plan2, err := BuildPlan(prov, sc, "fast", 2*time.Minute, map[string]map[string]any{"cpu": {"workers": 4}}, nodes, src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +178,7 @@ func TestBuildPlan(t *testing.T) {
 	}
 
 	// durable falls back to the profile default when the check does not override it.
-	plan3, err := BuildPlan(sc, "durable", 0, nil, nodes, src)
+	plan3, err := BuildPlan(prov, sc, "durable", 0, nil, nodes, src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +194,7 @@ func TestBuildPlan(t *testing.T) {
 		}
 	}
 
-	if _, err := BuildPlan(sc, "nope", 0, nil, nodes, src); err == nil {
+	if _, err := BuildPlan(prov, sc, "nope", 0, nil, nodes, src); err == nil {
 		t.Error("unknown profile should fail")
 	}
 }
@@ -189,7 +204,8 @@ func TestRunDryRun(t *testing.T) {
 	var out, errw strings.Builder
 	code := Run(context.Background(), &CheckOptions{
 		ScenarioArg: path, Profile: "fast", DryRun: true,
-		Out: &out, Err: &errw,
+		Plugins: testProvider(t),
+		Out:     &out, Err: &errw,
 	})
 	if code != 0 {
 		t.Fatalf("dry-run exit = %d, stderr=%s", code, errw.String())
@@ -204,12 +220,61 @@ func TestRunNeedsYes(t *testing.T) {
 	var out, errw strings.Builder
 	code := Run(context.Background(), &CheckOptions{
 		ScenarioArg: path, Profile: "fast", Yes: false,
-		Out: &out, Err: &errw,
+		Plugins: testProvider(t),
+		Out:     &out, Err: &errw,
 	})
 	if code != 2 {
 		t.Fatalf("missing --yes exit = %d, want 2", code)
 	}
 	if !strings.Contains(errw.String(), "--yes") {
 		t.Errorf("stderr = %s, want hint about --yes", errw.String())
+	}
+}
+
+func TestPluginsDownloadRequiresYes(t *testing.T) {
+	cfg := t.TempDir()
+	data := t.TempDir()
+	state := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_DATA_HOME", data)
+	t.Setenv("XDG_STATE_HOME", state)
+	repoDir := repotest.WriteLocalRepo(t)
+
+	var out, errb strings.Builder
+	o := &PluginRepoOptions{Repo: repoDir, Name: "local", Branch: "main", Out: &out, Err: &errb}
+	if code := PluginsAdd(context.Background(), o); code != 2 {
+		t.Fatalf("add without --yes exit = %d, want 2 (out=%s err=%s)", code, out.String(), errb.String())
+	}
+	if !strings.Contains(errb.String(), "requires --yes") {
+		t.Errorf("stderr = %q", errb.String())
+	}
+	if !strings.Contains(out.String(), "repo local") {
+		t.Errorf("missing plan in stdout: %q", out.String())
+	}
+	if _, err := os.Stat(filepath.Join(cfg, "snc", "plugins", "repos.yaml")); err == nil {
+		t.Error("registry written despite missing --yes")
+	}
+	if _, err := os.Stat(filepath.Join(data, "snc", "plugins", "local")); err == nil {
+		t.Error("plugin data written despite missing --yes")
+	}
+
+	out.Reset()
+	errb.Reset()
+	o = &PluginRepoOptions{Repo: repoDir, Name: "local", Branch: "main", Yes: true, Out: &out, Err: &errb}
+	if code := PluginsAdd(context.Background(), o); code != 0 {
+		t.Fatalf("add with --yes exit = %d (err=%s)", code, errb.String())
+	}
+	out.Reset()
+	errb.Reset()
+	if code := PluginsUpdate(context.Background(), &PluginRepoOptions{Names: []string{"local"}, Out: &out, Err: &errb}); code != 2 {
+		t.Fatalf("update without --yes exit = %d, want 2", code)
+	}
+	if !strings.Contains(errb.String(), "requires --yes") {
+		t.Errorf("update stderr = %q", errb.String())
+	}
+	out.Reset()
+	errb.Reset()
+	if code := PluginsUpdate(context.Background(), &PluginRepoOptions{Names: []string{"local"}, Yes: true, Out: &out, Err: &errb}); code != 0 {
+		t.Fatalf("update with --yes exit = %d (err=%s)", code, errb.String())
 	}
 }

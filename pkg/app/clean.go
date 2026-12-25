@@ -65,6 +65,7 @@ type CleanOptions struct {
 	Reports     bool
 	Logs        bool
 	Scenarios   bool
+	Plugins     bool
 	Temp        bool
 	Tools       bool
 	Remote      bool
@@ -184,10 +185,11 @@ func Clean(ctx context.Context, o *CleanOptions) int {
 		return fail(Usagef("--config is only valid together with --remote"))
 	}
 
-	all := !o.Reports && !o.Logs && !o.Scenarios && !o.Temp && !o.Tools
+	all := !o.Reports && !o.Logs && !o.Scenarios && !o.Plugins && !o.Temp && !o.Tools
 	wantReports := o.Reports || all
 	wantLogs := o.Logs || all
 	wantScenarios := o.Scenarios || all
+	wantPlugins := o.Plugins || all
 	wantTemp := o.Temp || all
 	wantTools := o.Tools
 
@@ -213,7 +215,7 @@ func Clean(ctx context.Context, o *CleanOptions) int {
 			p.seen[planKey(string(e.Type), e.Path)] = true
 		}
 	}
-	p.planLedgerLocal(ledger, wantReports, wantLogs, wantScenarios)
+	p.planLedgerLocal(ledger, wantReports, wantLogs, wantScenarios, wantPlugins)
 	if wantTools {
 		p.planLocalTools(ledger)
 	}
@@ -372,7 +374,7 @@ func displayPath(it CleanItem) string {
 
 // ---------- ledger-backed local artifacts ----------
 
-func (p *cleanPlan) planLedgerLocal(ledger *artifacts.Ledger, wantReports, wantLogs, wantScenarios bool) {
+func (p *cleanPlan) planLedgerLocal(ledger *artifacts.Ledger, wantReports, wantLogs, wantScenarios, wantPlugins bool) {
 	for i := range ledger.Entries {
 		e := ledger.Entries[i]
 		var label string
@@ -392,6 +394,11 @@ func (p *cleanPlan) planLedgerLocal(ledger *artifacts.Ledger, wantReports, wantL
 				continue
 			}
 			label = "scenario"
+		case artifacts.KindPlugin:
+			if !wantPlugins {
+				continue
+			}
+			label = "plugin"
 		default:
 			continue
 		}
@@ -404,6 +411,8 @@ func (p *cleanPlan) planLocalFile(e artifacts.Entry, label string) {
 	var prefix []string
 	if label == "scenario" {
 		prefix = p.scenarioPrune(e)
+	} else if label == "plugin" {
+		prefix = p.pluginPrune(e)
 	}
 	resolved, missing, reason := p.checkLocalFile(e.Path, p.ledgerPath)
 	if missing {
@@ -505,6 +514,21 @@ func sameDir(a, b string) bool {
 	ca, err1 := filepath.Abs(a)
 	cb, err2 := filepath.Abs(b)
 	return err1 == nil && err2 == nil && filepath.Clean(ca) == filepath.Clean(cb)
+}
+
+func (p *cleanPlan) pluginPrune(e artifacts.Entry) []string {
+	root := e.Root
+	if root == "" {
+		return nil
+	}
+	root = filepath.Clean(root)
+	dir := filepath.Clean(filepath.Dir(e.Path))
+	var out []string
+	for d := dir; d != root && strings.HasPrefix(d, root+string(os.PathSeparator)); d = filepath.Dir(d) {
+		out = append(out, d)
+	}
+	out = append(out, root)
+	return out
 }
 
 func (p *cleanPlan) pruneDirs() {
