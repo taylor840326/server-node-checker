@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/taylor840326/server-node-checker/pkg/artifacts"
 	"github.com/taylor840326/server-node-checker/pkg/criteria"
 	"github.com/taylor840326/server-node-checker/pkg/deps"
 	"github.com/taylor840326/server-node-checker/pkg/node"
@@ -50,6 +51,9 @@ type Options struct {
 	AskSudo func(nodes []string) (password string, reuseAll bool, err error)
 	// Out receives plain progress lines (non-TUI output); may be nil.
 	Out io.Writer
+	// LedgerPath records generated remote artifacts so `snc clean --remote`
+	// can remove leftovers; empty disables recording.
+	LedgerPath string
 }
 
 type nodeRuntime struct {
@@ -349,6 +353,15 @@ func (r *run) preflight(ctx context.Context) bool {
 			rt.err = fmt.Errorf("create remote dir: %w", err)
 			continue
 		}
+		if r.opts.LedgerPath != "" {
+			if err := artifacts.Record(r.opts.LedgerPath, artifacts.Entry{
+				Type: artifacts.KindRemoteDir, Path: dir,
+				Node: rt.node.Name, Address: rt.node.Address, User: rt.node.User, Port: rt.node.Port,
+				RunID: r.opts.RunID,
+			}); err != nil {
+				r.log("WARN", "record artifact %s on %s: %v", dir, rt.node.Name, err)
+			}
+		}
 		if err := rt.exec.Copy(ctx, localBin, rt.remoteBin, 0o755); err != nil {
 			rt.err = fmt.Errorf("dispatch snc binary: %w", err)
 			continue
@@ -394,6 +407,21 @@ func (r *run) preflight(ctx context.Context) bool {
 						break
 					}
 					rt.notes = append(rt.notes, fmt.Sprintf("%s %s installed via %s", req.Name, pr2.Found, act.Source))
+					if r.opts.LedgerPath != "" && act.Status == "ok" && act.Source == deps.SourceGithub && act.Path != "" && !act.ExistedBefore {
+						installDir := r.opts.InstallDir
+						if installDir == "" {
+							installDir = "/usr/local/bin"
+						}
+						if sha := deps.Sha256For(req.Name, rt.platform); sha != "" {
+							if rerr := artifacts.Record(r.opts.LedgerPath, artifacts.Entry{
+								Type: artifacts.KindTool, Path: act.Path, Root: installDir,
+								Node: rt.node.Name, Address: rt.node.Address, User: rt.node.User, Port: rt.node.Port,
+								Local: rt.node.Role == node.RoleControl, RunID: r.opts.RunID, SHA256: sha,
+							}); rerr != nil {
+								r.log("WARN", "record artifact %s on %s: %v", act.Path, rt.node.Name, rerr)
+							}
+						}
+					}
 					continue
 				}
 				rt.err = fmt.Errorf("dependency %s %s (found %q, need >= %s on %s): run `snc deps install --scenario %s --config <nodes.yaml> --yes` or pass --install-deps --yes",
@@ -999,7 +1027,13 @@ func (r *run) cleanup() {
 			continue
 		}
 		if rt.node.Role != node.RoleControl {
-			_, _ = rt.exec.Run(ctx, []string{"rm", "-rf", binaryRemoteDir(r.opts.RunID)}, node.RunOptions{})
+			dir := binaryRemoteDir(r.opts.RunID)
+			res, rerr := rt.exec.Run(ctx, []string{"rm", "-rf", dir}, node.RunOptions{})
+			if r.opts.LedgerPath != "" && rerr == nil && res.ExitCode == 0 {
+				_ = artifacts.Remove(r.opts.LedgerPath, func(e artifacts.Entry) bool {
+					return e.Type == artifacts.KindRemoteDir && e.Path == dir && e.Node == rt.node.Name
+				})
+			}
 		}
 		_ = rt.exec.Close()
 	}

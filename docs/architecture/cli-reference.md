@@ -1,8 +1,8 @@
 # snc 命令行参数说明（CLI Reference）
 
-> 状态：评审稿 v0.3（2026-12-25）｜适用二进制：`snc`（Server Node Checker）
-> 关联：[需求分析](../product/requirements-analysis.md) · [架构设计](architecture.md) · [前端 Demo](../../design/demo/index.html)
-> 本稿尚未冻结；G2 冻结 CLI 契约后标记 `x-status: frozen`。标 **♦** 的为在你给出的初始子命令之外的**建议新增项**，请一并确认。
+> 状态：**v1.1 冻结**（2026-12-25，G2 增量：v1.0 + `snc clean` 清理命令）｜适用二进制：`snc`（Server Node Checker）
+> 关联：[需求分析](../product/requirements-analysis.md) v0.5 · [架构设计](architecture.md) v0.6 · [前端 Demo](../../design/demo/index.html)
+> `x-status: frozen`。v1.0 契约已于 2026-12-25 冻结（§14）；v1.1 增量仅新增 `snc clean`（§15），不改变既有命令语义。标 **♦** 的为初始子命令之外的**建议新增项**（用户未否决，按保留处理）。
 
 ## 0. 设计约定
 
@@ -28,6 +28,7 @@ snc
 │   ├── list                  列出可用场景（本地场景目录）
 │   ├── pull     ♦            拉取 / 更新场景到本地场景目录
 │   └── show     ♦            查看某个场景的详细内容
+├── clean             ♦       清理 snc 生成的产物（台账校验；--dry-run / --yes；--remote / --tools）
 ├── version                   版本信息
 └── completion   ♦           生成 shell 补全脚本（低优先级）
 ```
@@ -462,6 +463,7 @@ nodes:
 | `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`（含小写） | deps / scenarios / check --install-deps | 下载走代理；调用远端 apt/dnf 时通过 `sudo env` 透传 |
 | `SSH_AUTH_SOCK` | check / deps | 无 `--ssh-key` 时使用 ssh-agent |
 | `NO_COLOR` | 全部 | 关闭彩色输出 |
+| `XDG_STATE_HOME` | check / deps / scenarios / clean | 生成物台账目录；台账为 `$XDG_STATE_HOME/snc/artifacts.json`（未设置时 `~/.local/state/snc/artifacts.json`） |
 
 ## 11. 退出码汇总
 
@@ -472,6 +474,7 @@ nodes:
 | `deps install` | 全部满足 | 部分安装失败 | 执行异常（含缺 `--yes`） |
 | `plugins list` / `scenarios list` / `version` | 成功 | — | 执行异常 |
 | `scenarios show` / `pull` | 成功 | 场景不存在 / 版本不满足 | 执行异常 |
+| `clean` | 全部清理成功或无可清理项（`--dry-run` 无保留/错误时亦为 0） | 有产物被保留（修改/不安全路径/活跃等）或删除失败 | 用法或执行错误（缺 `--yes`、`--remote` 缺 `--config`、SSH/配置错误） |
 
 ## 12. 完整示例
 
@@ -491,12 +494,18 @@ snc deps install --scenario ceph --config nodes.yaml --yes
 snc check --scenario ceph --config nodes.yaml --criteria custom.yaml \
   --profile fast --web --yes --output ./reports/
 
-# 5) 版本
+# 5) 清理本工具生成的产物（先预览，再确认）
+snc clean --dry-run
+snc clean --yes
+snc clean --tools --remote --config nodes.yaml --yes
+
+# 6) 版本
 snc version
 ```
 
 ## 13. 本次变更点（相对需求分析 v0.1）
 
+> **v1.1（2026-12-25）**：新增 `snc clean` 清理命令（D-38~D-46，详见 §15），不改变既有命令；`XDG_STATE_HOME` 环境变量见 §10。
 > **v0.3（2026-12-25）**：并入用户确认——sudo 交互密码（D-26，见 §3.5）、内存 90% = 整机 MemTotal 90%、Web 默认 `127.0.0.1:8787` + `admin` + 随机密码仅打印一次、依赖缺失默认报错 + `--install-deps --yes`、24h 档只做缩短时长验证、文档中文；架构方案确认通过（D-31）。
 
 
@@ -521,3 +530,66 @@ snc version
 | 9 | 是否保留 `check --install-deps` | **保留**（用户确认） |
 
 按提案保留（用户未单独表态，可在实现前随时改）：Go module `github.com/taylor840326/server-node-checker`、Apache-2.0；工具 Release 资产与源码同仓库；CPU/内存命令与判定细节（P-02、P-03，内存 90% 口径已确认）。
+
+---
+
+## 15. `snc clean`（v1.1 增量，2026-12-25 确认）
+
+```
+snc clean [--dry-run] [--yes] [--json] [--force]
+          [--reports] [--logs] [--scenarios] [--temp] [--tools]
+          [--remote] [--config nodes.yaml] [--scenario-dir <dir>]
+          [--ssh-user <u>] [--ssh-port <p>] [--ssh-key <path>]
+          [--ssh-timeout <dur>] [--ssh-host-key-policy accept-new|strict]
+```
+
+清理 `snc` 自身生成的产物。基于本地生成物台账 `$XDG_STATE_HOME/snc/artifacts.json`（默认 `~/.local/state/snc/artifacts.json`），只删除登记且校验通过的条目；`snc clean` 本身不生成新文件。
+
+### 15.1 类别与开关
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--reports` | 默认类别 | 清理 `snc check` 生成的 JSON 报告 |
+| `--logs` | 默认类别 | 清理 `--log-file` 写入的日志 |
+| `--scenarios` | 默认类别 | 清理 `snc scenarios pull` 拉取的场景（只删未改动文件） |
+| `--temp` | 默认类别 | 清理本地临时残留（旧 `.snc-report-*`、`snc-deps-*`、默认临时目录下 `/tmp/snc-*` 严格命名残留等） |
+| `--tools` | 关 | 清理 `snc` 通过 GitHub 资产新安装的工具二进制（仅原本不存在且 sha256 未变者） |
+| `--remote` | 关 | 连同远端节点清理：台账登记的 `/tmp/snc-<version>-<runId>` 残留目录、远端 `tool` 条目；**需要 `--config <nodes.yaml>`** |
+| `--config <file>` | — | 节点清单；仅在 `--remote` 时可用 |
+| `--scenario-dir <dir>` | `~/.config/snc/scenarios` | 旧产物扫描的默认场景目录 |
+
+未给任何类别参数（`--reports/--logs/--scenarios/--temp/--tools`）时，默认清理前四类本地类别（`--tools` 必须显式）；`--remote` 只决定是否连远端，不改变本地类别选择。
+
+### 15.2 确认与安全规则
+
+| 参数 | 说明 |
+| --- | --- |
+| `--dry-run` | 只预览将删除/保留/失败的条目，不删除；退出码按预览结果（有保留/错误为 1） |
+| `--yes` | 真正执行删除（必须）；缺 `--yes` 且非 `--dry-run`：打印计划并以退出码 `2` 拒绝，不做交互式确认 |
+| `--force` | 删除台账中已登记但创建后被修改过的文件（`existedBefore` 的文件仍永不删除） |
+| `--json` | 输出 `{schemaVersion:"1", dryRun, removed:[{type,path,node,reason}], kept:[...], errors:[{type,path,node,message}], summary:{removed,kept,errors}}` |
+
+- 删除前逐条校验（不通过则保留并报告，不删除）：路径安全（拒绝 `/`、家目录本身、`~/.ssh`、`~/.gnupg`、`/etc` `/usr` `/var` `/opt` `/boot` 等系统目录；不删符号链接；`os.TempDir()` 与家目录下的普通子路径允许）、内容 sha256 与台账一致、生成前已存在的文件（`existedBefore`）永不删除；
+- 场景只删未改动文件，并在目录变空时回收（最多回收到 `~/.config/snc`）；
+- 工具仅删台账记录为 `snc` 新装（`existedBefore=false`）且 sha256 未变化的二进制；本地先尝试普通 `rm`，失败才用 sudo；远端非 root 节点按需使用 sudo/交互密码（TTY）；apt/dnf 安装的系统包永不卸载；
+- 远端临时目录只接受台账登记且严格匹配 `/tmp/snc-<version>-<runId>` 的路径，并检查是否仍被进程占用；
+- `~/.ssh/known_hosts` 永不修改；
+- 旧产物（无台账）：接受台账 + 内容校验安全扫描（当前目录 `snc-*.json` 且 JSON 内 `tool.name=="server-node-checker"` 的报告；默认场景目录中 `catalog.yaml` 可解析且 name/version 匹配的场景；默认临时目录严格命名残留）；
+- 台账清空后删除台账文件及其空目录。
+
+### 15.3 退出码
+
+| `0` | `1` | `2` |
+| --- | --- | --- |
+| 全部清理成功或无可清理项（`--dry-run` 无保留/错误） | 存在保留（修改/不安全路径/活跃等）或删除失败 | 用法或执行错误（缺 `--yes`、`--remote` 缺 `--config`、SSH/配置错误等） |
+
+### 15.4 示例
+
+```bash
+snc clean --dry-run                 # 预览本地默认类别
+snc clean --yes                     # 清理本地默认类别
+snc clean --yes --reports --logs    # 只清理报告与日志
+snc clean --yes --tools             # 清理 snc 新装的工具二进制
+snc clean --yes --remote --config nodes.yaml   # 连同远端临时目录/工具
+snc clean --yes --force --json      # 允许清理已修改的登记文件，JSON 输出
+```

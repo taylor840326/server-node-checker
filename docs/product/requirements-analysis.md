@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v0.4（G0 需求已确认，G2 CLI 契约已冻结） |
+| 文档版本 | v0.5（G0 需求已确认；新增 `snc clean` 增量需求确认，CLI 契约 v1.1 已冻结） |
 | 日期 | 2026-12-25 |
-| 状态 | **G0 已通过**（用户 2026-12-25 逐条确认，见 §10）；CLI 契约 `cli-reference.md` v1.0 已冻结 |
+| 状态 | **G0 已通过**（用户 2026-12-25 逐条确认：首轮/第二轮见 §10.1–§10.2，`snc clean` 增量见 §10.3 D-38~D-46）；CLI 契约 `cli-reference.md` v1.1 已冻结 |
 | 对应仓库 | `server-node-checker`（拟定，GitHub 账号 `taylor840326`） |
 | 相关产物 | 架构设计 `docs/architecture/architecture.md`；CLI 参数说明 `docs/architecture/cli-reference.md`；前端 Demo `design/demo/index.html` |
 
@@ -128,6 +128,15 @@
 | D-35 | `deps` 命令**不带 `--profile`**；`deps install` **必须 `--yes`**；`check --install-deps` **保留** | 用户确认（CLI §14-7、§14-8、§14-9） |
 | D-36 | CLI 建议项（♦）未逐项否决 → 按保留处理 | `--skip-check`、`--only-check`、`--fail-fast`、`--node-concurrency`、`--no-tui`、`--no-report`、`--deps-source`、`--check-param`（非时长）、`completion`；见 cli-reference §14-6 |
 | D-37 | 用户未单独表态项按提案执行 | Go module `github.com/taylor840326/server-node-checker`、Apache-2.0；工具 Release 资产与源码同仓库；CPU/内存命令与判定细节（P-02、P-03；内存 90% 口径 D-25）；如无异议即按此实现 |
+| D-38 | 清理命令仅提供 `snc clean`（不增加 `cleanup` 别名） | 用户确认（清理 9 问第 1 条）；命令本身不生成新文件 |
+| D-39 | `snc clean` 默认只清理本地产物；远端残留需 `--remote`（配 `--config` 与 SSH 参数），已安装工具需显式 `--tools` | 用户确认（第 2 条）：apt/dnf 安装的软件包与 `~/.ssh/known_hosts` 永不清理 |
+| D-40 | 接受「台账 + 内容校验的安全扫描」处理升级前（v0.1.0）生成的旧产物 | 用户确认（第 3 条）：当前目录 `snc-*.json`（`tool.name == "server-node-checker"`）、默认场景目录可校验场景、默认临时目录严格命名残留 |
+| D-41 | 创建后被用户修改过的文件默认保留并报告；仅 `--force` 才删除已登记条目；生成前已存在的文件永不自动删除 | 用户确认（第 4 条） |
+| D-42 | 已安装工具仅删除 `snc` 新装、原本不存在且 sha256 未变的二进制；原本存在/被替换的跳过；仅 `--tools` 触发 | 用户确认（第 5 条） |
+| D-43 | 拉取的场景默认一并清理，但只删台账/目录校验未改动的文件；手改过的跳过 | 用户确认（第 6 条） |
+| D-44 | 真正删除必须 `--yes`；`--dry-run` 仅预览；不带 `--yes` 打印计划并以退出码 `2` 拒绝（不做交互式确认） | 用户确认（第 7 条） |
+| D-45 | 生成物台账位于 `$XDG_STATE_HOME/snc/artifacts.json`（默认 `~/.local/state/snc/artifacts.json`）；清理完无剩余条目时删除台账文件及空目录 | 用户确认（第 8 条） |
+| D-46 | `snc clean` 退出码：`0` 成功 / `1` 有跳过或失败 / `2` 用法或执行错误 | 用户确认（第 9 条） |
 
 ---
 
@@ -250,6 +259,7 @@
 - v1 不做任何磁盘写入测试；未来磁盘项需 `--yes` + 显式设备白名单。
 - 远程命令采用参数化构造，避免 shell 注入；临时目录权限 `0700`；报告中不落盘密码等敏感信息。
 - sudo 密码（D-26）：仅保存在进程内存，经 SSH stdin 传给 `sudo -S -p ''`（不出现在 argv、环境变量、日志、报告、shell 历史）；输入关闭终端回显；支持一次输入复用到全部节点。
+- 清理（FR-16）：`snc clean` 只删除台账登记并通过校验的本工具产物；系统软件包、`known_hosts`、生成前已存在的文件永不删除；修改过的文件需 `--force`；删除必须 `--yes`。
 - **验收**：无 `--yes` 不启动任何压测；`ps` 无残留进程。
 
 ### FR-13 多节点与后续网络/RDMA（预留）【v1 基础 / v2 扩展】
@@ -274,6 +284,35 @@
 - GitHub Actions（托管 runner）：CI（lint、单测、构建、schema 校验）、Release（`snc` 多架构二进制、预编译静态工具资产、sha256、manifest）。
 - Go module 路径与 license 按提案（D-37）：`github.com/taylor840326/server-node-checker`、Apache-2.0。
 - **验收**：仓库可访问；CI 绿灯；Release 资产可下载并校验。
+
+### FR-16 清理命令 `snc clean`【v1.1 / v0.2.0】
+
+> 用户新增需求（m02319）：「增加清理命令，用于清理该工具生成的任何文件。但是一定要注意不要破坏系统环境。」9 个边界问题已逐条确认（D-38~D-46，见 §10.3）。
+
+- 子命令：仅 `snc clean`（不提供 `cleanup` 别名，D-38）；命令本身不生成新文件（台账清空且空目录删除后无残留）。
+- **生成物台账**：`$XDG_STATE_HOME/snc/artifacts.json`（默认 `~/.local/state/snc/artifacts.json`；D-45）。`snc` 每次生成产物后登记 `{type, path, root, node, address, user, port, local, runId, createdAt, sha256, size, existedBefore}`：
+
+| 类别 | 登记/清理范围 |
+|---|---|
+| `report` | `snc check` 写出的 JSON 报告（当前目录或 `--output` 指定路径/目录） |
+| `log` | `--log-file` 写入/追加的 JSONL 日志 |
+| `scenario` | `snc scenarios pull` 拉取的 `catalog.yaml` 与各场景文件（记录 `root` 场景目录） |
+| `remote-dir` | worker 节点上运行的临时目录 `/tmp/snc-<version>-<runId>`（正常结束自动清理并删除条目；异常残留由 `snc clean --remote` 清理） |
+| `tool` | `snc deps install` / `check --install-deps` 通过 GitHub 资产新安装的工具二进制（记 `existedBefore=false`、真实路径、sha256） |
+
+- **范围与开关**（D-39）：默认只清理本地类别（报告、日志、拉取场景、本地临时残留）；`--reports` / `--logs` / `--scenarios` / `--temp` 可单独指定；`--tools` 显式清理已安装工具；`--remote` 需要 `--config <nodes.yaml>`（沿用 `--ssh-*` 参数）才清理远端节点残留目录与远端工具；apt/dnf 安装的系统软件包**永不卸载**，`~/.ssh/known_hosts` **永不修改**。
+- **安全删除规则**（D-40~D-44）：
+  - 台账条目只删普通文件、不删符号链接；拒绝 `/`、家目录本身、`~/.ssh`、`~/.gnupg` 以及 `/etc`、`/usr`、`/var`、`/opt`、`/boot` 等系统目录（`os.TempDir()` 与家目录下普通子路径允许），校验不过则保留并报告（`unsafe path`）；
+  - 本地文件删除前校验 sha256 与登记一致；**创建后被用户修改过的文件默认保留并报告**（`modified`），仅 `--force` 才删除已登记条目；**生成前已存在的文件**（`existedBefore=true`，例如覆盖/追加了用户已有报告或日志）**永不自动删除**；
+  - 工具二进制仅当由 `snc` 新装、原本不存在且 sha256 与台账一致时删除；原本存在、被替换/升级过的跳过；本地删除先尝试普通 `rm`，失败才用 sudo；远端工具同样校验 sha256 后删除（非 root 节点需要 sudo 可用或 TTY 输入 sudo 密码）；
+  - 拉取场景默认一并清理，但只删未改动文件；手工修改过的跳过；只移除变空的场景目录（最多回收至 `~/.config/snc`，不删除上级用户目录）；
+  - 远端目录只接受台账登记且严格匹配 `/tmp/snc-<version>-<runId>` 的路径，并检查是否仍被进程使用，活跃则跳过；
+  - 确认机制：真正删除必须 `--yes`；`--dry-run` 仅预览；不带 `--yes` 且非 dry-run 时打印计划并以退出码 `2` 拒绝（不做交互式确认，D-44）。
+- **旧产物（无台账，v0.1.0 生成，D-40）**：接受「台账 + 内容校验的安全扫描」：当前目录 `snc-*.json` 且 JSON 内 `tool.name == "server-node-checker"` 的报告；默认场景目录中 `catalog.yaml` 可解析且场景 `name`/`version` 匹配、文件未改动的场景；默认临时目录中严格命名的 `/tmp/snc-*` 目录（经过期/活跃检查）与旧临时文件。
+- **输出**：文本（英文）逐条列出 `remove`/`kept`/`errors` 与原因；`--json` 输出 `{schemaVersion:"1", dryRun, removed:[{type,path,node,reason}], kept:[...], errors:[{type,path,node,message}], summary:{removed,kept,errors}}`。
+- **台账收尾（D-45）**：清理成功删除的条目从台账移除；无剩余条目时删除台账文件及其空目录。
+- **退出码（D-46）**：`0` 全部清理成功或无可清理项；`1` 有跳过/保留/删除失败；`2` 用法或执行错误（含缺 `--yes`、SSH/配置错误）。
+- **验收**：单测覆盖台账/路径守卫/修改文件保留/`--force`/dry-run/JSON/旧产物扫描/退出码；OrbStack 本地与双节点 e2e 验证报告、日志、拉取场景、工具、远端临时目录清理及 `--yes`/`--dry-run` 行为；`snc clean` 不触及系统包与 `known_hosts`。
 
 ---
 
@@ -343,6 +382,7 @@
 8. **CI/CD**：GitHub Actions 绿灯（lint、test、交叉编译）；Release 资产与校验和可下载。
 9. **文档**：README、使用说明、插件协议、场景/评判参考、架构文档与 ADR。
 10. **QA**：QA 签发（G4）；未验证项（如 24h 实跑、真实硬件内存错误）在交付说明中显式列出。
+11. **清理**（FR-16）：`snc clean` 清理报告/日志/拉取场景/临时残留/远端临时目录/已安装工具，具备台账校验、`--dry-run`、`--yes` 与危险路径防护；不破坏系统环境；本地与双节点 e2e 验证通过。
 
 ---
 
@@ -373,6 +413,20 @@
 | `check --install-deps` | **保留**（D-35） |
 
 用户未单独表态项（按提案执行，D-37）：Go module `github.com/taylor840326/server-node-checker`、Apache-2.0；工具 Release 资产与源码同仓库；CPU/内存命令与判定细节（P-02、P-03）。
+
+### 10.3 第三轮（`snc clean` 清理命令，9 问全部确认）
+
+| # | 问题 | 结论 | 决策 |
+| --- | --- | --- | --- |
+| 1 | 命令名/别名 | 只使用 `snc clean`，不提供 `cleanup` 别名 | D-38 |
+| 2 | 默认范围 | 默认本地；`--remote` 需 `--config` + SSH；`--tools` 显式；apt/dnf 包与 `known_hosts` 永不清理 | D-39 |
+| 3 | 旧产物（无台账） | 接受「台账 + 内容校验安全扫描」 | D-40 |
+| 4 | 创建后被修改文件 | 默认保留并报告，`--force` 才删已登记条目 | D-41 |
+| 5 | 已安装工具 | 仅删 snc 新装且 sha256 未变的二进制；原存在/被替换跳过 | D-42 |
+| 6 | 拉取场景 | 默认一并清理，只删未改动文件 | D-43 |
+| 7 | 确认机制 | 删除需 `--yes`；`--dry-run` 预览；缺 `--yes` 打印计划退出 2 | D-44 |
+| 8 | 台账位置 | `$XDG_STATE_HOME/snc/artifacts.json`，无剩余条目时删台账与空目录 | D-45 |
+| 9 | 退出码 | 0 成功 / 1 跳过或失败 / 2 用法或执行错误 | D-46 |
 
 ## 11. 需求追溯矩阵
 
@@ -411,3 +465,5 @@
 | 用户确认：场景公开仓库 + 内置 pull/show/list --remote | FR-14、FR-15、D-33 | v1 |
 | 用户确认：去掉 `-N`，只用 `--config nodes.yaml`；默认仅控制节点 | FR-01、FR-11、D-32 | v1 |
 | 用户确认：时长统一 `--duration`；deps 无 `--profile`；`deps install --yes`；保留 `--install-deps` | FR-01、FR-06、FR-11、D-34、D-35 | v1 |
+| 用户补充：清理命令（清理该工具生成的任何文件且不破坏系统环境） | FR-16、FR-12、D-38~D-46 | v1.1（v0.2.0） |
+| 用户确认：`snc clean` 边界（仅本地默认、工具仅新装、修改保留、`--yes` 确认、台账位置、退出码） | FR-16、D-38~D-46 | v1.1（v0.2.0） |

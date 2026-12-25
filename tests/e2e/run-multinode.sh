@@ -21,6 +21,15 @@ export GOPATH="$ROOT/.gopath" GOMODCACHE="$ROOT/.gopath/pkg/mod" GOCACHE="$ROOT/
 NET=snc-e2e-net
 WORKER=snc-e2e-w1
 rm -rf dist/e2e/multi && mkdir -p dist/e2e/multi
+rm -f dist/e2e/ceph-multi.json
+if [ ! -d dist/e2e/scenarios-repo/.git ]; then
+  echo "==> cloning scenario repository"
+  rm -rf dist/e2e/scenarios-repo
+  git clone --depth 1 https://github.com/taylor840326/server-node-scenarios dist/e2e/scenarios-repo
+else
+  git -C dist/e2e/scenarios-repo fetch --depth 1 origin main >/dev/null 2>&1 || true
+  git -C dist/e2e/scenarios-repo reset --hard origin/main >/dev/null 2>&1 || true
+fi
 CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -o "dist/e2e/snc-linux-$ARCH" ./cmd/snc
 if [ ! -f "dist/e2e/stress-ng-linux-$ARCH" ]; then
   docker run --rm --platform "linux/$ARCH" -v "$ROOT":/work -w /work ubuntu:24.04 \
@@ -63,19 +72,13 @@ service ssh start >/dev/null || /usr/sbin/sshd
 install -m 755 /work/dist/e2e/stress-ng-linux-$ARCH /usr/local/bin/stress-ng
 "
 
-docker run --rm --network "$NET" --platform "linux/$ARCH" -v "$ROOT":/work -w /work ubuntu:24.04 bash -c "
-set -euo pipefail
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl >/dev/null
-install -m 755 dist/e2e/stress-ng-linux-$ARCH /usr/local/bin/stress-ng
-install -m 755 dist/e2e/snc-linux-$ARCH /usr/local/bin/snc
-export HTTPS_PROXY=http://host.docker.internal:7890 HTTP_PROXY=http://host.docker.internal:7890
-snc scenarios pull --force >/dev/null
-snc check --scenario ceph --config /work/dist/e2e/multi/nodes.yaml --yes --no-tui --duration 1m \
-  --check-param memory.targetPercent=20 --check-param memory.workers=2 \
-  --criteria /work/tests/e2e/ceph-short-criteria.yaml \
-  --output /work/dist/e2e/ceph-multi.json
-"
+docker run --rm --network "$NET" --platform "linux/$ARCH" -v "$ROOT":/work -w /work ubuntu:24.04 \
+  bash tests/e2e/multinode-run.sh "$ARCH"
+
+if docker exec "$WORKER" sh -c 'ls -d /tmp/snc-* >/dev/null 2>&1'; then
+  echo "worker temp dir was not cleaned"
+  exit 1
+fi
 python3 - <<'PY'
 import json
 r = json.load(open("dist/e2e/ceph-multi.json"))

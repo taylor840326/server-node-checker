@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/taylor840326/server-node-checker/pkg/artifacts"
 	"github.com/taylor840326/server-node-checker/pkg/plugin"
 	"github.com/taylor840326/server-node-checker/pkg/scenario"
 	"github.com/taylor840326/server-node-checker/pkg/version"
@@ -137,6 +139,7 @@ func ScenariosPull(ctx context.Context, o *ScenariosOptions) int {
 		}
 		return 2
 	}
+	recordPulledScenarios(errw, target, pulled)
 	if o.JSON {
 		writeJSONOut(out, map[string]any{
 			"schemaVersion": SchemaVersion,
@@ -308,4 +311,35 @@ func PluginsList(o *PluginsOptions) int {
 func jsonMarshal(v any) []byte {
 	b, _ := json.Marshal(v)
 	return b
+}
+
+// recordPulledScenarios records the files written by `scenarios pull` so
+// `snc clean` can remove them later.
+func recordPulledScenarios(errw io.Writer, target string, pulled []string) {
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		fmt.Fprintln(errw, "snc: warning: record artifacts:", err)
+		return
+	}
+	record := func(path string) {
+		if err := artifacts.Record(artifacts.DefaultPath(), artifacts.Entry{
+			Type: artifacts.KindScenario, Path: path, Root: absTarget,
+		}); err != nil {
+			fmt.Fprintln(errw, "snc: warning: record artifact:", err)
+		}
+	}
+	record(filepath.Join(absTarget, "catalog.yaml"))
+	for _, name := range pulled {
+		sdir := filepath.Join(absTarget, name)
+		entries, derr := os.ReadDir(sdir)
+		if derr != nil {
+			continue
+		}
+		for _, de := range entries {
+			if de.IsDir() {
+				continue
+			}
+			record(filepath.Join(sdir, de.Name()))
+		}
+	}
 }

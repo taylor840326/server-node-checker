@@ -149,3 +149,55 @@ func TestCheckDryRunUnknownScenario(t *testing.T) {
 		t.Errorf("exit code = %d, want 2", code)
 	}
 }
+
+func TestCleanCLI(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	out, err := captureStdout(t, func() error {
+		return runCLI("clean", "--dry-run", "--json", "--scenario-dir", t.TempDir())
+	})
+	if err != nil {
+		t.Fatalf("clean --dry-run --json: %v", err)
+	}
+	var rep map[string]any
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, out)
+	}
+	if rep["schemaVersion"] != "1" || rep["dryRun"] != true {
+		t.Errorf("unexpected report header: %v", rep)
+	}
+	if _, ok := rep["summary"]; !ok {
+		t.Errorf("missing summary: %v", rep)
+	}
+
+	for _, args := range [][]string{
+		{"clean", "--remote"},
+		{"clean", "--config", "/tmp/nodes.yaml"},
+	} {
+		err := runCLI(args...)
+		if err == nil {
+			t.Fatalf("%v: expected usage error", args)
+		}
+		if code := exitCodeOf(t, err); code != 2 {
+			t.Errorf("%v: exit = %d, want 2", args, code)
+		}
+	}
+}
+
+func TestCleanHelp(t *testing.T) {
+	root := NewRootCmd()
+	cmd, _, err := root.Find([]string{"clean"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags := cmd.Flags()
+	for _, name := range []string{
+		"dry-run", "yes", "json", "force", "reports", "logs", "scenarios",
+		"temp", "tools", "remote", "config", "scenario-dir",
+	} {
+		if flags.Lookup(name) == nil {
+			t.Errorf("clean flag --%s is missing", name)
+		}
+	}
+}

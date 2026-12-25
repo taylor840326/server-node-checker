@@ -52,6 +52,10 @@ type InstallAction struct {
 	DryRun  bool     `json:"dryRun,omitempty"`
 	Status  string   `json:"status"` // planned | ok | failed | skipped
 	Detail  string   `json:"detail,omitempty"`
+	// Path is the installed destination for a GitHub asset install.
+	Path string `json:"path,omitempty"`
+	// ExistedBefore reports whether Path already existed before this install.
+	ExistedBefore bool `json:"existedBefore,omitempty"`
 }
 
 // Install probes and installs one tool on one node according to the source
@@ -135,6 +139,10 @@ func trySource(ctx context.Context, exec node.Executor, nodeName string, req plu
 			return false, act, fmt.Errorf("no pinned GitHub asset in manifest for %s/%s", req.Name, platform)
 		}
 		dest := path.Join(installDir, req.Name)
+		act.Path = dest
+		if res, terr := exec.Run(ctx, []string{"test", "-f", dest}, node.RunOptions{Timeout: 30 * time.Second}); terr == nil && res.ExitCode == 0 {
+			act.ExistedBefore = true
+		}
 		act.Command = []string{"install", "-m", "0755", "<downloaded:" + req.Name + ">", dest}
 		if opts.DryRun {
 			act.Status = "planned"

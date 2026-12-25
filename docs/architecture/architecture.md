@@ -2,11 +2,11 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v0.5（G0–G2 确认，G3 实现完成，G4 验证，G5 发布） |
+| 文档版本 | v0.6（G0–G5 完成 + v0.2.0 `snc clean` 增量） |
 | 日期 | 2026-12-25 |
-| 状态 | **G0 需求、G1 架构、G2 CLI 契约已确认并冻结**；G3 实现完成，G4 验证记录见 `docs/qa/test-report.md`，G5 发布流程见 `.github/workflows/`（仓库 `taylor840326/server-node-checker`） |
-| 输入 | `docs/product/requirements-analysis.md` v0.4 |
-| CLI 契约参考 | `docs/architecture/cli-reference.md`（**v1.0 冻结**） |
+| 状态 | **G0 需求、G1 架构、G2 CLI 契约已确认并冻结**（增量 v1.1：`snc clean`）；G3 实现完成，G4 验证记录见 `docs/qa/test-report.md`，G5 发布流程见 `.github/workflows/`（仓库 `taylor840326/server-node-checker`） |
+| 输入 | `docs/product/requirements-analysis.md` v0.5 |
+| CLI 契约参考 | `docs/architecture/cli-reference.md`（**v1.1 冻结**：v1.0 + `snc clean` 增量） |
 | 视觉基线 | `design/demo/index.html`（评审通过；运行时控制台 `pkg/web/index.html` 沿用同一视觉） |
 
 ---
@@ -68,6 +68,7 @@ server-node-checker/
 │   ├── state/                 # Run/Check/Node 状态模型、快照、事件总线
 │   ├── node/                  # 执行器抽象：local / ssh / 二进制分发 / sudo
 │   ├── deps/                  # 依赖探测、GitHub 资产下载、apt/dnf 安装、代理
+│   ├── artifacts/             # 生成物台账：记录/校验/移除 snc 生成的本地与远端产物（ADR-013）
 │   ├── report/                # JSON 报告、终端摘要、退出码映射
 │   ├── tui/                   # bubbletea 界面
 │   ├── api/                   # HTTP server、Basic Auth、SSE、/api/v1/*
@@ -583,7 +584,22 @@ spec:
 | Web/API | 默认 127.0.0.1；Basic Auth 常量时间比较；安全响应头；无外链资源；密码不写日志/报告 |
 | 数据 | 报告不含密码/密钥；日志脱敏；崩溃不泄漏环境变量 |
 | 误操作 | 压测需 `--yes`；v1 不写盘；默认保守参数；Ctrl-C 清理远端进程 |
+| 清理（FR-16） | 仅删除台账登记且校验通过的本工具产物；路径黑名单/家目录敏感目录防护、不删符号链接；修改过的文件保留（`--force` 才删）、生成前已存在文件永不自动删；系统包与 `known_hosts` 永不清理；删除需 `--yes`（缺省打印计划退出 2） |
 | 供应链 | 工具资产 sha256 固定；GitHub Release 资产来源唯一；CI 权限最小化（`permissions` 显式） |
+
+### 10.1 生成物台账与 `snc clean`（v0.2.0 增量，ADR-013）
+
+- **台账**：`pkg/artifacts` 维护 `$XDG_STATE_HOME/snc/artifacts.json`（默认 `~/.local/state/snc/artifacts.json`），schema `{schemaVersion:"1", entries:[...]}`；条目字段 `type(report|log|scenario|remote-dir|tool) / path / root / node / address / user / port / local / runId / createdAt / sha256 / size / existedBefore`。每次写入/追加/拉取/安装后 upsert（同 `type+path+node` 键，保留首次 `createdAt`）；本地文件记录写完后的 sha256，远端条目记录二进制 sha256 或空；文件锁防并发写。
+- **登记点**：
+  - `pkg/app`：`check` 的 JSON 报告（`--output` 解析后的真实路径）与 `--log-file` 日志（写前记录是否已存在 → `existedBefore`）；
+  - `snc scenarios pull`：`catalog.yaml` 与各场景文件（`root` 为场景目录）；
+  - `pkg/deps/install.go`：GitHub 资产路径新安装 → `InstallAction{Path, ExistedBefore}`；`app.DepsInstall` 与 `runner` 预检安装成功后登记 `tool`（仅 `existedBefore=false` 登记；apt/dnf 不登记，永不卸载）；
+  - `pkg/runner`：worker 分发目录 `/tmp/snc-<version>-<runId>`（成功后登记 `remote-dir`，正常结束/中断清理成功即移除条目；失败保留供下次 `clean --remote`）。
+- **`snc clean`（`pkg/app/clean.go`）**：
+  - 默认类别 = reports+logs+scenarios+temp；`--tools` 显式；`--remote` 需要 `--config` 且仅在 `--remote` 时接受 `--config`；`--reports/--logs/--scenarios/--temp` 可单选。
+  - 删除前校验：路径安全（拒绝 `/`、家目录本身与 `~/.ssh`/`~/.gnupg`、系统目录 `/etc` `/usr` `/var` `/opt` `/boot` 等；`os.TempDir()` 与家目录下普通子路径允许；不删符号链接）、文件 sha256（不一致 → `kept modified`，`--force` 才删）、`existedBefore` 永不删；场景目录变空才回收（最多到 `~/.config/snc`）；工具 sha256 一致才删（本地先普通 `rm`，失败再 sudo；远端同）；远端目录严格匹配 `/tmp/snc-<version>-<runId>` 且经进程使用检查，活跃/不可判定跳过。
+  - 旧产物扫描（无台账）：当前目录 `snc-*.json` 且 `tool.name=="server-node-checker"`；默认场景目录 `catalog.yaml` 可解析且 `name`/`version` 匹配；默认临时目录严格命名旧目录/临时文件（需过 mtime/in-use 检查）。
+  - 输出：文本 + `--json {schemaVersion:"1",dryRun,removed,kept,errors,summary:{removed,kept,errors}}`；退出码 0 全部成功/无可清、1 有保留/失败、2 用法或执行错误；缺 `--yes` 打印计划后退出 2；台账清空后删除台账文件及空目录。
 
 ---
 
@@ -597,6 +613,7 @@ spec:
 - 日志：结构化（zerolog/slog 可选，倾向 `log/slog` 标准库减少依赖）；`--log-file` 可选；终端日志与 TUI 分离（TUI 打开时日志写文件/事件流，不破坏界面）。
 - 错误信息要求：指出节点、命令、原因、建议动作（例如缺少 stress-ng 时给出 `snc deps install ...` 与 `--install-deps --yes` 提示）。
 - 所有返回错误都带上下文（`fmt.Errorf("node %s: %w", ...)`）；不 panic（插件 panic 在 runner 中 recover 并转为 ERROR）。
+- 清理命令 `snc clean`：0 全部删除成功或无可清理项；1 存在保留（修改/不安全路径/活跃等）或删除失败；2 用法错误（缺 `--yes`、`--remote` 缺 `--config`）或 SSH/配置错误。
 
 ---
 
@@ -611,6 +628,7 @@ spec:
 | 集成（OrbStack） | `tests/e2e/` 脚本：创建 2–3 台 Linux 机器（Ubuntu 22.04/24.04/26.04、Rocky/CentOS 视情况），配置免密 SSH + sudo（含一台普通用户 sudo 需密码的节点），运行缩短时长（分钟级）的真实 `snc check` | SSH 预检（成功/失败/交互密码）、二进制分发、多节点 CPU/内存检查、取消清理、Web/API、依赖安装（apt）、退出码 |
 | CI | GitHub Actions | lint、单测（含 race）、交叉编译 amd64/arm64、schema 校验、e2e 单节点（ubuntu-latest） |
 | 发布验证 | 下载 Release 资产、sha256 校验、`file` 检查静态链接 | 双架构 |
+| 清理验证 | 单元测试 + OrbStack e2e | 台账读写/损坏/锁、路径防护、修改文件保留与 `--force`、`existedBefore` 永不删、旧产物扫描、JSON/退出码；本地报告/日志/场景/工具清理与双节点远端目录清理 |
 
 - 测试替身：`node.Executor` 的 fake（可注入延时、输出、失败、ctx 取消）用于框架/插件单测；stress-ng 通过真实工具在 e2e 验证。
 - 覆盖率目标：核心包 ≥ 70%（提案 P-12）。
@@ -634,6 +652,7 @@ spec:
 | R-10 | Web Basic Auth 在明文 HTTP 下仅适合本机/可信网络 | 安全 | 默认仅 127.0.0.1；文档警告远程暴露需自行加 TLS 反代 |
 | R-11 | 24h 实时进度/SSE 长连接与浏览器内存 | 前端稳定性 | 事件环形缓冲、快照轮询降级、前端只保留最近 N 条日志 |
 | R-12 | 多节点 sudo 密码不同 / 密码输入在非交互会话中不可用 | 预检失败 | 提示逐节点输入或配置 NOPASSWD；非交互环境明确报错 |
+| R-13 | `snc clean` 误删用户文件/系统文件 | 数据丢失 | 台账 + sha256 校验、`existedBefore` 永不删、修改保留（`--force` 才删）、路径黑名单/家目录敏感目录拒绝、不删符号链接、apt/dnf 与 `known_hosts` 永不触碰、`--yes` 确认 + dry-run；e2e/单测覆盖 |
 
 ---
 
@@ -647,6 +666,7 @@ spec:
 | G3 实现 | `pkg/` 框架、连接性/CPU/内存插件、TUI、API/Web、deps、报告、单测、缩短版 e2e | **已完成**（`cmd/snc` 单二进制，Linux amd64/arm64） |
 | G4 QA 签发 | 测试报告、覆盖率、单节点/双节点 e2e 记录、未验证项清单 | **已完成**（`docs/qa/test-report.md`） |
 | G5 发布 | GitHub 仓库创建与推送、CI/Release、工具静态资产与校验和、场景仓库、README/使用文档 | **已完成**（CI/Release 见 Actions；`server-node-scenarios` 提交 `87c9611`） |
+| 增量 v0.2.0（`snc clean`） | 需求/架构/CLI 增量确认（D-38~D-46）、`pkg/artifacts` 台账、`snc clean` 实现与单测、本地+双节点 e2e、CI/Release | **已完成**（G2 增量契约 = cli-reference v1.1） |
 
 > 关键决策记录（ADR 摘要，G2 前补全编号与正文）：
 > - ADR-001：`pkg/` 替代 `internal/`（用户要求 D-01）。
@@ -661,6 +681,7 @@ spec:
 > - ADR-010：`deps check|install` 以 `--scenario` 为入口，由场景的启用检查项 → 插件名 → 插件声明的依赖推导工具清单（D-23）。
 > - ADR-011：普通用户支持 sudo 交互密码（D-26）：密码仅存内存，经 SSH stdin 交给 `sudo -S -p '' -v` 验证并缓存，后续用 `sudo -n`；非交互环境不提示、直接 FAIL（原「不支持交互密码」提案作废）。
 > - ADR-012：节点清单只通过 `--config nodes.yaml` 提供（去掉 `-N`，D-32）；时长统一只用 `--duration`（D-34）；场景仓库公开并内置 pull/show（D-33）。
+> - ADR-013：新增本地生成物台账（`pkg/artifacts`）与 `snc clean`；只删可追溯且校验通过的本工具产物（sha256 + 路径安全 + `existedBefore`），系统包/`known_hosts` 永不清理；满足「清理本工具生成的任何文件且不破坏系统环境」（D-38~D-46）。
 
 ---
 
@@ -686,4 +707,10 @@ spec:
 11. ♦ 建议项未逐项否决 → 按保留处理（D-36）。
 12. 用户未单独表态、按提案执行：Go module `github.com/taylor840326/server-node-checker`、Apache-2.0；工具 Release 资产与源码同仓库；P-02/P-03 命令与判定细节（D-37）。
 
-> CLI 契约冻结版本：`cli-reference.md` **v1.0**。
+**第三轮增量确认（`snc clean`，2026-12-25，详见需求分析 §10.3）**：
+
+13. 仅提供 `snc clean`；默认本地范围，`--remote` 需 `--config` + SSH，`--tools` 显式；apt/dnf 包与 `known_hosts` 永不清理（D-38、D-39）。
+14. 接受台账 + 内容校验安全扫描处理旧产物；修改过的文件默认保留、`--force` 可删已登记条目；工具仅删 snc 新装且未变二进制；拉取场景只删未改动文件（D-40~D-43）。
+15. 删除需 `--yes`，缺 `--yes` 打印计划退出 2；台账位于 `$XDG_STATE_HOME/snc/artifacts.json`，空则删；退出码 0/1/2（D-44~D-46）。
+
+> CLI 契约冻结版本：`cli-reference.md` **v1.1**（v1.0 + `snc clean` 增量）。

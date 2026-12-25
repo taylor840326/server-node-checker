@@ -9,9 +9,9 @@ apt-get update -qq
 apt-get install -y -qq --no-install-recommends ca-certificates curl >/dev/null
 install -m 0755 "dist/e2e/stress-ng-linux-$ARCH" /usr/local/bin/stress-ng
 install -m 0755 "dist/e2e/snc-linux-$ARCH" /usr/local/bin/snc
-export HTTPS_PROXY="${E2E_PROXY:-http://host.docker.internal:7890}"
-export HTTP_PROXY="$HTTPS_PROXY"
-snc scenarios pull --force >/dev/null
+# The scenario repo is cloned on the host and mounted at /work/dist/e2e/scenarios-repo,
+# so the e2e does not depend on GitHub raw access from the container.
+snc scenarios pull --repo /work/dist/e2e/scenarios-repo --force >/dev/null
 
 echo "==> FAIL path (memory target 20% violates default >=90% rule)"
 set +e
@@ -87,4 +87,44 @@ if [ "$PASS_EXIT" -ne 0 ]; then
   exit 1
 fi
 grep -q 'PASS memory' /tmp/pass.log
-echo "e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified"
+
+echo "==> clean command (ledger-backed, dry-run preview, safe removal)"
+LEDGER=/root/.local/state/snc/artifacts.json
+[ -f "$LEDGER" ]
+grep -q '/work/dist/e2e/ceph-fail.json' "$LEDGER"
+grep -q '/work/dist/e2e/ceph-pass.json' "$LEDGER"
+grep -q 'scenarios/catalog.yaml' "$LEDGER"
+grep -q 'scenarios/ceph/scenario.yaml' "$LEDGER"
+
+if ! snc clean --dry-run --json > /tmp/clean-dry.json; then
+  echo "clean --dry-run exited non-zero:"
+  cat /tmp/clean-dry.json
+  exit 1
+fi
+grep -q '"dryRun": true' /tmp/clean-dry.json
+grep -q '"schemaVersion": "1"' /tmp/clean-dry.json
+grep -q '/work/dist/e2e/ceph-pass.json' /tmp/clean-dry.json
+grep -q '"kept": 0' /tmp/clean-dry.json
+grep -q '"errors": 0' /tmp/clean-dry.json
+[ -f /work/dist/e2e/ceph-pass.json ]
+[ -f /root/.config/snc/scenarios/catalog.yaml ]
+
+if ! snc clean --yes --json > /tmp/clean.json; then
+  echo "clean --yes exited non-zero:"
+  cat /tmp/clean.json
+  exit 1
+fi
+grep -q '"dryRun": false' /tmp/clean.json
+grep -q '"kept": 0' /tmp/clean.json
+grep -q '"errors": 0' /tmp/clean.json
+[ ! -e /work/dist/e2e/ceph-pass.json ]
+[ ! -e /work/dist/e2e/ceph-fail.json ]
+[ ! -e /root/.config/snc/scenarios ]
+[ ! -e "$LEDGER" ]
+[ -x /usr/local/bin/stress-ng ]
+[ -x /usr/local/bin/snc ]
+# Second clean is a no-op.
+snc clean --yes > /tmp/clean2.log
+grep -q 'nothing to clean' /tmp/clean2.log
+
+echo "e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified, clean verified"

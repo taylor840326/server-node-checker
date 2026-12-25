@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/taylor840326/server-node-checker/pkg/api"
+	"github.com/taylor840326/server-node-checker/pkg/artifacts"
 	"github.com/taylor840326/server-node-checker/pkg/criteria"
 	"github.com/taylor840326/server-node-checker/pkg/deps"
 	"github.com/taylor840326/server-node-checker/pkg/node"
@@ -559,6 +560,7 @@ func Run(ctx context.Context, o *CheckOptions) int {
 		DepsSource:      o.DepsSource,
 		InstallDir:      o.InstallDir,
 		AskSudo:         askSudo,
+		LedgerPath:      artifacts.DefaultPath(),
 	}
 	if !o.Quiet {
 		ropts.Out = out
@@ -605,9 +607,15 @@ func Run(ctx context.Context, o *CheckOptions) int {
 			fmt.Fprintln(out, string(data))
 		}
 	} else if outPath != "" {
+		_, statErr := os.Stat(outPath)
+		existed := statErr == nil
 		if _, wErr := report.WriteJSON(outPath, rep); wErr != nil {
 			fmt.Fprintln(errw, "snc: error: write report:", wErr)
 			code = 2
+		} else if rErr := artifacts.Record(artifacts.DefaultPath(), artifacts.Entry{
+			Type: artifacts.KindReport, Path: outPath, RunID: runID, ExistedBefore: existed,
+		}); rErr != nil {
+			fmt.Fprintln(errw, "snc: warning: record artifact:", rErr)
 		}
 	}
 
@@ -619,11 +627,17 @@ func Run(ctx context.Context, o *CheckOptions) int {
 	}
 
 	if o.LogFile != "" {
+		_, statErr := os.Stat(o.LogFile)
+		logExisted := statErr == nil
 		if err := writeLogFile(o.LogFile, runID, snap.Logs); err != nil {
 			fmt.Fprintln(errw, "snc: error: write log file:", err)
 			if code == 0 {
 				code = 2
 			}
+		} else if rErr := artifacts.Record(artifacts.DefaultPath(), artifacts.Entry{
+			Type: artifacts.KindLog, Path: o.LogFile, RunID: runID, ExistedBefore: logExisted,
+		}); rErr != nil {
+			fmt.Fprintln(errw, "snc: warning: record artifact:", rErr)
 		}
 	}
 

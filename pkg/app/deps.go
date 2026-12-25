@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/taylor840326/server-node-checker/pkg/artifacts"
 	"github.com/taylor840326/server-node-checker/pkg/deps"
 	"github.com/taylor840326/server-node-checker/pkg/node"
 	"github.com/taylor840326/server-node-checker/pkg/plugin"
@@ -323,6 +324,7 @@ func DepsInstall(ctx context.Context, o *DepsOptions) int {
 			continue
 		}
 		dn.Reachable = reachable
+		isLocal := i >= len(dials) || dials[i].Host == ""
 		platform := deps.DetectPlatform(ctx, exec)
 		logf := func(format string, args ...any) {
 			fmt.Fprintf(errw, "deps: "+format+"\n", args...)
@@ -342,6 +344,16 @@ func DepsInstall(ctx context.Context, o *DepsOptions) int {
 				installFailed = true
 				if firstErr == nil {
 					firstErr = ierr
+				}
+			} else if !o.DryRun && act.Status == "ok" && act.Source == deps.SourceGithub && act.Path != "" && !act.ExistedBefore {
+				if sha := deps.Sha256For(req.Name, platform); sha != "" {
+					if rerr := artifacts.Record(artifacts.DefaultPath(), artifacts.Entry{
+						Type: artifacts.KindTool, Path: act.Path, Root: installDir,
+						Node: n.Name, Address: n.Address, User: n.User, Port: n.Port,
+						Local: isLocal, SHA256: sha,
+					}); rerr != nil {
+						fmt.Fprintln(errw, "snc: warning: record artifact:", rerr)
+					}
 				}
 			}
 			// Re-probe after the action so the table reflects the final state.
