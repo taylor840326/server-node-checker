@@ -8,3 +8,4 @@ snc-*.json
 /bin/
 /dist/
 .DS_Store
+.cache/

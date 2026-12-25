@@ -79,3 +79,54 @@ jobs:
           grep -q '/api/v1/status' pkg/web/index.html
           grep -q 'api/v1/events' pkg/api/api.go
           echo "embedded web assets OK"
+
+  e2e:
+    name: e2e shortened check (ubuntu-latest, sudo path)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install static stress-ng from tools release
+        run: |
+          set -euo pipefail
+          mapfile -t vals < <(python3 - <<'PY'
+          import json
+          m = json.load(open("tools/manifest.json"))["tools"]["stress-ng"]
+          print(m["sha256"]["linux/amd64"])
+          print(f"https://github.com/{m['repo']}/releases/download/{m['releaseTag']}/{m['assets']['linux/amd64']}")
+          PY
+          )
+          SHA="${vals[0]}"
+          URL="${vals[1]}"
+          if [ -z "$SHA" ] || [ -z "$URL" ]; then echo "manifest is missing pinned stress-ng checksums"; exit 1; fi
+          curl -fsSL --retry 3 -o /tmp/stress-ng "$URL"
+          echo "${SHA}  /tmp/stress-ng" | sha256sum -c -
+          sudo install -m 0755 /tmp/stress-ng /usr/local/bin/stress-ng
+          stress-ng --version
+
+      - name: Run shortened ceph check (non-root user via sudo)
+        run: |
+          set -euo pipefail
+          go build -trimpath -o dist/snc ./cmd/snc
+          git clone --depth 1 https://github.com/taylor840326/server-node-scenarios /tmp/scenarios
+          ./dist/snc check --scenario ceph --scenario-dir /tmp/scenarios/scenarios --yes --no-tui \
+            --duration 1m --check-param memory.targetPercent=20 --check-param memory.workers=2 \
+            --criteria tests/e2e/ceph-short-criteria.yaml --output dist/e2e-report.json
+          python3 - <<'PY'
+          import json
+          r = json.load(open("dist/e2e-report.json"))
+          assert r["exitCode"] == 0 and r["verdict"] == "PASS", (r["exitCode"], r["verdict"])
+          checks = {c["id"]: c["verdict"] for c in r["checks"]}
+          for cid in ("connectivity", "cpu", "memory"):
+              assert checks.get(cid) == "PASS", (cid, checks.get(cid))
+          assert all(n["state"] == "online" for n in r["nodes"]), r["nodes"]
+          print("e2e report OK:", checks)
+          PY
