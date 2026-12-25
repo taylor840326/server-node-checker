@@ -5,7 +5,7 @@
 - GitHub 仓库：<https://github.com/taylor840326/server-node-checker>
 - 场景仓库（公开）：<https://github.com/taylor840326/server-node-scenarios>
 - 模块路径：`github.com/taylor840326/server-node-checker`，许可证 Apache-2.0（[LICENSE](LICENSE)）
-- 当前状态：**G0–G4 完成**（v0.1.0）：框架 + CPU/内存检查 + Ceph 场景（系统盘/数据盘/网络检查留待 v2）
+- 当前状态：**G0–G5 完成，v0.1.0 已发布**（[Release v0.1.0](https://github.com/taylor840326/server-node-checker/releases/tag/v0.1.0)）：框架 + CPU/内存检查 + Ceph 场景（系统盘/数据盘/网络检查留待 v2）
 
 ## 为什么用它
 
