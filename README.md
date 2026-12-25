@@ -1,5 +1,7 @@
 # Server Node Checker (snc)
 
+<img src="design/icon/snc-icon-128.png" width="100" align="right" alt="snc icon">
+
 **面向服务器交付前的硬件环境检查框架**：单个静态 Go 二进制，把「采集数据 → 按场景标准评判 → 给出 PASS/FAIL 结论」做成可扩展的插件体系，首版内置 **CPU 压力** 与 **内存压力** 检查，随工具提供多节点 SSH 编排、终端 TUI、状态 API 与只读 Web 控制台。
 
 - GitHub 仓库：<https://github.com/taylor840326/server-node-checker>
@@ -176,7 +178,8 @@ plugins/            内置检查插件
 tools/              tools/manifest.json 与嵌入
 docs/               需求分析、架构、CLI 参数说明、状态 schema、QA 记录
 design/demo/        评审用前端 Demo（与 Web 端视觉一致）
-scripts/            工具构建脚本
+design/icon/        应用图标（SVG / PNG 16–1024 / ICO / ICNS，见 design/icon/README.md）
+scripts/            工具构建脚本（含 build-icons.sh 生成图标集）
 tests/e2e/          容器 e2e 脚本与缩短判定 fixture
 ```
 
@@ -188,6 +191,7 @@ tests/e2e/          容器 e2e 脚本与缩短判定 fixture
 - [状态快照 schema](docs/architecture/schemas/status.schema.json)
 - [QA 验证记录](docs/qa/test-report.md)
 - [前端 Demo](design/demo/index.html)（评审用，模拟数据；真实控制台为 `--web`）
+- [图标资产](design/icon/README.md)（SVG / PNG 16–1024 / ICO / ICNS，`scripts/build-icons.sh` 重新生成）
 
 ## 已知限制（v0.1.0）
 
