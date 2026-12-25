@@ -10,8 +10,8 @@
         "linux/arm64": "stress-ng-linux-arm64"
       },
       "sha256": {
-        "linux/amd64": "",
-        "linux/arm64": ""
+        "linux/amd64": "29c72424430cb57877cfdc5ee46aaca65d42621b967be50c72e764b58b95c5ac",
+        "linux/arm64": "3d9ce93ba725bf43601d3bf2c40daf289b13968bf532bfad9e111140007f5ba2"
       },
       "apt": "stress-ng",
       "dnf": "stress-ng",
