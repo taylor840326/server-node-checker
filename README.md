@@ -8,7 +8,7 @@
 - 场景仓库（公开）：<https://github.com/taylor840326/server-node-scenarios>
 - 插件仓库（公开）：<https://github.com/taylor840326/server-node-checker-plugins>（`connectivity`、`cpu`、`memory`、`example` 源码 + `plugins-v*` Release 插件二进制）
 - 模块路径：`github.com/taylor840326/server-node-checker`，许可证 Apache-2.0（[LICENSE](LICENSE)）
-- 当前状态：**G0–G5 完成，v0.3.0 已发布**（[Release v0.3.0](https://github.com/taylor840326/server-node-checker/releases/tag/v0.3.0)）：v0.1.0 交付框架 + CPU/内存检查 + Example 场景；v0.2.0 新增 `snc clean` 清理命令；v0.2.1 修复远端清理的在用检测与命令输出流竞态；v0.3.0 将插件拆分为独立仓库，新增外部插件协议 v1、`snc plugins add/update/remove/list` 与插件仓库管理（系统盘/数据盘/网络检查留待 v2）
+- 当前状态：**G0–G5 完成，v0.4.0 已发布**（[Release v0.4.0](https://github.com/taylor840326/server-node-checker/releases/tag/v0.4.0)）：v0.1.0 交付框架 + CPU/内存检查 + Example 场景；v0.2.0 新增 `snc clean` 清理命令；v0.2.1 修复远端清理的在用检测与命令输出流竞态；v0.3.0 将插件拆分为独立仓库，新增外部插件协议 v1、`snc plugins add/update/remove/list` 与插件仓库管理；v0.4.0 将外部工具清单 `manifest.json` 与 `tools-stress-ng-*` Release 迁入插件仓库，`snc deps` 从插件仓库解析工具规格并扩展路径/版本探测字段（系统盘/数据盘/网络检查留待 v2）
 
 ## 为什么用它
 
@@ -37,7 +37,7 @@
 从 GitHub Release 下载静态二进制（Linux）：
 
 ```bash
-curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.3.0/snc-linux-amd64
+curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.4.0/snc-linux-amd64
 # 或 snc-linux-arm64
 chmod +x snc-linux-amd64
 sudo mv snc-linux-amd64 /usr/local/bin/snc
@@ -48,7 +48,7 @@ snc version
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.3.0" \
+  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.4.0" \
   -o snc ./cmd/snc
 ```
 
@@ -144,7 +144,7 @@ server-node-scenarios/
 
 ## 插件仓库与外部插件
 
-- 插件实现位于独立仓库 [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins)：`plugins/{connectivity,cpu,memory,example}` 源码 + `cmd/snc-plugin-*/` 入口 + `catalog.yaml`；Release tag `plugins-v<version>` 发布 linux/amd64/arm64 静态二进制、`catalog.yaml`（或 manifest）与 checksums。
+- 插件实现位于独立仓库 [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins)：`plugins/{connectivity,cpu,memory,example}` 源码 + `cmd/snc-plugin-*/` 入口 + `catalog.yaml` + `manifest.json`；Release tag `plugins-v<version>` 发布 linux/amd64/arm64 静态二进制与 checksums，`tools-stress-ng-<version>` 发布 stress-ng 双架构静态资产。
 - `snc` 默认预置官方仓库 `official`（注册表 `$XDG_CONFIG_HOME/snc/plugins/repos.yaml`，默认 `~/.config/snc/plugins/repos.yaml`）；插件 catalog 与二进制缓存位于 `$XDG_DATA_HOME/snc/plugins/<repo>/...`（默认 `~/.local/share/snc/plugins/`）。
 - 首次检查前执行 `snc plugins update --yes`（缺 `--yes` 只打印计划并退出 2）；场景与 `deps` 引用的插件名必须在已下载 catalog 中，否则退出 2 并提示。
 - 插件协议 v1：`snc` 在预检阶段按目标节点平台把 `snc-plugin-<name>` 分发到节点（worker 到 `/tmp/snc-<version>-<runId>/plugins/`，sha256 校验），插件进程在节点本地执行（`describe`/`collect`，`SNC_REQUEST_B64` 传请求，stdout NDJSON 事件）。
@@ -164,8 +164,9 @@ server-node-scenarios/
 
 ## 外部工具与依赖分发
 
-- CPU/内存检查依赖 `stress-ng >= 0.18.0`。`snc deps install --scenario example --yes` 会按顺序尝试：GitHub Release 静态资产（本仓库 `tools-stress-ng-<ver>`，带 sha256 校验）→ `apt` → `dnf`（RHEL 允许 EPEL）。也可在 `snc check` 时用 `--install-deps --yes` 自动安装。
-- 静态资产清单维护在 [tools/manifest.json](tools/manifest.json)，由 `.github/workflows/tools-release.yml` 构建（amd64/arm64）并回填校验和；构建脚本 `scripts/build-stress-ng.sh`。
+- CPU/内存检查依赖 `stress-ng >= 0.18.0`。`snc deps install --scenario example --yes` 会按顺序尝试：插件仓库 GitHub Release 静态资产（`server-node-checker-plugins` 的 `tools-stress-ng-<ver>`，带 sha256 校验）→ `apt` → `dnf`（RHEL 允许 EPEL）。也可在 `snc check` 时用 `--install-deps --yes` 自动安装。
+- 外部工具清单 `manifest.json` 随插件仓库分发（v0.4.0 起）：`snc plugins add/update --yes` 在拉取插件 `catalog.yaml` 时一并拉取/校验并缓存到 `~/.local/share/snc/plugins/<repo>/manifest.json`；`snc deps` 按声明该依赖的插件所属仓库解析工具规格（多仓库不同定义会报错；缺失条目回退 PATH 与 apt/dnf）。manifest 可选 `paths`/`versionArgs`/`versionPattern` 探测字段；可执行文件存在但版本无法解析且要求最低版本时为 `unknown`，`deps install` 拒绝覆盖安装。
+- 清单与工具发布流程维护在 [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins)：其 `manifest.json` 钉扎 `repo/releaseTag/assets/sha256`，由插件仓库 `tools-release.yml` 构建（amd64/arm64）并回填校验和，构建脚本为插件仓库 `scripts/build-stress-ng.sh`。主仓库不再内嵌 `tools/manifest.json`；旧 `tools-stress-ng-0.18.07` 主仓库 Release 仅保留兼容 v0.3.0。
 - 所有依赖安装写入 `/usr/local/bin`（`--install-dir` 可改），临时目录与下载内容原子替换；支持 `HTTP_PROXY`/`HTTPS_PROXY`。
 
 ## 开发与测试
@@ -173,7 +174,7 @@ server-node-scenarios/
 ```bash
 go test ./...                 # 单元测试
 go test -race ./...           # CI 同样执行
-go vet ./... && gofmt -l cmd pkg tests tools
+go vet ./... && gofmt -l cmd pkg tests
 
 # 缩短版容器 e2e（Ubuntu 24.04 容器，需 Docker/OrbStack；约 4 分钟）
 # 自动克隆/更新 server-node-checker-plugins 并构建本地插件仓库 fixture
@@ -188,8 +189,7 @@ CI/CD（GitHub Actions）：
 
 - [ci.yml](.github/workflows/ci.yml)：gofmt、`go vet`、`go test -race`、linux amd64/arm64 静态交叉编译、status schema 校验、内嵌 Web 资产检查。
 - [release.yml](.github/workflows/release.yml)：推送 `v*` 标签时构建并发布 `snc-linux-amd64`、`snc-linux-arm64` 与 `SHA256SUMS`。
-- [tools-release.yml](.github/workflows/tools-release.yml)：手动触发，构建静态 `stress-ng` 资产、发布 `tools-stress-ng-<ver>` Release 并把 sha256 回填到 `tools/manifest.json`。
-- 插件仓库 [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins) 的 `.github/workflows/`：`ci.yml`（gofmt / vet / test / 双架构构建 / catalog 校验）与 `release.yml`（推送 `plugins-v*` tag 时构建并发布插件二进制、manifest/catalog 与 checksums，并回填 catalog sha256）。
+- 插件仓库 [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins) 的 `.github/workflows/`：`ci.yml`（gofmt / vet / test / 双架构构建 / catalog 与 manifest 校验）、`release.yml`（推送 `plugins-v*` tag 时构建并发布插件二进制、catalog 与 checksums，并回填 catalog sha256）与 `tools-release.yml`（手动触发，构建静态 `stress-ng`、发布 `tools-stress-ng-<ver>` Release 并回填 `manifest.json`）。
 
 ## 仓库结构
 
@@ -202,7 +202,7 @@ pkg/
   scenario/         场景加载、校验、远端仓库拉取
   state/            状态快照、进度、日志、事件订阅
   node/             Executor 接口、本地执行器、SSH 执行器、sudo 封装、nodes.yaml
-  deps/             工具清单、探测、安装（GitHub→apt→dnf）
+  deps/             工具清单解析（来自插件仓库）、探测、安装（GitHub→apt→dnf）
   artifacts/        生成物台账（记录/校验/移除 snc 生成的产物，供 snc clean 使用）
   runner/           多节点编排、预检、并发执行、聚合、清理
   report/           JSON 报告、退出码、终端摘要
@@ -210,33 +210,33 @@ pkg/
   api/              HTTP API / SSE / Basic Auth / 限流 / 安全头
   web/              go:embed 单页控制台
   app/ cli/         应用流程（含 clean）与 cobra 命令
-tools/              tools/manifest.json 与嵌入
 docs/               需求分析、架构、CLI 参数说明、状态 schema、QA 记录
 design/demo/        评审用前端 Demo（与 Web 端视觉一致）
 design/icon/        应用图标（SVG / PNG 16–1024 / ICO / ICNS，见 design/icon/README.md）
 scripts/            工具构建脚本（含 build-icons.sh 生成图标集）
 tests/e2e/          容器 e2e 脚本与缩短判定 fixture（含 build-plugin-repo.sh 插件仓库 fixture）
-# 插件实现（connectivity/cpu/memory/example 源码、cmd/snc-plugin-*、catalog.yaml、Release 工作流）
+# 插件实现（connectivity/cpu/memory/example 源码、cmd/snc-plugin-*、catalog.yaml、manifest.json、Release/工具发布工作流、build-stress-ng.sh）
 # 位于独立仓库：https://github.com/taylor840326/server-node-checker-plugins
 ```
 
 ## 文档
 
-- [需求分析](docs/product/requirements-analysis.md)（G0 已确认 v0.6，D-01~D-58，含 `snc clean` FR-16 与外部插件仓库 FR-17）
-- [架构设计](docs/architecture/architecture.md)（v0.7，含生成物台账/清理 ADR-013 与插件仓库/外部插件 ADR-014）
-- [CLI 参数说明](docs/architecture/cli-reference.md)（v1.2 冻结，含 `snc clean` 与外部插件仓库命令）
+- [需求分析](docs/product/requirements-analysis.md)（G0 已确认 v0.7，D-01~D-65，含 `snc clean` FR-16、外部插件仓库 FR-17 与工具清单迁入插件仓库 FR-18）
+- [架构设计](docs/architecture/architecture.md)（v0.8，含生成物台账/清理 ADR-013、插件仓库/外部插件 ADR-014 与外部工具清单 ADR-015）
+- [CLI 参数说明](docs/architecture/cli-reference.md)（v1.3 冻结，含 `snc clean`、外部插件仓库命令与外部工具清单）
 - [状态快照 schema](docs/architecture/schemas/status.schema.json)
 - [QA 验证记录](docs/qa/test-report.md)
 - [前端 Demo](design/demo/index.html)（评审用，模拟数据；真实控制台为 `--web`）
 - [图标资产](design/icon/README.md)（SVG / PNG 16–1024 / ICO / ICNS，`scripts/build-icons.sh` 重新生成）
 
-## 已知限制（v0.3.0）
+## 已知限制（v0.4.0）
 
 - 仅实现 CPU 与内存检查；系统盘/数据盘/网络/RDMA 为 v2 规划（场景中已预留占位）。
 - `snc clean` 只清理有台账记录或能通过内容校验识别的本工具产物（v0.3.0 起默认包含插件二进制与 catalog）；apt/dnf 安装的系统软件包与 `~/.ssh/known_hosts` 永不清理；远端清理需要 `--remote --config nodes.yaml`。
 - 插件不再内嵌在 `snc` 二进制中：首次使用（或升级后）需执行 `snc plugins update --yes` 拉取官方仓库插件；场景引用的插件未下载时退出 2 并给出提示；插件仓库不可达时保留旧缓存。
 - 插件仓库注册表（`~/.config/snc/plugins/repos.yaml`）与缓存（`~/.local/share/snc/plugins/`）按运行 `snc` 的本地用户共享，不按 SSH 目标用户区分。
-- 插件仓库 Release 需先发布 `plugins-v<version>` 并在插件仓库 catalog 回填 sha256；主仓库 CI 的 e2e 会克隆公开插件仓库 `server-node-checker-plugins` 构建插件 fixture。
+- 插件仓库 Release 需先发布 `plugins-v<version>` 并在插件仓库 catalog 回填 sha256；主仓库 CI 的 e2e 会克隆公开插件仓库 `server-node-checker-plugins` 构建插件 fixture，并读取其 `manifest.json` 获取 stress-ng 钉扎信息。
+- 外部工具清单随插件仓库发布：v0.4.0 起需先 `snc plugins update --yes` 拉取插件仓库（含 `manifest.json`）后 `snc deps` 才能解析钉扎的 GitHub Release 工具资产；本地插件仓库只缓存 manifest，工具下载仅支持 GitHub Release。
 - 24h 档只做相同代码路径的缩短验证，未在 CI 中真实运行 24h；交付现场按需用 `--profile durable`。
 - 纯 Go SSH 不解析 `~/.ssh/config`，请用 `nodes.yaml` 或 `--ssh-user/--ssh-key/--ssh-port`。
 - 强制使用 `--config nodes.yaml`，不提供 `-N/--nodes`（D-32）。

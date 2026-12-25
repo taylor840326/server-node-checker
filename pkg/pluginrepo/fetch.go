@@ -32,6 +32,9 @@ var httpClient = &http.Client{
 	},
 }
 
+// ErrFileNotFound reports that a repository does not contain a requested file.
+var ErrFileNotFound = errors.New("repository file not found")
+
 func repoToken(r Repo) string {
 	if r.TokenEnv != "" {
 		return os.Getenv(r.TokenEnv)
@@ -46,7 +49,11 @@ func fetchRepoFile(ctx context.Context, repo Repo, rel string) ([]byte, error) {
 		return nil, err
 	}
 	if ref.Kind == "local" {
-		return os.ReadFile(filepath.Join(ref.Dir, filepath.FromSlash(rel)))
+		data, err := os.ReadFile(filepath.Join(ref.Dir, filepath.FromSlash(rel)))
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %s", ErrFileNotFound, rel)
+		}
+		return data, err
 	}
 	branch := repo.Branch
 	if branch == "" {
@@ -89,6 +96,9 @@ func fetchRepoFile(ctx context.Context, repo Repo, rel string) ([]byte, error) {
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("fetch %s: no branch matched", rel)
+	}
+	if strings.Contains(lastErr.Error(), "HTTP 404") {
+		return nil, fmt.Errorf("%w: %v", ErrFileNotFound, lastErr)
 	}
 	return nil, lastErr
 }

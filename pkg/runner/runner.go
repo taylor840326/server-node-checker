@@ -390,21 +390,30 @@ func (r *run) preflight(ctx context.Context) bool {
 	}
 
 	// Dependency probing / installation for all enabled check plugins.
-	reqs := r.requirements()
-	if len(reqs) > 0 {
+	tools, toolsErr := r.requirements()
+	if toolsErr != nil {
+		r.log("ERROR", "resolve dependencies: %v", toolsErr)
+		for _, rt := range r.rts {
+			if rt.err == nil {
+				rt.err = fmt.Errorf("resolve dependencies: %w", toolsErr)
+			}
+		}
+	}
+	if len(tools) > 0 {
 		for _, rt := range r.rts {
 			if rt.err != nil {
 				continue
 			}
-			for _, req := range reqs {
-				pr := deps.Probe(ctx, rt.exec, req, rt.platform)
+			for _, tool := range tools {
+				req := tool.Requirement
+				pr := deps.Probe(ctx, rt.exec, tool, rt.platform)
 				if pr.Status == deps.StatusOK {
 					rt.notes = append(rt.notes, fmt.Sprintf("%s %s (%s)", req.Name, pr.Found, pr.Status))
 					continue
 				}
 				if r.opts.InstallDeps {
 					r.log("INFO", "%s: installing %s (was %s)", rt.node.Name, req.Name, pr.Status)
-					act, err := deps.Install(ctx, rt.exec, rt.node.Name, req, deps.InstallOptions{
+					act, err := deps.Install(ctx, rt.exec, rt.node.Name, tool, deps.InstallOptions{
 						Source: r.opts.DepsSource, InstallDir: r.opts.InstallDir, Platform: rt.platform,
 						Logf: func(format string, args ...any) { r.log("INFO", format, args...) },
 					})
@@ -412,7 +421,7 @@ func (r *run) preflight(ctx context.Context) bool {
 						rt.err = fmt.Errorf("dependency %s install failed: %w", req.Name, err)
 						break
 					}
-					pr2 := deps.Probe(ctx, rt.exec, req, rt.platform)
+					pr2 := deps.Probe(ctx, rt.exec, tool, rt.platform)
 					if pr2.Status != deps.StatusOK {
 						rt.err = fmt.Errorf("dependency %s still not satisfied after install (%s)", req.Name, pr2.Status)
 						break
@@ -423,7 +432,7 @@ func (r *run) preflight(ctx context.Context) bool {
 						if installDir == "" {
 							installDir = "/usr/local/bin"
 						}
-						if sha := deps.Sha256For(req.Name, rt.platform); sha != "" {
+						if sha := tool.SHA256(rt.platform); sha != "" {
 							if rerr := artifacts.Record(r.opts.LedgerPath, artifacts.Entry{
 								Type: artifacts.KindTool, Path: act.Path, Root: installDir,
 								Node: rt.node.Name, Address: rt.node.Address, User: rt.node.User, Port: rt.node.Port,
@@ -594,19 +603,25 @@ func (r *run) dispatchPlugins(ctx context.Context) error {
 	return nil
 }
 
-func (r *run) requirements() []plugin.Requirement {
+func (r *run) requirements() ([]deps.Tool, error) {
 	var descs []plugin.Descriptor
+	seen := map[string]bool{}
 	for _, c := range r.opts.Scenario.EnabledChecks() {
-		if c.Name == "connectivity" {
+		if c.Name == "connectivity" || seen[c.Plugin] {
 			continue
 		}
 		p, ok := r.provider().Get(c.Plugin)
 		if !ok {
 			continue
 		}
+		seen[c.Plugin] = true
 		descs = append(descs, p.Descriptor())
 	}
-	return deps.Collect(descs)
+	var resolver deps.ToolResolver
+	if res, ok := r.provider().(deps.ToolResolver); ok {
+		resolver = res
+	}
+	return deps.CollectTools(descs, resolver)
 }
 
 func sudoState(e node.Executor) *node.Sudo {

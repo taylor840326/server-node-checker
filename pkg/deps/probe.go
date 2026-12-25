@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/taylor840326/server-node-checker/pkg/node"
-	"github.com/taylor840326/server-node-checker/pkg/plugin"
 )
 
 // Tool status values (cli-reference §4.4).
@@ -15,6 +14,7 @@ const (
 	StatusOK                  = "ok"
 	StatusMissing             = "missing"
 	StatusOld                 = "old"
+	StatusUnknown             = "unknown"
 	StatusUnsupportedPlatform = "unsupported_platform"
 )
 
@@ -25,35 +25,61 @@ type ToolResult struct {
 	Found    string `json:"found,omitempty"`
 	Status   string `json:"status"`
 	Detail   string `json:"detail,omitempty"`
+	Path     string `json:"path,omitempty"`
 }
 
 // Probe detects the node platform and probes one tool.
-func Probe(ctx context.Context, exec node.Executor, req plugin.Requirement, platform string) ToolResult {
+func Probe(ctx context.Context, exec node.Executor, tool Tool, platform string) ToolResult {
+	req := tool.Requirement
 	res := ToolResult{Name: req.Name, Required: req.MinVersion}
 	if platform == "" {
 		platform = DetectPlatform(ctx, exec)
 	}
-	res.Detail = platform
 	if !PlatformSupported(req, platform) {
 		res.Status = StatusUnsupportedPlatform
+		res.Detail = platform
 		return res
 	}
-	found, ver, err := toolVersion(ctx, exec, req.Name)
-	if err != nil {
-		res.Status = "error"
-		res.Detail = err.Error()
+	candidates := make([]string, 0, len(tool.Spec.Paths)+1)
+	for _, p := range tool.Spec.Paths {
+		if p != "" {
+			candidates = append(candidates, p)
+		}
+	}
+	candidates = append(candidates, req.Name)
+	for _, cand := range candidates {
+		found, ver, err := toolVersion(ctx, exec, cand, tool.Spec.VersionArgs, tool.Spec.VersionPattern)
+		if err != nil {
+			res.Status = "error"
+			res.Detail = err.Error()
+			return res
+		}
+		if !found {
+			continue
+		}
+		res.Found = ver
+		res.Path = cand
+		if ver == "" || ver == "unknown" {
+			res.Status = StatusUnknown
+			if cand != req.Name {
+				res.Detail = "found at " + cand
+			}
+			return res
+		}
+		if req.MinVersion != "" && VersionCompare(ver, req.MinVersion) < 0 {
+			res.Status = StatusOld
+			if cand != req.Name {
+				res.Detail = "found at " + cand
+			}
+			return res
+		}
+		res.Status = StatusOK
+		if cand != req.Name {
+			res.Detail = "found at " + cand
+		}
 		return res
 	}
-	if !found {
-		res.Status = StatusMissing
-		return res
-	}
-	res.Found = ver
-	if req.MinVersion != "" && ver != "" && VersionCompare(ver, req.MinVersion) < 0 {
-		res.Status = StatusOld
-		return res
-	}
-	res.Status = StatusOK
+	res.Status = StatusMissing
 	return res
 }
 
@@ -81,25 +107,49 @@ func DetectPlatform(ctx context.Context, exec node.Executor) string {
 }
 
 var versionRe = regexp.MustCompile(`(?i)version\s+v?([0-9]+(?:\.[0-9]+)+)`)
+var dottedRe = regexp.MustCompile(`([0-9]+\.[0-9]+(?:\.[0-9]+)?)`)
 
-func toolVersion(ctx context.Context, exec node.Executor, tool string) (found bool, version string, err error) {
-	res, err := exec.Run(ctx, []string{tool, "--version"}, node.RunOptions{Timeout: 15e9})
+func toolVersion(ctx context.Context, exec node.Executor, tool string, versionArgs []string, versionPattern string) (found bool, version string, err error) {
+	args := versionArgs
+	if len(args) == 0 {
+		args = []string{"--version"}
+	}
+	argv := append([]string{tool}, args...)
+	res, err := exec.Run(ctx, argv, node.RunOptions{Timeout: 15e9})
 	if err != nil {
 		return false, "", err
 	}
 	combined := res.Stdout + "\n" + res.Stderr
-	if res.ExitCode == 127 || strings.Contains(strings.ToLower(combined), "command not found") || strings.Contains(strings.ToLower(combined), "not found") {
+	lower := strings.ToLower(combined)
+	if res.ExitCode == 127 || strings.Contains(lower, "command not found") || strings.Contains(lower, "not found") || strings.Contains(lower, "no such file or directory") {
 		return false, "", nil
 	}
 	if res.ExitCode != 0 && combined == "" {
 		return false, "", nil
+	}
+	if versionPattern != "" {
+		re, cerr := regexp.Compile(versionPattern)
+		if cerr != nil {
+			return false, "", fmt.Errorf("invalid versionPattern for %s: %w", tool, cerr)
+		}
+		m := re.FindStringSubmatch(combined)
+		if len(m) == 0 {
+			if res.ExitCode == 0 {
+				return true, "unknown", nil
+			}
+			return false, "", nil
+		}
+		if len(m) > 1 && m[1] != "" {
+			return true, strings.TrimSpace(m[1]), nil
+		}
+		return true, strings.TrimSpace(m[0]), nil
 	}
 	m := versionRe.FindStringSubmatch(combined)
 	if len(m) == 2 {
 		return true, m[1], nil
 	}
 	// Fallback: first dotted number in output.
-	m2 := regexp.MustCompile(`([0-9]+\.[0-9]+(?:\.[0-9]+)?)`).FindStringSubmatch(combined)
+	m2 := dottedRe.FindStringSubmatch(combined)
 	if len(m2) == 2 {
 		return true, m2[1], nil
 	}

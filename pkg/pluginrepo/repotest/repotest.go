@@ -129,5 +129,29 @@ func WriteLocalRepoAt(t testing.TB, dir string, names ...string) string {
 	if err := os.WriteFile(filepath.Join(dir, "catalog.yaml"), []byte(b.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	manifest := `{
+  "schemaVersion": "1",
+  "tools": {
+    "stress-ng": {
+      "minVersion": "0.18.0",
+      "repo": "taylor840326/server-node-checker-plugins",
+      "releaseTag": "tools-stress-ng-0.18.07",
+      "assets": {
+        "linux/amd64": "stress-ng-linux-amd64",
+        "linux/arm64": "stress-ng-linux-arm64"
+      },
+      "sha256": {
+        "linux/amd64": "29c72424430cb57877cfdc5ee46aaca65d42621b967be50c72e764b58b95c5ac",
+        "linux/arm64": "3d9ce93ba725bf43601d3bf2c40daf289b13968bf532bfad9e111140007f5ba2"
+      },
+      "apt": "stress-ng",
+      "dnf": "stress-ng"
+    }
+  }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	return dir
 }

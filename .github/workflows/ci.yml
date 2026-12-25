@@ -25,7 +25,7 @@ jobs:
 
       - name: Check formatting (gofmt)
         run: |
-          out=$(gofmt -l cmd pkg tests tools)
+          out=$(gofmt -l cmd pkg tests)
           if [ -n "$out" ]; then
             echo "The following files are not gofmt-formatted:"
             echo "$out"
@@ -94,12 +94,15 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Checkout plugin repository
+        run: git clone --depth 1 https://github.com/taylor840326/server-node-checker-plugins /tmp/plugin-repo-src
+
       - name: Install static stress-ng from tools release
         run: |
           set -euo pipefail
           mapfile -t vals < <(python3 - <<'PY'
           import json
-          m = json.load(open("tools/manifest.json"))["tools"]["stress-ng"]
+          m = json.load(open("/tmp/plugin-repo-src/manifest.json"))["tools"]["stress-ng"]
           print(m["sha256"]["linux/amd64"])
           print(f"https://github.com/{m['repo']}/releases/download/{m['releaseTag']}/{m['assets']['linux/amd64']}")
           PY
@@ -116,10 +119,10 @@ jobs:
         run: |
           set -euo pipefail
           MAIN="$PWD"
-          rm -rf /tmp/plugin-repo-src /tmp/plugin-repo
-          git clone --depth 1 https://github.com/taylor840326/server-node-checker-plugins /tmp/plugin-repo-src
+          rm -rf /tmp/plugin-repo
           mkdir -p /tmp/plugin-repo
           cp /tmp/plugin-repo-src/catalog.yaml /tmp/plugin-repo/catalog.yaml
+          cp /tmp/plugin-repo-src/manifest.json /tmp/plugin-repo/manifest.json
           (cd /tmp/plugin-repo-src && go mod edit -replace=github.com/taylor840326/server-node-checker="$MAIN")
           for arch in amd64 arm64; do
             for name in connectivity cpu memory example; do

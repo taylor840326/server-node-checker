@@ -15,6 +15,7 @@ mkdir -p "$ROOT/dist/e2e"
 rm -rf "$OUT" "$SRC"
 mkdir -p "$OUT" "$SRC"
 cp "$PLUGIN_REPO/catalog.yaml" "$OUT/catalog.yaml"
+cp -f "$PLUGIN_REPO/manifest.json" "$OUT/manifest.json"
 cp "$PLUGIN_REPO/go.mod" "$PLUGIN_REPO/go.sum" "$SRC/"
 cp -R "$PLUGIN_REPO/plugins" "$PLUGIN_REPO/cmd" "$SRC/"
 (cd "$SRC" && GOWORK=off go mod edit -replace=github.com/taylor840326/server-node-checker="$ROOT")

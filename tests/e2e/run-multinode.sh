@@ -30,12 +30,12 @@ else
   git -C dist/e2e/scenarios-repo fetch --depth 1 origin main >/dev/null 2>&1 || true
   git -C dist/e2e/scenarios-repo reset --hard origin/main >/dev/null 2>&1 || true
 fi
-CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.3.0-e2e" -o "dist/e2e/snc-linux-$ARCH" ./cmd/snc
+CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.4.0-e2e" -o "dist/e2e/snc-linux-$ARCH" ./cmd/snc
 echo "==> building plugin repository fixture (linux/$ARCH)"
 bash tests/e2e/build-plugin-repo.sh "$ARCH"
 if [ ! -f "dist/e2e/stress-ng-linux-$ARCH" ]; then
   docker run --rm --platform "linux/$ARCH" -v "$ROOT":/work -w /work ubuntu:24.04 \
-    bash -c "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl >/dev/null && bash scripts/build-stress-ng.sh 0.18.07 dist/e2e/stress-ng-linux-$ARCH"
+    bash -c "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl >/dev/null && bash server-node-checker-plugins/scripts/build-stress-ng.sh 0.18.07 dist/e2e/stress-ng-linux-$ARCH"
 fi
 ssh-keygen -q -t ed25519 -N "" -f dist/e2e/multi/id_ed25519
 cat > dist/e2e/multi/nodes.yaml <<YAML

@@ -41,6 +41,11 @@ install -m 0755 "dist/e2e/snc-linux-$ARCH" /usr/local/bin/snc
 snc scenarios pull --repo /work/dist/e2e/scenarios-repo --force >/dev/null
 snc plugins add /work/dist/e2e/plugins-repo --name local --yes >/dev/null
 
+echo "==> deps check resolves tool manifest from the plugin repository"
+snc deps check --scenario example --json > /tmp/deps-check.json
+grep -q '"name": "stress-ng"' /tmp/deps-check.json
+grep -q '"status": "ok"' /tmp/deps-check.json
+
 echo "==> FAIL path (memory target 20% violates default >=90% rule)"
 set +e
 snc check --scenario example --yes --no-tui --duration 1m \
@@ -150,6 +155,7 @@ grep -q '"errors": 0' /tmp/clean.json
 [ ! -e /work/dist/e2e/example-fail.json ]
 [ ! -e /root/.config/snc/scenarios ]
 [ ! -e /root/.local/share/snc/plugins/local/catalog.yaml ]
+[ ! -e /root/.local/share/snc/plugins/local/manifest.json ]
 [ ! -e /root/.local/share/snc/plugins/local/cpu ]
 [ ! -e "$LEDGER" ]
 [ -x /usr/local/bin/stress-ng ]

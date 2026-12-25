@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/taylor840326/server-node-checker/pkg/node"
-	"github.com/taylor840326/server-node-checker/pkg/plugin"
 )
 
 // Source selects the installation strategy.
@@ -60,17 +59,30 @@ type InstallAction struct {
 
 // Install probes and installs one tool on one node according to the source
 // order (auto: github -> apt -> dnf), then re-probes.
-func Install(ctx context.Context, exec node.Executor, nodeName string, req plugin.Requirement, opts InstallOptions) (InstallAction, error) {
+func Install(ctx context.Context, exec node.Executor, nodeName string, tool Tool, opts InstallOptions) (InstallAction, error) {
+	req := tool.Requirement
 	act := InstallAction{Tool: req.Name, Node: nodeName, DryRun: opts.DryRun}
 	platform := opts.Platform
 	if platform == "" {
 		platform = DetectPlatform(ctx, exec)
 	}
-	probe := Probe(ctx, exec, req, platform)
+	probe := Probe(ctx, exec, tool, platform)
 	if probe.Status == StatusOK && !opts.Force {
 		act.Status = "skipped"
 		act.Detail = "already satisfied (" + probe.Found + ")"
+		if probe.Path != "" && probe.Path != req.Name {
+			act.Path = probe.Path
+		}
 		return act, nil
+	}
+	if probe.Status == StatusUnknown {
+		act.Status = "failed"
+		loc := probe.Path
+		if loc == "" {
+			loc = req.Name
+		}
+		act.Detail = fmt.Sprintf("version of %s at %s could not be determined; refusing to install", req.Name, loc)
+		return act, fmt.Errorf("%s on %s: %s", req.Name, nodeName, act.Detail)
 	}
 	if !PlatformSupported(req, platform) {
 		act.Status = "failed"
@@ -92,7 +104,7 @@ func Install(ctx context.Context, exec node.Executor, nodeName string, req plugi
 	}
 	var lastErr error
 	for _, s := range order {
-		ok, a, err := trySource(ctx, exec, nodeName, req, s, platform, opts)
+		ok, a, err := trySource(ctx, exec, nodeName, tool, s, platform, opts)
 		if ok {
 			a.Source = s
 			if a.Status == "" {
@@ -125,7 +137,8 @@ func Install(ctx context.Context, exec node.Executor, nodeName string, req plugi
 	return act, fmt.Errorf("%s on %s: %s", req.Name, nodeName, act.Detail)
 }
 
-func trySource(ctx context.Context, exec node.Executor, nodeName string, req plugin.Requirement, source, platform string, opts InstallOptions) (bool, InstallAction, error) {
+func trySource(ctx context.Context, exec node.Executor, nodeName string, tool Tool, source, platform string, opts InstallOptions) (bool, InstallAction, error) {
+	req := tool.Requirement
 	act := InstallAction{Tool: req.Name, Node: nodeName, Source: source, DryRun: opts.DryRun}
 	installDir := opts.InstallDir
 	if installDir == "" {
@@ -133,8 +146,8 @@ func trySource(ctx context.Context, exec node.Executor, nodeName string, req plu
 	}
 	switch source {
 	case SourceGithub:
-		url := AssetURL(req.Name, platform)
-		sha := Sha256For(req.Name, platform)
+		url := tool.AssetURL(platform)
+		sha := tool.SHA256(platform)
 		if url == "" || sha == "" {
 			return false, act, fmt.Errorf("no pinned GitHub asset in manifest for %s/%s", req.Name, platform)
 		}
@@ -148,7 +161,7 @@ func trySource(ctx context.Context, exec node.Executor, nodeName string, req plu
 			act.Status = "planned"
 			return false, act, nil
 		}
-		local, err := downloadVerified(ctx, url, sha)
+		local, err := downloadVerified(ctx, url, sha, tool.TokenEnv)
 		if err != nil {
 			return false, act, err
 		}
@@ -163,10 +176,13 @@ func trySource(ctx context.Context, exec node.Executor, nodeName string, req plu
 		if res, err := exec.Run(ctx, []string{"install", "-m", "0755", remote, dest}, node.RunOptions{Sudo: true, Timeout: 2 * time.Minute}); err != nil || res.ExitCode != 0 {
 			return false, act, fmt.Errorf("install asset: %w (exit %d) %s", err, res.ExitCode, strings.TrimSpace(res.Stderr))
 		}
-		return reprobeOK(ctx, exec, req, platform), act, nil
+		return reprobeOK(ctx, exec, tool, platform), act, nil
 
 	case SourceApt:
 		pkg := req.Apt
+		if pkg == "" {
+			pkg = tool.Spec.Apt
+		}
 		if pkg == "" {
 			return false, act, fmt.Errorf("no apt package name for %s", req.Name)
 		}
@@ -183,13 +199,16 @@ func trySource(ctx context.Context, exec node.Executor, nodeName string, req plu
 				return false, act, fmt.Errorf("apt install %s failed: %v %s", pkg, err, strings.TrimSpace(res.Stderr))
 			}
 		}
-		if !reprobeOK(ctx, exec, req, platform) {
+		if !reprobeOK(ctx, exec, tool, platform) {
 			return false, act, fmt.Errorf("apt install %s finished but %s is still not satisfied", pkg, req.Name)
 		}
 		return true, act, nil
 
 	case SourceDnf:
 		pkg := req.Dnf
+		if pkg == "" {
+			pkg = tool.Spec.Dnf
+		}
 		if pkg == "" {
 			return false, act, fmt.Errorf("no dnf package name for %s", req.Name)
 		}
@@ -201,15 +220,14 @@ func trySource(ctx context.Context, exec node.Executor, nodeName string, req plu
 		}
 		res, err := exec.Run(ctx, []string{"dnf", "install", "-y", pkg}, node.RunOptions{Sudo: true, Env: env, Timeout: 15 * time.Minute})
 		if err != nil || res.ExitCode != 0 {
-			spec, _ := Lookup(req.Name)
-			if spec.Epel {
+			if tool.Spec.Epel {
 				_, _ = exec.Run(ctx, []string{"dnf", "install", "-y", "epel-release"}, node.RunOptions{Sudo: true, Env: env, Timeout: 10 * time.Minute})
 			}
 			if res2, err2 := exec.Run(ctx, []string{"dnf", "install", "-y", pkg}, node.RunOptions{Sudo: true, Env: env, Timeout: 15 * time.Minute}); err2 != nil || res2.ExitCode != 0 {
 				return false, act, fmt.Errorf("dnf install %s failed: %v %s", pkg, err, strings.TrimSpace(res2.Stderr))
 			}
 		}
-		if !reprobeOK(ctx, exec, req, platform) {
+		if !reprobeOK(ctx, exec, tool, platform) {
 			return false, act, fmt.Errorf("dnf install %s finished but %s is still not satisfied", pkg, req.Name)
 		}
 		return true, act, nil
@@ -217,8 +235,8 @@ func trySource(ctx context.Context, exec node.Executor, nodeName string, req plu
 	return false, act, fmt.Errorf("unknown source %q", source)
 }
 
-func reprobeOK(ctx context.Context, exec node.Executor, req plugin.Requirement, platform string) bool {
-	p := Probe(ctx, exec, req, platform)
+func reprobeOK(ctx context.Context, exec node.Executor, tool Tool, platform string) bool {
+	p := Probe(ctx, exec, tool, platform)
 	return p.Status == StatusOK
 }
 
@@ -241,12 +259,19 @@ func shellQuote(s string) string {
 
 var downloadClient = &http.Client{Timeout: 5 * time.Minute}
 
-func downloadVerified(ctx context.Context, url, wantSha string) (string, error) {
+func downloadVerified(ctx context.Context, url, wantSha, tokenEnv string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
 	}
-	if tok := os.Getenv("GITHUB_TOKEN"); tok != "" && strings.Contains(url, "github.com") {
+	tok := ""
+	if tokenEnv != "" {
+		tok = os.Getenv(tokenEnv)
+	}
+	if tok == "" {
+		tok = os.Getenv("GITHUB_TOKEN")
+	}
+	if tok != "" && strings.Contains(url, "github.com") {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	resp, err := downloadClient.Do(req)

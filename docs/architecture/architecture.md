@@ -2,11 +2,11 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v0.7（G0–G5 完成 + v0.2.0 `snc clean` 增量 + v0.3.0 外部插件仓库增量） |
+| 文档版本 | v0.8（G0–G5 完成 + v0.2.0 `snc clean` 增量 + v0.3.0 外部插件仓库增量 + v0.4.0 外部工具清单迁入插件仓库增量） |
 | 日期 | 2026-12-25 |
-| 状态 | **G0 需求、G1 架构、G2 CLI 契约已确认并冻结**（增量 v1.1：`snc clean`；v1.2：外部插件仓库）；G3 实现完成，G4 验证记录见 `docs/qa/test-report.md`，G5 发布流程见 `.github/workflows/`（仓库 `taylor840326/server-node-checker` 与独立插件仓库 `taylor840326/server-node-checker-plugins`） |
-| 输入 | `docs/product/requirements-analysis.md` v0.6 |
-| CLI 契约参考 | `docs/architecture/cli-reference.md`（**v1.2 冻结**：v1.0 + `snc clean` + 外部插件仓库增量） |
+| 状态 | **G0 需求、G1 架构、G2 CLI 契约已确认并冻结**（增量 v1.1：`snc clean`；v1.2：外部插件仓库；v1.3：工具清单迁入插件仓库）；G3 实现完成，G4 验证记录见 `docs/qa/test-report.md`，G5 发布流程见 `.github/workflows/`（仓库 `taylor840326/server-node-checker` 与独立插件仓库 `taylor840326/server-node-checker-plugins`） |
+| 输入 | `docs/product/requirements-analysis.md` v0.7 |
+| CLI 契约参考 | `docs/architecture/cli-reference.md`（**v1.3 冻结**：v1.0 + `snc clean` + 外部插件仓库增量 + 工具清单迁入插件仓库增量） |
 | 视觉基线 | `design/demo/index.html`（评审通过；运行时控制台 `pkg/web/index.html` 沿用同一视觉） |
 
 ---
@@ -72,7 +72,7 @@ server-node-checker/
 │   ├── runner/                # 运行编排、预检、节点插件分发、调度、检查执行、取消与清理
 │   ├── state/                 # Run/Check/Node 状态模型、快照、事件总线
 │   ├── node/                  # 执行器抽象：local / ssh / 二进制分发 / sudo
-│   ├── deps/                  # 依赖探测、GitHub 资产下载、apt/dnf 安装、代理
+│   ├── deps/                  # 工具清单解析（来自插件仓库）、探测、GitHub 资产下载、apt/dnf 安装、代理
 │   ├── artifacts/             # 生成物台账：记录/校验/移除 snc 生成的本地与远端产物（ADR-013）
 │   ├── report/                # JSON 报告、终端摘要、退出码映射
 │   ├── tui/                   # bubbletea 界面
@@ -89,11 +89,11 @@ server-node-checker/
 │   └── qa/                    # 测试策略与 QA 结论
 ├── deploy/                    # 构建脚本、Docker/OrbStack 测试环境、release 脚本
 ├── tests/e2e/                 # OrbStack 集成测试脚本
-└── .github/workflows/         # CI / Release / Tools build
+└── .github/workflows/         # CI / Release
 ```
 
 > `internal/` 不再使用；所有内部实现位于 `pkg/`。
-> **插件实现（connectivity/cpu/memory/example）自 v0.3.0 起维护在独立 GitHub 仓库 `server-node-checker-plugins`**（ADR-014）：`plugins/<name>/` 源码 + `cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）+ `catalog.yaml` + `.github/workflows/`（CI + `plugins-v*` Release）；本仓库保留插件 SDK/协议/宿主（`pkg/plugin`、`pkg/pluginrepo`）与主流程。主仓库不再编译任何内置检查插件。
+> **插件实现（connectivity/cpu/memory/example）自 v0.3.0 起维护在独立 GitHub 仓库 `server-node-checker-plugins`**（ADR-014）：`plugins/<name>/` 源码 + `cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）+ `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/`（CI + `plugins-v*` Release + 手动工具发布 `tools-release.yml`）；本仓库保留插件 SDK/协议/宿主（`pkg/plugin`、`pkg/pluginrepo`）与主流程。主仓库不再编译任何内置检查插件，也不再内嵌工具清单。
 > **场景（scenario + 默认 criteria）维护在独立 GitHub 仓库 `server-node-scenarios`**（D-22 / P-17），不放入本仓库、不内嵌进二进制；本仓库仅在 `tests/fixtures/scenarios/` 放测试用样例。
 
 ---
@@ -193,18 +193,19 @@ runner 汇总为 CheckResult（节点级 + 检查项级），写入 state
 
 **仓库与发布**
 
-- 独立仓库 `server-node-checker-plugins` 维护插件源码、`catalog.yaml` 与发布工作流；`connectivity`/`cpu`/`memory` 从主仓库迁入，逻辑保持不变。
+- 独立仓库 `server-node-checker-plugins` 维护插件源码、`catalog.yaml`、外部工具清单 `manifest.json` 与发布工作流；`connectivity`/`cpu`/`memory` 从主仓库迁入，逻辑保持不变。
 - 插件以 `snc-plugin-<name>` 静态二进制发布（`CGO_ENABLED=0`，支持 `linux/amd64`、`linux/arm64`，模块依赖主仓库 SDK `github.com/taylor840326/server-node-checker`）。
 - Release 规范：tag `plugins-v<version>`；资产包含全部插件的双架构静态二进制、`catalog.yaml`（或 manifest）与校验文件（`SHA256SUMS`/checksums，含 sha256、`protocolVersion`、`minSncVersion`）；官方仓库同样发布 connectivity/cpu/memory/example 全部插件二进制。主仓库 `.github/workflows/release.yml` 发布 `v*` tag 的 `snc`；插件仓库的发布工作流在 Release 后回填 `catalog.yaml` 的 `releaseTag`/资产 sha256 并提交到其 `main`。
 - catalog（`apiVersion: snc/v1`、`kind: PluginCatalog`、`protocolVersion: 1`、`minSncVersion`、`releaseTag`、`plugins[]`）：每个插件含 `name/category/version/description/checks/order/defaults/requirements/platforms/assets/defaultCriteria`；`assets` 以平台为键（必须覆盖 linux/amd64、linux/arm64），每项为 `{file, url?, sha256}`（文件名为纯文件名，sha256 为 64 位小写十六进制）；解析使用严格 YAML（未知字段报错），协议版本与 `minSncVersion` 不兼容时显式报错拒绝。
+- 工具清单 `manifest.json`（v0.4.0，ADR-015）：仓库根目录，schema 与旧主仓库版本一致（`schemaVersion: "1"`, `tools.<name>.{minVersion,repo,releaseTag,assets,sha256,apt,dnf,epel}`），v0.4.0 新增可选探测字段 `paths`（绝对路径候选，按序探测后回退 PATH）、`versionArgs`（默认 `--version`）、`versionPattern`（正则，优先取捕获组 1）。`plugins add/update --yes` 随 catalog 一并拉取（缺失允许，视为空；存在但非法则失败且不写部分文件），缓存到 `$XDG_DATA_HOME/snc/plugins/<repo>/manifest.json` 并登记 `type=plugin` 台账；`plugins remove` 删除缓存 catalog+manifest（插件二进制保留）。
 
 **本地状态与命令**
 
 - 注册表：`$XDG_CONFIG_HOME/snc/plugins/repos.yaml`（默认 `~/.config/snc/plugins/repos.yaml`；kind `PluginRepos`）；文件不存在时默认只有官方仓库 `official` → `github.com/taylor840326/server-node-checker-plugins`（branch `main`）；一旦存在则按文件内容生效（删除官方仓库会持久化）。
 - 缓存/二进制：`$XDG_DATA_HOME/snc/plugins/<repo>/catalog.yaml` 与 `<repo>/<plugin>/<version>/<platform>/<file>`；不再支持 `SNC_PLUGIN_PATH`。同一本地用户共享仓库/缓存（不按 SSH 目标用户区分），不同用户由各自 HOME/XDG 隔离。
 - `snc plugins add <owner/repo|URL|local-dir> [--name] [--branch] [--dry-run] [--yes] [--json]`：解析地址（GitHub 仓库或本地目录/file://）、拉取 catalog 并校验、下载缺失/变更的插件二进制（sha256 校验）、原子写入并登记台账（`type=plugin`）。实际下载必须 `--yes`；`--dry-run` 只拉取/校验 catalog 并输出计划不写文件；缺 `--yes` 打印计划并以退出码 2 拒绝。
-- `snc plugins update [name...] [--dry-run] [--yes] [--json]`：刷新指定或全部仓库的 catalog/二进制，保留旧缓存直到本次写入全部校验通过；失败原子回滚本次变更并退出 2。
-- `snc plugins remove <name>`：只删除注册表登记与 `catalog.yaml` 缓存，**不删除**已下载插件二进制/依赖，由 `snc clean`（默认含插件）或 `snc clean --plugins` 清理。
+- `snc plugins update [name...] [--dry-run] [--yes] [--json]`：刷新指定或全部仓库的 catalog/manifest/二进制，保留旧缓存直到本次写入全部校验通过；失败原子回滚本次变更并退出 2。
+- `snc plugins remove <name>`：只删除注册表登记与 `catalog.yaml`/`manifest.json` 缓存，**不删除**已下载插件二进制/依赖，由 `snc clean`（默认含插件）或 `snc clean --plugins` 清理。
 - `snc plugins list [--deps] [--json]`：输出插件名、版本、来源仓库名（`source`）、仓库地址（`repo`/`repoUrl`）、描述、checks 与依赖。
 - 多仓库若提供同名插件 → 报错退出 2；场景引用的插件未安装/无对应平台 → 退出 2 并提示 `snc plugins update --yes` / `snc plugins list`。
 
@@ -570,9 +571,10 @@ spec:
 
 ### 9.1 依赖清单
 
-- 插件通过 `Descriptor.Dependencies` 声明工具；内置清单 `tools/manifest.json`（嵌入或随仓库）记录：工具名、版本、`linux/amd64`、`linux/arm64` 的 GitHub Release 资产名、sha256、apt 包名、dnf 包名、EPEL 要求。
+- 插件通过 `Descriptor.Requirements` 声明工具（名称/最低版本/平台）；具体安装规格由插件所属仓库的 `manifest.json` 提供（v0.4.0 起，ADR-015）：工具名、版本、`repo`、`releaseTag`、`linux/amd64`/`linux/arm64` 的 GitHub Release 资产名、sha256、apt/dnf 包名、EPEL 要求，以及可选 `paths`/`versionArgs`/`versionPattern`。主仓库不再内嵌 `tools/manifest.json`。
 - **依赖集合来源（D-23）**：`--scenario <name>` → 场景 YAML → `checks[]` 中 `enabled: true` 的项 → `plugin` 字段得到插件名列表 → 已登记插件仓库 catalog（默认官方仓库 `official`）→ 合并各插件声明的依赖（同名工具取最高最低版本）→ 在目标节点探测。未知插件或未知场景 → 退出 2 并提示 `snc plugins update --yes` 与 `snc plugins list`。依赖与 `--profile` 无关，`deps` 不提供 `--profile`；`connectivity` 预检插件无外部依赖。
-- 探测：远端 `command -v <tool>` + `<tool> --version`（`stress-ng --version`）；缓存每节点探测结果；`--json` 输出结构化结果。
+- **工具规格解析（D-60）**：`deps check|install` 与 `check --install-deps` 对每个工具依赖，从声明它的插件所属仓库的缓存 manifest 取规格（`deps.ToolResolver` 由 `pluginrepo.Manager` 实现）；若两个来源插件仓库对同一工具给出不同定义则退出 2 并指明仓库（一致则合并）；无 manifest 条目时仍可按 PATH 探测并回退 apt/dnf。
+- 探测（D-62）：按 `paths` 顺序探测绝对路径（`versionArgs`，默认 `--version`；`versionPattern` 正则取版本，优先捕获组 1），未命中再按工具名查 PATH；可执行文件存在但版本无法解析且声明 `minVersion` 时状态 `unknown`，`deps install` 拒绝安装并报错（不覆盖已有可执行文件），`deps check` 计入 errors 退出 2；缓存每节点探测结果；`--json` 输出结构化结果（含 `path`）。
 - 命令（节点范围同 `snc check`：`--config nodes.yaml` / 控制节点自动加入并去重；未给 `--config` 时仅控制节点；`deps` 不带 `--profile`，`install` 必须 `--yes`——D-32、D-35）：
   - `snc deps check --scenario example --config nodes.yaml`（只读；退出码 0/1/2）
   - `snc deps install --scenario example --config nodes.yaml --yes`（默认 `/usr/local/bin`，`--install-dir` 可改；`--dry-run` / `--force` / `--deps-source auto|github|apt|dnf`）
@@ -580,7 +582,7 @@ spec:
 ### 9.2 安装策略
 
 ```
-1. 若 tools/manifest.json 有适合 linux/<arch> 的 GitHub Release 资产：
+1. 若所属插件仓库的 manifest.json 对该工具钉扎了适合 linux/<arch> 的 GitHub Release 资产（repo/releaseTag/assets/sha256 齐全）：
     下载 → 校验 sha256 → 解压（如压缩）→ 原子安装到 <install-dir>/<tool> → 版本校验
 2. 否则（或 --source apt|dnf 强制）：按发行版回退
    Ubuntu: sudo env DEBIAN_FRONTEND=noninteractive HTTP_PROXY=... HTTPS_PROXY=... apt-get update? (默认不 update，可按需) && apt-get install -y <pkg>
@@ -590,7 +592,8 @@ spec:
 
 - 代理：Go 下载使用 `http.ProxyFromEnvironment`（读取 `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`，大小写兼容）；调用 apt/dnf 时显式把 `HTTP_PROXY`/`HTTPS_PROXY`/`http_proxy`/`https_proxy`/`NO_PROXY` 通过 `sudo env KEY=VALUE ...` 传入（避免 sudo 清环境）。
 - 安全：sha256 必校验；下载走 HTTPS；临时文件 0600/0700；原子替换；打印将执行的命令；`--dry-run` 仅打印；`--force` 重装。
-- 版本策略：manifest 固定版本；`snc deps install` 默认不升级已满足最低版本的节点安装。
+- 版本策略：manifest 固定版本；`snc deps install` 默认不升级已满足最低版本的节点安装；版本状态 `unknown` 时拒绝安装。
+- 安全/来源：工具资产只支持 GitHub Release 下载（`https://github.com/<repo>/releases/download/<releaseTag>/<asset>`）；私有仓库沿用 `GITHUB_TOKEN`/`tokenEnv`；本地插件仓库 fixture 缓存 manifest 但不支持 `file://` 工具下载（D-63）。
 - 默认路径：`/usr/local/bin`（D-12 用户要求）。
 
 ### 9.3 工具构建与 GitHub 托管
@@ -598,7 +601,7 @@ spec:
 - 仓库 `server-node-checker`（GitHub 账号 `taylor840326`）：
   - `ci.yml`：`golangci-lint`、`go test ./... -race`、`go build`（linux/amd64、linux/arm64，`CGO_ENABLED=0`）、schema 校验、前端资源构建检查。
   - `release.yml`：tag `v*` 触发，构建 `snc-linux-amd64`、`snc-linux-arm64`，生成 `SHA256SUMS`，创建 GitHub Release。
-  - `tools-release.yml`（手动触发）：在 GitHub 托管 runner（`ubuntu-latest`、`ubuntu-24.04-arm`）上构建静态工具（如 stress-ng），上传资产 + `manifest.json` 到 tools release；纯静态构建失败的工具标记为 apt/dnf-only。
+  - `tools-release.yml` 已迁至插件仓库 `server-node-checker-plugins`（手动触发）：在 GitHub 托管 runner（`ubuntu-latest`、`ubuntu-24.04-arm`）上构建静态工具（如 stress-ng，`scripts/build-stress-ng.sh`），发布 `tools-stress-ng-<ver>` Release（资产 `stress-ng-linux-{amd64,arm64}` + `SHA256SUMS`）并回填该仓库根目录 `manifest.json` 的 `releaseTag`/sha256；主仓库旧 `tools-stress-ng-0.18.07` Release 保留只读用于兼容 v0.3.0 二进制（D-61）。
 - arm64 runner：GitHub 托管 `ubuntu-24.04-arm` 可用性在 G2 前验证；若不可用，用 `ubuntu-latest` 交叉编译（必要时 QEMU 验证）。
 - stress-ng 静态构建风险：需在容器内静态链接（musl 或 glibc-static），逐项裁剪可选库；若受限，则工具发布仅提供 x86_64 静态包，arm64 走 apt/dnf（Ubuntu arm64 官方源有 stress-ng）。该风险登记见 §13。
 
@@ -612,6 +615,7 @@ spec:
 | 权限 | 预检显式验证 `sudo -n`（或交互输入密码后 `sudo -S -p '' -v` 验证并缓存）；最小特权（仅压测/安装命令用 sudo）；不以 root 身份运行 `snc` 本身也可（root 直接执行） |
 | sudo 密码（D-26） | 仅存进程内存；经 SSH stdin 传给 `sudo -S -p ''`；关闭回显；不写入 argv / 环境变量 / 日志 / 报告 / 历史；非交互环境不回退；不使用命令行参数传密码 |
 | 命令执行 | argv 数组传参，不拼接 shell 字符串；远端临时目录 0700；二进制 sha256 校验 |
+| 外部工具清单（v0.4.0） | 清单随插件仓库拉取并校验（`manifest.json`）；资产只允许 GitHub Release 下载，校验 repo/releaseTag/资产名/64 位小写 sha256；无内嵌清单回退；本地仓库不支持 file:// 工具下载；私有仓库 token 只用于下载且不落盘 |
 | Web/API | 默认 127.0.0.1；Basic Auth 常量时间比较；安全响应头；无外链资源；密码不写日志/报告 |
 | 数据 | 报告不含密码/密钥；日志脱敏；崩溃不泄漏环境变量 |
 | 误操作 | 压测需 `--yes`；v1 不写盘；默认保守参数；Ctrl-C 清理远端进程 |
@@ -703,6 +707,7 @@ spec:
 | G5 发布 | GitHub 仓库创建与推送、CI/Release、工具静态资产与校验和、场景仓库、README/使用文档 | **已完成**（CI/Release 见 Actions；`server-node-scenarios` 提交 `87c9611`） |
 | 增量 v0.2.0（`snc clean`） | 需求/架构/CLI 增量确认（D-38~D-46）、`pkg/artifacts` 台账、`snc clean` 实现与单测、本地+双节点 e2e、CI/Release | **已完成**（G2 增量契约 = cli-reference v1.1） |
 | 增量 v0.3.0（外部插件仓库） | 需求/架构/CLI 增量确认（D-47~D-58）、主仓库插件拆分与 SDK 协议 v1、`pkg/pluginrepo`、`snc plugins add/update/remove/list`、独立仓库 `server-node-checker-plugins` + `plugins-v*` Release、clean 默认含插件、单测与本地+双节点 e2e、CI/Release | **已完成**（G2 增量契约 = cli-reference v1.2） |
+| 增量 v0.4.0（工具清单迁入插件仓库） | 需求/架构/CLI 增量确认（D-59~D-65）、`plugins add/update` 拉取/校验/缓存 manifest、`pkg/deps` 改为按插件来源仓库解析工具并扩展 `paths`/`versionArgs`/`versionPattern`/`unknown`、删除主仓库 `tools/` 与工具发布工作流、插件仓库新增 `manifest.json` + `tools-release.yml` + `tools-stress-ng-0.18.07` Release、单测与 e2e、CI/Release | **待完成**（G2 增量契约 = cli-reference v1.3） |
 
 > 关键决策记录（ADR 摘要，G2 前补全编号与正文）：
 > - ADR-001：`pkg/` 替代 `internal/`（用户要求 D-01）。
@@ -718,6 +723,7 @@ spec:
 > - ADR-011：普通用户支持 sudo 交互密码（D-26）：密码仅存内存，经 SSH stdin 交给 `sudo -S -p '' -v` 验证并缓存，后续用 `sudo -n`；非交互环境不提示、直接 FAIL（原「不支持交互密码」提案作废）。
 > - ADR-012：节点清单只通过 `--config nodes.yaml` 提供（去掉 `-N`，D-32）；时长统一只用 `--duration`（D-34）；场景仓库公开并内置 pull/show（D-33）。
 > - ADR-013：新增本地生成物台账（`pkg/artifacts`）与 `snc clean`；只删可追溯且校验通过的本工具产物（sha256 + 路径安全 + `existedBefore`），系统包/`known_hosts` 永不清理；满足「清理本工具生成的任何文件且不破坏系统环境」（D-38~D-46）。
+> - ADR-015：外部工具清单（`manifest.json`）随插件仓库分发与缓存，工具解析按声明插件所属仓库（冲突报错），主仓库删除内嵌清单与工具发布工作流，仅保留旧 Release 兼容 v0.3.0；探测支持 `paths`/`versionArgs`/`versionPattern` 与 `unknown` 状态（D-59~D-65）。
 > - ADR-014：`plugins` 实现拆分为独立仓库 `server-node-checker-plugins`，插件以预编译静态二进制 + 协议 v1（stdio NDJSON，`SNC_REQUEST_B64`）发布到其 `plugins-v*` Release；`snc plugins add/update/remove/list` 管理插件仓库（默认官方仓库 `official`，注册表 `~/.config/snc/plugins/repos.yaml`，缓存 `~/.local/share/snc/plugins/`），插件在目标节点本地分发执行并双重校验 sha256；`remove` 不级联删除二进制（由 `snc clean` 默认清理），下载/更新需 `--yes`（D-47~D-58）。
 
 ---
@@ -750,7 +756,7 @@ spec:
 14. 接受台账 + 内容校验安全扫描处理旧产物；修改过的文件默认保留、`--force` 可删已登记条目；工具仅删 snc 新装且未变二进制；拉取场景只删未改动文件（D-40~D-43）。
 15. 删除需 `--yes`，缺 `--yes` 打印计划退出 2；台账位于 `$XDG_STATE_HOME/snc/artifacts.json`，空则删；退出码 0/1/2（D-44~D-46）。
 
-> CLI 契约冻结版本：`cli-reference.md` **v1.2**（v1.0 + `snc clean` 增量 + 外部插件仓库增量）。
+> CLI 契约冻结版本：`cli-reference.md` **v1.3**（v1.0 + `snc clean` 增量 + 外部插件仓库增量 + 工具清单迁入插件仓库增量）。
 
 **第四轮增量确认（外部插件仓库，2026-12-25，详见需求分析 §10.4）**：
 
@@ -758,3 +764,7 @@ spec:
 17. 插件二进制分发到每个目标节点本地运行（按节点平台分发 + sha256 校验）；`plugins add/update` 下载需 `--yes`，`--dry-run` 预览；`plugins remove` 只删仓库登记与 catalog 缓存，不删已下载二进制（D-48、D-49、D-52）。
 18. 本地路径：注册表 `$XDG_CONFIG_HOME/snc/plugins/repos.yaml`，缓存 `$XDG_DATA_HOME/snc/plugins/<repo>/...`，不再支持 `SNC_PLUGIN_PATH`；默认 `snc clean` 包含插件（D-53、D-54）。
 19. 插件仓库 Release 规范（tag `plugins-v<version>`，双架构二进制 + manifest/catalog + checksums）、错误处理与退出码、同一本地用户共享仓库/缓存（D-51、D-55~D-58）。
+
+**第五轮增量确认（外部工具清单迁入插件仓库，2026-12-25，详见需求分析 §10.5）**：
+
+20. `manifest.json` 放插件仓库根目录并随 `plugins add/update` 拉取/缓存（缺失允许、非法失败）；工具按声明插件所属仓库解析、冲突报错；主仓库删除 `tools/` 与工具发布工作流、旧 Release 保留兼容 v0.3.0；探测新增 `paths`/`versionArgs`/`versionPattern` 与 `unknown` 状态；`plugins remove`/默认 `clean` 清理 manifest 缓存（D-59~D-65）。

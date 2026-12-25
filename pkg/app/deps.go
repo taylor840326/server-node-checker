@@ -62,13 +62,13 @@ func scenarioPlugins(p plugin.Provider, sc *scenario.Scenario) ([]string, []plug
 		if seen[c.Plugin] {
 			continue
 		}
-		p, ok := plugin.Get(c.Plugin)
+		pl, ok := p.Get(c.Plugin)
 		if !ok {
 			return nil, nil, Usagef("scenario %q references unknown plugin %q; run `snc plugins update --yes` to download plugins, or `snc plugins list` to see installed plugins", sc.Metadata.Name, c.Plugin)
 		}
 		seen[c.Plugin] = true
 		names = append(names, c.Plugin)
-		descs = append(descs, p.Descriptor())
+		descs = append(descs, pl.Descriptor())
 	}
 	return names, descs, nil
 }
@@ -111,11 +111,18 @@ type DepsSummaryJSON struct {
 	Errors   int `json:"errors"`
 }
 
-// DepReq converts plugin requirements for JSON.
-func depReqs(reqs []plugin.Requirement) []DepReqJSON {
-	out := make([]DepReqJSON, 0, len(reqs))
-	for _, r := range reqs {
-		out = append(out, DepReqJSON{Name: r.Name, MinVersion: r.MinVersion})
+func toolResolver(p plugin.Provider) deps.ToolResolver {
+	if r, ok := plugin.ProviderOf(p).(deps.ToolResolver); ok {
+		return r
+	}
+	return nil
+}
+
+// depReqs converts resolved tools for JSON.
+func depReqs(tools []deps.Tool) []DepReqJSON {
+	out := make([]DepReqJSON, 0, len(tools))
+	for _, t := range tools {
+		out = append(out, DepReqJSON{Name: t.Name, MinVersion: t.Requirement.MinVersion})
 	}
 	return out
 }
@@ -172,9 +179,10 @@ type DepsToolJSON struct {
 	Required string `json:"required"`
 	Found    string `json:"found,omitempty"`
 	Status   string `json:"status"`
+	Path     string `json:"path,omitempty"`
 }
 
-func probeNodes(ctx context.Context, nodes []node.Node, dials []node.DialConfig, reqs []plugin.Requirement) ([]DepsNodeJSON, int, error) {
+func probeNodes(ctx context.Context, nodes []node.Node, dials []node.DialConfig, tools []deps.Tool) ([]DepsNodeJSON, int, error) {
 	out := make([]DepsNodeJSON, 0, len(nodes))
 	sshFailures := 0
 	for i, n := range nodes {
@@ -189,10 +197,10 @@ func probeNodes(ctx context.Context, nodes []node.Node, dials []node.DialConfig,
 		}
 		dn.Reachable = reachable
 		platform := deps.DetectPlatform(ctx, exec)
-		for _, req := range reqs {
-			res := deps.Probe(ctx, exec, req, platform)
+		for _, tool := range tools {
+			res := deps.Probe(ctx, exec, tool, platform)
 			dn.Tools = append(dn.Tools, DepsToolJSON{
-				Name: req.Name, Required: res.Required, Found: res.Found, Status: res.Status,
+				Name: tool.Name, Required: res.Required, Found: res.Found, Status: res.Status, Path: res.Path,
 			})
 		}
 		_ = exec.Close()
@@ -221,9 +229,12 @@ func DepsCheck(ctx context.Context, o *DepsOptions) int {
 	if err != nil {
 		return fail(err)
 	}
-	reqs := deps.Collect(descs)
+	tools, err := deps.CollectTools(descs, toolResolver(o.Plugins))
+	if err != nil {
+		return fail(Usagef("%v", err))
+	}
 
-	dnodes, sshFailures, _ := probeNodes(ctx, nodes, dials, reqs)
+	dnodes, sshFailures, _ := probeNodes(ctx, nodes, dials, tools)
 	summary := DepsSummaryJSON{}
 	for _, n := range dnodes {
 		for _, t := range n.Tools {
@@ -235,7 +246,7 @@ func DepsCheck(ctx context.Context, o *DepsOptions) int {
 		SchemaVersion: SchemaVersion,
 		Scenario:      sc.Metadata.Name,
 		Plugins:       nonNil(pluginNames),
-		Dependencies:  depReqs(reqs),
+		Dependencies:  depReqs(tools),
 		Nodes:         dnodes,
 		Summary:       summary,
 	}
@@ -243,8 +254,8 @@ func DepsCheck(ctx context.Context, o *DepsOptions) int {
 		writeJSONOut(out, rep)
 	} else {
 		fmt.Fprintf(out, "scenario %s · plugins: %s\n", sc.Metadata.Name, strings.Join(pluginNames, ", "))
-		for _, r := range reqs {
-			fmt.Fprintf(out, "dependency %s >= %s\n", r.Name, r.MinVersion)
+		for _, t := range tools {
+			fmt.Fprintf(out, "dependency %s >= %s\n", t.Name, t.Requirement.MinVersion)
 		}
 		printToolTable(out, dnodes)
 		for _, n := range dnodes {
@@ -289,8 +300,11 @@ func DepsInstall(ctx context.Context, o *DepsOptions) int {
 	if err != nil {
 		return fail(err)
 	}
-	reqs := deps.Collect(descs)
-	if len(reqs) == 0 {
+	tools, err := deps.CollectTools(descs, toolResolver(o.Plugins))
+	if err != nil {
+		return fail(Usagef("%v", err))
+	}
+	if len(tools) == 0 {
 		if o.JSON {
 			writeJSONOut(out, DepsJSON{SchemaVersion: SchemaVersion, Scenario: sc.Metadata.Name, Plugins: nonNil(pluginNames), Dependencies: []DepReqJSON{}, Nodes: []DepsNodeJSON{}, Summary: DepsSummaryJSON{}})
 		} else {
@@ -331,8 +345,8 @@ func DepsInstall(ctx context.Context, o *DepsOptions) int {
 		logf := func(format string, args ...any) {
 			fmt.Fprintf(errw, "deps: "+format+"\n", args...)
 		}
-		for _, req := range reqs {
-			act, ierr := deps.Install(ctx, exec, n.Name, req, deps.InstallOptions{
+		for _, tool := range tools {
+			act, ierr := deps.Install(ctx, exec, n.Name, tool, deps.InstallOptions{
 				Source:     source,
 				InstallDir: installDir,
 				Force:      o.Force,
@@ -348,7 +362,7 @@ func DepsInstall(ctx context.Context, o *DepsOptions) int {
 					firstErr = ierr
 				}
 			} else if !o.DryRun && act.Status == "ok" && act.Source == deps.SourceGithub && act.Path != "" && !act.ExistedBefore {
-				if sha := deps.Sha256For(req.Name, platform); sha != "" {
+				if sha := tool.SHA256(platform); sha != "" {
 					if rerr := artifacts.Record(artifacts.DefaultPath(), artifacts.Entry{
 						Type: artifacts.KindTool, Path: act.Path, Root: installDir,
 						Node: n.Name, Address: n.Address, User: n.User, Port: n.Port,
@@ -359,9 +373,9 @@ func DepsInstall(ctx context.Context, o *DepsOptions) int {
 				}
 			}
 			// Re-probe after the action so the table reflects the final state.
-			res := deps.Probe(ctx, exec, req, platform)
+			res := deps.Probe(ctx, exec, tool, platform)
 			dn.Tools = append(dn.Tools, DepsToolJSON{
-				Name: req.Name, Required: res.Required, Found: res.Found, Status: res.Status,
+				Name: tool.Name, Required: res.Required, Found: res.Found, Status: res.Status, Path: res.Path,
 			})
 		}
 		_ = exec.Close()
@@ -378,7 +392,7 @@ func DepsInstall(ctx context.Context, o *DepsOptions) int {
 		SchemaVersion: SchemaVersion,
 		Scenario:      sc.Metadata.Name,
 		Plugins:       nonNil(pluginNames),
-		Dependencies:  depReqs(reqs),
+		Dependencies:  depReqs(tools),
 		Nodes:         dnodes,
 		Summary:       summary,
 		Actions:       actions,

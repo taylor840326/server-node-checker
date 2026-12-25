@@ -17,6 +17,7 @@ import (
 
 	"github.com/taylor840326/server-node-checker/pkg/artifacts"
 	"github.com/taylor840326/server-node-checker/pkg/criteria"
+	"github.com/taylor840326/server-node-checker/pkg/deps"
 	"github.com/taylor840326/server-node-checker/pkg/node"
 	"github.com/taylor840326/server-node-checker/pkg/plugin"
 )
@@ -212,6 +213,7 @@ type Manager struct {
 	repos     []Repo
 	plugins   []*ExternalPlugin
 	byName    map[string]*ExternalPlugin
+	manifests map[string]*deps.Manifest
 }
 
 // NewManager constructs a Manager for the given XDG directories (empty
@@ -223,7 +225,7 @@ func NewManager(configDir, dataDir string) (*Manager, error) {
 	if dataDir == "" {
 		dataDir = DataDir()
 	}
-	m := &Manager{ConfigDir: configDir, DataDir: dataDir, byName: map[string]*ExternalPlugin{}}
+	m := &Manager{ConfigDir: configDir, DataDir: dataDir, byName: map[string]*ExternalPlugin{}, manifests: map[string]*deps.Manifest{}}
 	repos, err := LoadRegistry(RegistryPath(configDir))
 	if err != nil {
 		return nil, err
@@ -243,6 +245,11 @@ func (m *Manager) CatalogPath(repoName string) string {
 	return filepath.Join(m.DataDir, repoName, "catalog.yaml")
 }
 
+// ManifestPath returns the cached tools manifest path for a repo.
+func (m *Manager) ManifestPath(repoName string) string {
+	return filepath.Join(m.DataDir, repoName, "manifest.json")
+}
+
 // BinaryPath returns the installed path of a plugin binary for a platform.
 func (m *Manager) binaryPath(repoName string, e PluginEntry, platform string, a Asset) string {
 	return filepath.Join(m.DataDir, repoName, e.Name, e.Version, filepath.FromSlash(platform), a.File)
@@ -251,6 +258,7 @@ func (m *Manager) binaryPath(repoName string, e PluginEntry, platform string, a 
 func (m *Manager) reload() error {
 	m.plugins = nil
 	m.byName = map[string]*ExternalPlugin{}
+	m.manifests = map[string]*deps.Manifest{}
 	for _, repo := range m.repos {
 		catPath := m.CatalogPath(repo.Name)
 		raw, err := os.ReadFile(catPath)
@@ -263,6 +271,16 @@ func (m *Manager) reload() error {
 		cat, err := ParseCatalog(raw)
 		if err != nil {
 			return fmt.Errorf("cached catalog for repo %q: %w", repo.Name, err)
+		}
+		manRaw, merr := os.ReadFile(m.ManifestPath(repo.Name))
+		if merr == nil {
+			man, perr := deps.ParseManifest(manRaw)
+			if perr != nil {
+				return fmt.Errorf("cached manifest for repo %q: %w", repo.Name, perr)
+			}
+			m.manifests[repo.Name] = man
+		} else if !errors.Is(merr, os.ErrNotExist) {
+			return fmt.Errorf("read cached manifest for repo %q: %w", repo.Name, merr)
 		}
 		for _, e := range cat.Plugins {
 			if prev, ok := m.byName[e.Name]; ok {
@@ -349,6 +367,35 @@ func (m *Manager) Installed() []Installed {
 		out = append(out, Installed{Entry: p.entry, Source: p.Source, RepoURL: p.RepoURL})
 	}
 	return out
+}
+
+// LookupTool implements deps.ToolResolver: it resolves a tool from the
+// manifest of the plugin repository that supplied the plugin.
+func (m *Manager) LookupTool(pluginName, toolName string) (deps.ToolSource, bool) {
+	p, ok := m.byName[pluginName]
+	if !ok {
+		return deps.ToolSource{}, false
+	}
+	man := m.manifests[p.Source]
+	if man == nil {
+		return deps.ToolSource{}, false
+	}
+	requires := false
+	for _, r := range p.entry.Requirements {
+		if r.Name == toolName {
+			requires = true
+			break
+		}
+	}
+	if !requires {
+		return deps.ToolSource{}, false
+	}
+	spec, ok := man.Tools[toolName]
+	if !ok {
+		return deps.ToolSource{}, false
+	}
+	repo, _ := m.repoByName(p.Source)
+	return deps.ToolSource{Repo: p.Source, TokenEnv: repo.TokenEnv, Spec: spec}, true
 }
 
 // Repos returns the registered repositories.
@@ -443,6 +490,16 @@ func (m *Manager) installRepo(ctx context.Context, repo Repo, dryRun bool, add b
 	cat, err := ParseCatalog(raw)
 	if err != nil {
 		return nil, err
+	}
+	manifestRaw, merr := fetchRepoFile(ctx, repo, "manifest.json")
+	hasManifest := true
+	if errors.Is(merr, ErrFileNotFound) {
+		hasManifest = false
+		manifestRaw = nil
+	} else if merr != nil {
+		return nil, fmt.Errorf("fetch manifest: %w", merr)
+	} else if _, err := deps.ParseManifest(manifestRaw); err != nil {
+		return nil, fmt.Errorf("repo %q: %w", repo.Name, err)
 	}
 	// Conflict check against other registered repos.
 	for _, other := range m.repos {
@@ -565,6 +622,26 @@ func (m *Manager) installRepo(ctx context.Context, repo Repo, dryRun bool, add b
 	if err := record(catPath, sha256Hex(raw), int64(len(raw)), filepath.Join(m.DataDir, repo.Name), catStatErr == nil); err != nil {
 		return nil, err
 	}
+	manPath := m.ManifestPath(repo.Name)
+	if hasManifest {
+		_, manStatErr := os.Stat(manPath)
+		if err := writeFileAtomic(manPath, manifestRaw, 0o644); err != nil {
+			rollback()
+			return nil, err
+		}
+		if err := record(manPath, sha256Hex(manifestRaw), int64(len(manifestRaw)), filepath.Join(m.DataDir, repo.Name), manStatErr == nil); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := os.Remove(manPath); err == nil {
+			_ = artifacts.Remove(artifacts.DefaultPath(), func(e artifacts.Entry) bool {
+				return e.Type == artifacts.KindPlugin && e.Path == manPath
+			})
+		} else if !errors.Is(err, os.ErrNotExist) {
+			rollback()
+			return nil, err
+		}
+	}
 	// Register the repo on add.
 	if add {
 		newRepos := append(append([]Repo{}, m.repos...), repo)
@@ -600,8 +677,12 @@ func (m *Manager) RemoveRepo(name string) error {
 	if err := os.Remove(catPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	manPath := m.ManifestPath(name)
+	if err := os.Remove(manPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	_ = artifacts.Remove(artifacts.DefaultPath(), func(e artifacts.Entry) bool {
-		return e.Type == artifacts.KindPlugin && e.Path == catPath
+		return e.Type == artifacts.KindPlugin && (e.Path == catPath || e.Path == manPath)
 	})
 	m.repos = keep
 	return m.reload()

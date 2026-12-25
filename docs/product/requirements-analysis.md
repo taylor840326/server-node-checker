@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v0.6（G0 需求已确认；v0.3.0 外部插件仓库增量需求确认，CLI 契约 v1.2 已冻结） |
+| 文档版本 | v0.7（G0 需求已确认；v0.3.0 外部插件仓库 + v0.4.0 外部工具清单迁入插件仓库增量需求确认，CLI 契约 v1.3 已冻结） |
 | 日期 | 2026-12-25 |
-| 状态 | **G0 已通过**（用户 2026-12-25 逐条确认：首轮/第二轮见 §10.1–§10.2，`snc clean` 增量见 §10.3 D-38~D-46，外部插件仓库增量见 §10.4 D-47~D-58）；CLI 契约 `cli-reference.md` v1.2 已冻结 |
+| 状态 | **G0 已通过**（用户 2026-12-25 逐条确认：首轮/第二轮见 §10.1–§10.2，`snc clean` 增量见 §10.3 D-38~D-46，外部插件仓库增量见 §10.4 D-47~D-58，外部工具清单迁入插件仓库增量见 §10.5 D-59~D-65）；CLI 契约 `cli-reference.md` v1.3 已冻结 |
 | 对应仓库 | `server-node-checker`（拟定，GitHub 账号 `taylor840326`） |
 | 相关产物 | 架构设计 `docs/architecture/architecture.md`；CLI 参数说明 `docs/architecture/cli-reference.md`；前端 Demo `design/demo/index.html` |
 
@@ -150,6 +150,13 @@
 | D-56 | 插件仓库不可达或 catalog/校验失败时保留旧缓存并退出 2，不做部分写入；插件进程崩溃/输出非法 → 该检查 ERROR、退出 2；协议版本不匹配显式报错退出 2 | 用户确认（§10.4 Q9、Q11） |
 | D-57 | catalog 格式由插件仓库维护：`apiVersion snc/v1`、`kind PluginCatalog`、`protocolVersion=1`、`releaseTag`、`minSncVersion`、每个插件声明 platforms/assets（含 sha256）、默认 criteria 与依赖 | 用户确认（§10.4 Q10） |
 | D-58 | 插件仓库与缓存为运行 `snc` 的本地用户共享（不按 SSH 目标用户区分）；不同用户通过各自 HOME/XDG 隔离 | 用户确认（§10.4 Q12） |
+| D-59 | 外部工具清单迁至插件仓库根目录 `manifest.json`（不再内嵌于 `snc`）；`plugins add/update` 随 catalog 一并拉取/校验/缓存到 `$XDG_DATA_HOME/snc/plugins/<repo>/manifest.json`；仓库无 manifest 允许（视为空集合），manifest 非法则 `add/update` 失败回滚 | 用户确认（§10.5，v0.4.0 方案） |
+| D-60 | 工具规格按「声明该依赖的插件所属仓库」的 manifest 解析；多个来源插件仓库对同一工具给出不同定义时报错（不静默覆盖），定义完全一致时可合并；缺失条目不报错，回退 PATH 探测与 apt/dnf | 用户确认（§10.5） |
+| D-61 | 主仓库删除 `tools/`、`tools-release.yml` 与 `scripts/build-stress-ng.sh`；工具发布工作流与构建脚本迁至插件仓库，`tools-stress-ng-0.18.07` 资产发布在插件仓库（`repo` 指向插件仓库）；主仓库旧 Release 保留只读以兼容 v0.3.0 二进制 | 用户确认（§10.5） |
+| D-62 | manifest 工具项新增可选探测字段 `paths`（绝对路径候选，按序探测后再回退 PATH）、`versionArgs`（默认 `--version`）、`versionPattern`（正则，捕获组 1 或整体匹配）；可执行文件存在但版本无法解析且声明最低版本时状态为 `unknown`，`deps install` 拒绝安装并报错 | 用户确认（§10.5） |
+| D-63 | `manifest.json` 资产下载仅支持 GitHub Release（`repo` + `releaseTag` + `assets` + `sha256`）；本地插件仓库 fixture 缓存 manifest 但不提供 `file://` 工具下载；私有仓库沿用 `GITHUB_TOKEN`/`tokenEnv` | 用户确认（§10.5） |
+| D-64 | 插件仓库 `remove` 同时删除缓存 catalog 与 manifest（插件二进制保留）；默认 `snc clean` 清理 manifest（`type=plugin` 台账条目与目录） | 用户确认（§10.5） |
+| D-65 | 版本：主仓库 `v0.4.0`；插件仓库本次仅新增 manifest/工具发布工作流/发布 `tools-stress-ng-0.18.07`，catalog 与插件二进制版本不变（`minSncVersion` 仍为 v0.3.0） | 用户确认（§10.5） |
 
 ---
 
@@ -259,7 +266,7 @@
   4. 合并插件声明的依赖（同名工具取最高最低版本）→ 在目标节点探测 / 安装。
   - 依赖集合与 `--profile` 无关，因此 `deps` 命令**不提供** `--profile`（已确认）；`connectivity` 预检插件无外部依赖。
 - 节点范围与 `snc check` 相同：`--config nodes.yaml` / 控制节点自动加入并去重；未给 `--config` 时仅控制节点（本地）。
-- 安装来源优先级：**GitHub Release 预编译静态资产（sha256 校验）→ apt（Ubuntu）→ dnf（RHEL 系，必要时 EPEL）**；`--deps-source auto|github|apt|dnf` 可强制【提案】。
+- 安装来源优先级：**GitHub Release 预编译静态资产（sha256 校验）→ apt（Ubuntu）→ dnf（RHEL 系，必要时 EPEL）**；`--deps-source auto|github|apt|dnf` 可强制【提案】。工具具体钉扎规格来自插件仓库 `manifest.json`（v0.4.0 起见 FR-18）。
 - 默认安装到 `/usr/local/bin`（`--install-dir` 可改）；校验 sha256；原子替换；`--dry-run`/`--force`；安装前打印将执行的命令并需 `--yes` 确认（已确认）；支持 `--json`。
 - 代理：下载走 Go `http.ProxyFromEnvironment`（`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`）；apt/dnf 调用时透传代理环境变量（含 `sudo` 场景）。
 - `deps check`：只读探测，退出码 0 全部满足 / 1 有 MISSING/OLD/平台不支持 / 2 执行异常；`deps install`：退出码 0 全部满足 / 1 部分安装失败 / 2 执行异常（含缺 `--yes`）。
@@ -334,7 +341,7 @@
 > 12 个设计与边界问题已逐条确认（D-47~D-58，见 §10.4）。
 
 - **仓库拆分**：主仓库 `server-node-checker` 保留 `pkg/plugin`（SDK/协议/注册表）、`pkg/plugin/pluginmain`（插件入口）、`pkg/plugin/plugintest`（一致性测试）与 `pkg/pluginrepo`（仓库管理/外部插件宿主）；插件实现迁至独立仓库 `server-node-checker-plugins`，connectivity/cpu/memory/example 逻辑保持不变。
-- **插件仓库布局**：`catalog.yaml`（`apiVersion: snc/v1`、`kind: PluginCatalog`、`protocolVersion: 1`、`releaseTag`、`minSncVersion`、`plugins[]` 含 `assets` 每平台 sha256 / `defaultCriteria` / `requirements` / `defaults`）、`plugins/<name>/` 源码、`cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）与 `.github/workflows/`（CI + 发布 `plugins-v<version>` Release）。发布资产包含全部插件的 linux/amd64、linux/arm64 静态二进制、`catalog.yaml`（或 manifest）与 `SHA256SUMS`/checksums。
+- **插件仓库布局**：`catalog.yaml`（`apiVersion: snc/v1`、`kind: PluginCatalog`、`protocolVersion: 1`、`releaseTag`、`minSncVersion`、`plugins[]` 含 `assets` 每平台 sha256 / `defaultCriteria` / `requirements` / `defaults`）、`manifest.json`（外部工具清单，v0.4.0 起）、`plugins/<name>/` 源码、`cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）、`scripts/build-stress-ng.sh` 与 `.github/workflows/`（CI + 发布 `plugins-v<version>` Release + 手动工具发布 `tools-release.yml`）。发布资产包含全部插件的 linux/amd64、linux/arm64 静态二进制、`catalog.yaml`（或 manifest）与 `SHA256SUMS`/checksums。
 - **插件运行时**：插件进程为目标节点本地静态二进制，子命令 `describe`/`collect`；请求经环境变量 `SNC_REQUEST_B64`（base64 JSON：`protocolVersion=1`、`node`、`profile`、`duration`、`options`、`runId`、`isControl`）传入；stdout 输出 NDJSON 事件（`metric`/`label`/`evidence`/`log`/`result`/`error`）。检测框架在预检阶段按节点平台分发 `snc-plugin-<name>` 到目标节点（控制节点本地使用缓存路径），校验 sha256 后在节点本地执行并回传结果；不支持的平台/缺少二进制 → 退出 2。
 - **插件仓库管理命令**：
   - `snc plugins add <owner/repo|URL|local-dir> [--name <n>] [--branch <b>] [--dry-run] [--yes] [--json]`：登记插件仓库并下载 catalog 与各平台插件二进制；默认官方仓库 `official`（`github.com/taylor840326/server-node-checker-plugins`）预置在注册表中；支持私有仓库（下载时使用 `GITHUB_TOKEN`）。
@@ -346,6 +353,16 @@
 - **解析与安全**：场景 check 的 `plugin` 字段在已登记仓库的 catalog 中按名解析（未知/多仓库冲突 → 退出 2，提示 `snc plugins update --yes` 与 `snc plugins list`）；`add`/`update` 原子写入、sha256 必须匹配、失败回滚本次写入的文件与台账；仓库不可达/catalog 非法/校验失败时保留旧缓存并退出 2，不做部分写入；`plugins remove` 后插件立即从解析结果中消失（旧二进制留在磁盘直到 `snc clean`）。
 - **生成物台账**：下载的插件二进制与 `catalog.yaml` 以 `type=plugin` 登记，`snc clean` 默认清理未修改且哈希一致的插件文件，修改过的默认保留、`--force` 才删。
 - **验收**：`snc plugins add`（本地/远程仓库）→ `list --json` 显示来源仓库 → `check --scenario example` 使用外部 connectivity/cpu/memory 插件在本地/多节点 e2e 跑通并清理远端临时目录；`plugins update` 更新 catalog/二进制；`plugins remove` 保留已下载文件且 `snc clean` 可清理；缺少 `--yes` 退出 2；独立插件仓库 CI 与 `plugins-v*` Release 资产/校验和可下载验证。
+
+### FR-18 外部工具清单迁入插件仓库【v1.3 / v0.4.0】
+
+> 用户要求（m04713）：「这个 tools-stress-ng-0.18.07 应该放在 server-node-checker-plugins 仓库中。对应的 manifest.json 也是。当 plugins 仓库添加进来后 manifest.json 文件也会随着插件引入，主仓库的 snc deps 命令需要适配这个改动。」方案经用户确认（「可以，一起改吧」，D-59~D-65）。
+
+- **工具清单位置与拉取**：插件仓库根目录 `manifest.json`（`schemaVersion: "1"`，`tools.<name>` 含 `minVersion`、`repo`、`releaseTag`、`assets`、`sha256`、`apt`/`dnf`/`epel`，v0.4.0 新增可选 `paths`/`versionArgs`/`versionPattern`）；`plugins add/update` 随 catalog 一并拉取（缺失 → 空清单；存在但非法 → 失败且不写部分文件）并缓存到 `$XDG_DATA_HOME/snc/plugins/<repo>/manifest.json`；`remove` 同时删缓存 catalog 与 manifest（二进制保留）；默认 `snc clean` 一并清理。
+- **解析规则**：`deps check|install` 与 `check --install-deps` 对每个工具依赖，从声明它的插件所属仓库的 manifest 取规格；多个来源仓库定义不同则退出 2 并指明仓库，定义一致则合并；没有 manifest 条目时仍可按 PATH 探测并回退 apt/dnf；`--deps-source github` 仅在 manifest 钉扎了对应平台资产时可用（`repo`/`releaseTag`/`assets`/`sha256` 齐全，sha256 64 位小写十六进制，资产名不含路径分隔符）。
+- **探测扩展（D-62）**：按 `paths` 顺序（绝对路径）探测，未命中再回退按工具名查 PATH；`versionArgs` 默认 `--version`；`versionPattern` 为正则（优先使用捕获组 1）；可执行文件存在但版本无法解析且声明了 `minVersion` 时状态为 `unknown`，`deps install` 拒绝继续安装并报错，不覆盖已有可执行文件；`deps check` 将 `unknown` 计入 errors 并退出 2。
+- **主仓库迁移（D-61）**：删除 `tools/`（`manifest.json`、`embed.go`）、主仓库 `.github/workflows/tools-release.yml` 与 `scripts/build-stress-ng.sh`；工具构建/发布工作流迁至插件仓库，`tools-stress-ng-0.18.07` 资产发布在插件仓库（`repo: taylor840326/server-node-checker-plugins`，sha256 与旧主仓库 Release 一致）；主仓库旧 `tools-stress-ng-0.18.07` Release 保留不删，仅用于兼容 v0.3.0 二进制。
+- **验收**：本地插件仓库（含 manifest.json）`plugins add` 后 `snc deps check --scenario example --json` 能解析 `stress-ng` 并输出 `ok`；`plugins remove` 后 manifest 缓存删除、`snc clean` 不残留；`snc plugins add` 校验失败回滚；CI e2e 从插件仓库 `manifest.json` 读取 stress-ng 钉扎信息并可下载校验；主仓库无 `tools/` 目录仍可构建/测试通过；文档/CLI 参考更新到 v1.3/v0.8。
 
 ---
 
@@ -479,6 +496,21 @@
 | 11 | 错误处理 | 仓库不可达/非法保留旧缓存退出 2；场景缺插件退出 2；插件崩溃/非法输出 → 检查 ERROR 退出 2；协议版本不匹配、版本/平台缺失 → 显式报错退出 2 | D-55、D-56 |
 | 12 | 插件仓库共享 | 同一本地用户共享仓库/缓存（不按 SSH 目标用户区分），不同用户由 HOME/XDG 隔离 | D-58 |
 
+### 10.5 第五轮（外部工具清单迁入插件仓库，方案确认）
+
+用户（m04713）提出将 `tools-stress-ng-0.18.07` Release 与 `manifest.json` 迁到 `server-node-checker-plugins` 仓库，`manifest.json` 随插件仓库引入，主仓库 `snc deps` 适配；对评估方案回复「可以，一起改吧」，确认如下默认选项：
+
+| # | 决策点 | 结论 | 决策 |
+| --- | --- | --- | --- |
+| 1 | manifest 文件名/位置 | 插件仓库根目录 `manifest.json`，随 catalog 在 `plugins add/update` 拉取并缓存 | D-59 |
+| 2 | 缺失/非法 manifest | 缺失允许（视为空）；非法导致 add/update 失败、旧缓存不动、回滚本次写入 | D-59 |
+| 3 | 工具解析归属 | 按声明插件所属仓库的 manifest；多仓库不同定义报错，一致则合并；无条目回退 PATH 与 apt/dnf | D-60 |
+| 4 | 主仓库旧清单/旧发布 | 删除内嵌 manifest、`tools/`、发布工作流与构建脚本；旧主仓库 Release 保留只读兼容 v0.3.0；插件仓库发布 `tools-stress-ng-0.18.07` | D-61 |
+| 5 | 探测字段与未知版本 | 新增 `paths`（绝对路径候选）、`versionArgs`、`versionPattern`；存在但版本不可解析且要求最低版本 → `unknown`，拒绝安装并报错 | D-62 |
+| 6 | 工具资产来源与本地仓库 | 只支持 GitHub Release 资产（repo/releaseTag/assets/sha256）；本地仓库缓存 manifest 但不支持 file:// 工具下载；私有仓库沿用 GITHUB_TOKEN/tokenEnv | D-63 |
+| 7 | 清理语义 | `plugins remove` 删 manifest+catalog 缓存、保留二进制；默认 `snc clean` 清理 manifest | D-64 |
+| 8 | 版本 | 主仓库 v0.4.0；插件仓库 catalog/插件版本不变（minSncVersion 仍 v0.3.0） | D-65 |
+
 ## 11. 需求追溯矩阵
 
 | 用户需求 | 功能需求 | 状态 |
@@ -522,3 +554,4 @@
 | 用户补充：`snc plugins` 支持添加定制/私有仓库、`update` 更新指定仓库、`list` 输出插件来源仓库、删除仓库不级联删除已下载插件（由 `clean` 统一清理） | FR-17、D-49、D-50 | v1.2（v0.3.0） |
 | 用户补充：connectivity、CPU、memory 插件可不动（迁移到独立仓库，逻辑不变） | FR-04、FR-05、FR-17、D-47 | v1.2（v0.3.0） |
 | 用户确认：插件协议 v1（预编译二进制）、默认官方插件仓库、节点本地分发执行、`add/update --yes`、仓库登记与缓存路径、错误处理与退出码、默认 `clean` 含插件 | FR-17、FR-16、FR-12、D-47~D-58 | v1.2（v0.3.0） |
+| 用户补充：`tools-stress-ng-0.18.07` Release 与 `manifest.json` 迁入插件仓库，随插件仓库引入，`snc deps` 适配 | FR-11、FR-18、FR-17、D-59~D-65 | v1.3（v0.4.0） |

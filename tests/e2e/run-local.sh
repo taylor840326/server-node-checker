@@ -21,7 +21,7 @@ export GOPATH="$ROOT/.gopath" GOMODCACHE="$ROOT/.gopath/pkg/mod" GOCACHE="$ROOT/
 echo "==> cross-compiling snc (linux/$ARCH)"
 mkdir -p dist/e2e
 CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath \
-  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.3.0-e2e" \
+  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.4.0-e2e" \
   -o "dist/e2e/snc-linux-$ARCH" ./cmd/snc
 
 if [ ! -d dist/e2e/scenarios-repo/.git ]; then
@@ -39,7 +39,7 @@ bash tests/e2e/build-plugin-repo.sh "$ARCH"
 if [ ! -f "dist/e2e/stress-ng-linux-$ARCH" ]; then
   echo "==> building static stress-ng asset (linux/$ARCH)"
   docker run --rm --platform "linux/$ARCH" -v "$ROOT":/work -w /work ubuntu:24.04 \
-    bash -c "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl >/dev/null && bash scripts/build-stress-ng.sh 0.18.07 dist/e2e/stress-ng-linux-$ARCH"
+    bash -c "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl >/dev/null && bash server-node-checker-plugins/scripts/build-stress-ng.sh 0.18.07 dist/e2e/stress-ng-linux-$ARCH"
 fi
 
 echo "==> running e2e in ubuntu:24.04 container (linux/$ARCH)"

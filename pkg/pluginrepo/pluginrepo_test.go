@@ -265,8 +265,22 @@ func TestManagerAddListUpdateRemove(t *testing.T) {
 		}
 		pluginEntries++
 	}
-	if pluginEntries != 9 {
-		t.Errorf("ledger plugin entries = %d, want 9 (8 binaries + catalog)", pluginEntries)
+	if pluginEntries != 10 {
+		t.Errorf("ledger plugin entries = %d, want 10 (8 binaries + catalog + manifest)", pluginEntries)
+	}
+	manPath := m.ManifestPath("local")
+	if b := mustRead(t, manPath); !strings.Contains(string(b), `"stress-ng"`) {
+		t.Errorf("cached manifest = %s", b)
+	}
+	src, ok := m.LookupTool("cpu", "stress-ng")
+	if !ok || src.Repo != "local" || src.Spec.ReleaseTag != "tools-stress-ng-0.18.07" {
+		t.Errorf("LookupTool = %+v, %v", src, ok)
+	}
+	if _, ok := m.LookupTool("cpu", "no-such-tool"); ok {
+		t.Error("LookupTool found unknown tool")
+	}
+	if _, ok := m.LookupTool("example", "stress-ng"); ok {
+		t.Error("LookupTool found stress-ng for plugin without requirement")
 	}
 
 	// Duplicate name and duplicate URL are rejected.
@@ -291,6 +305,9 @@ func TestManagerAddListUpdateRemove(t *testing.T) {
 	}
 	if _, err := os.Stat(m2.CatalogPath("dry")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("dry-run cached catalog exists: %v", err)
+	}
+	if _, err := os.Stat(m2.ManifestPath("dry")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dry-run cached manifest exists: %v", err)
 	}
 	if len(m2.Repos()) != 1 {
 		t.Errorf("dry-run repos = %+v", m2.Repos())
@@ -355,9 +372,13 @@ func TestManagerAddListUpdateRemove(t *testing.T) {
 	if _, err := os.Stat(catPath); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("catalog still exists: %v", err)
 	}
+	if _, err := os.Stat(manPath); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("manifest still exists: %v", err)
+	}
 	ledger, _ = artifacts.Load("")
 	foundBin := false
 	foundCat := false
+	foundMan := false
 	for _, e := range ledger.Entries {
 		if e.Type != artifacts.KindPlugin {
 			continue
@@ -368,9 +389,12 @@ func TestManagerAddListUpdateRemove(t *testing.T) {
 		if e.Path == catPath {
 			foundCat = true
 		}
+		if e.Path == manPath {
+			foundMan = true
+		}
 	}
-	if !foundBin || foundCat {
-		t.Errorf("ledger after remove: bin=%v cat=%v", foundBin, foundCat)
+	if !foundBin || foundCat || foundMan {
+		t.Errorf("ledger after remove: bin=%v cat=%v manifest=%v", foundBin, foundCat, foundMan)
 	}
 	if err := m.RemoveRepo("local"); !errors.Is(err, ErrUnknownRepo) {
 		t.Errorf("remove unknown err = %v", err)
@@ -416,6 +440,70 @@ func TestManagerBadRepos(t *testing.T) {
 	empty := t.TempDir()
 	if _, err := m.AddRepo(context.Background(), empty, "empty", "", false); err == nil {
 		t.Error("missing catalog should fail")
+	}
+}
+
+func TestManagerOptionalAndInvalidManifest(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	// Missing manifest is allowed: plugins load and no tool resolver entry exists.
+	dir := repotest.WriteLocalRepo(t)
+	if err := os.Remove(filepath.Join(dir, "manifest.json")); err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewManager(t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AddRepo(context.Background(), dir, "no-manifest", "", false); err != nil {
+		t.Fatalf("add without manifest: %v", err)
+	}
+	if len(m.List()) != 4 {
+		t.Errorf("plugins = %d, want 4", len(m.List()))
+	}
+	if _, ok := m.LookupTool("cpu", "stress-ng"); ok {
+		t.Error("LookupTool should be empty without manifest")
+	}
+	if _, err := os.Stat(m.ManifestPath("no-manifest")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("manifest cache written for manifest-less repo: %v", err)
+	}
+
+	// Invalid manifest fails the add before any plugin binary is written.
+	badDir := repotest.WriteLocalRepo(t)
+	if err := os.WriteFile(filepath.Join(badDir, "manifest.json"), []byte(`{"schemaVersion":"1","tools":{"x":{"sha256":{"linux/amd64":"bad"}}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m2, err := NewManager(t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m2.AddRepo(context.Background(), badDir, "bad-manifest", "", false); err == nil || !strings.Contains(err.Error(), "manifest") {
+		t.Errorf("bad manifest err = %v", err)
+	}
+	if len(m2.Repos()) != 1 {
+		t.Errorf("bad manifest repo registered: %+v", m2.Repos())
+	}
+	// Adding a manifest makes LookupTool resolve; removing it on a later update
+	// drops the cached manifest while leaving the repo usable.
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{"schemaVersion":"1","tools":{"stress-ng":{"minVersion":"0.18.0","apt":"stress-ng"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.UpdateRepos(context.Background(), []string{"no-manifest"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.LookupTool("cpu", "stress-ng"); !ok {
+		t.Error("LookupTool should resolve after manifest added")
+	}
+	if err := os.Remove(filepath.Join(dir, "manifest.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.UpdateRepos(context.Background(), []string{"no-manifest"}, false); err != nil {
+		t.Errorf("update without manifest: %v", err)
+	}
+	if _, ok := m.LookupTool("cpu", "stress-ng"); ok {
+		t.Error("LookupTool should be empty after manifest removed")
+	}
+	if _, err := os.Stat(m.ManifestPath("no-manifest")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("stale manifest cache remains: %v", err)
 	}
 }
 
