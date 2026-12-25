@@ -1,7 +1,6 @@
 package node
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -237,8 +236,8 @@ type sshHandle struct {
 	mu     sync.Mutex
 	res    Result
 	err    error
-	stdout bytes.Buffer
-	stderr bytes.Buffer
+	out    *lineCollector
+	stderr *lockedBuffer
 	pid    int64
 }
 
@@ -256,57 +255,36 @@ func (e *SSH) Start(ctx context.Context, argv []string, opts RunOptions, onLine 
 		return nil, fmt.Errorf("ssh session: %w", err)
 	}
 	sess.Stdin = bytes.NewReader(stdin)
-	outPipe, err := sess.StdoutPipe()
-	if err != nil {
-		_ = sess.Close()
-		return nil, err
+	out := &lineCollector{onLine: onLine}
+	errb := &lockedBuffer{}
+	h := &sshHandle{e: e, sess: sess, done: make(chan struct{}), out: out, stderr: errb}
+	// Strip the PID marker line from the command's visible output. The
+	// interceptor must be installed before Start so the first line cannot
+	// race past it.
+	out.intercept = func(line string) bool {
+		if !strings.HasPrefix(line, "__SNC_PID__=") {
+			return false
+		}
+		pid, _ := strconv.ParseInt(strings.TrimPrefix(line, "__SNC_PID__="), 10, 64)
+		h.mu.Lock()
+		h.pid = pid
+		h.mu.Unlock()
+		return true
 	}
-	errPipe, err := sess.StderrPipe()
-	if err != nil {
-		_ = sess.Close()
-		return nil, err
-	}
+	sess.Stdout = out
+	sess.Stderr = errb
 	if err := sess.Start("echo __SNC_PID__=$$; exec " + remote); err != nil {
 		_ = sess.Close()
 		return nil, err
 	}
-	h := &sshHandle{e: e, sess: sess, done: make(chan struct{})}
 	start := time.Now()
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		sc := bufio.NewScanner(outPipe)
-		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-		first := true
-		for sc.Scan() {
-			line := sc.Text()
-			if first {
-				first = false
-				if strings.HasPrefix(line, "__SNC_PID__=") {
-					h.mu.Lock()
-					h.pid, _ = strconv.ParseInt(strings.TrimPrefix(line, "__SNC_PID__="), 10, 64)
-					h.mu.Unlock()
-					continue
-				}
-			}
-			h.mu.Lock()
-			h.stdout.WriteString(line + "\n")
-			h.mu.Unlock()
-			if onLine != nil {
-				onLine(line)
-			}
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		_, _ = io.Copy(&h.stderr, errPipe)
-	}()
 	go func() {
 		waitErr := sess.Wait()
-		wg.Wait()
+		// sess.Wait has drained the stdout/stderr writers; flush any trailing
+		// partial line before publishing the result.
+		out.Close()
 		h.mu.Lock()
-		h.res = Result{Stdout: h.stdout.String(), Stderr: h.stderr.String(), Duration: time.Since(start)}
+		h.res = Result{Stdout: out.String(), Stderr: errb.String(), Duration: time.Since(start)}
 		if waitErr != nil {
 			var ee *ssh.ExitError
 			if errors.As(waitErr, &ee) {

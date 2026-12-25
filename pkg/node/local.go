@@ -1,11 +1,9 @@
 package node
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -96,11 +94,67 @@ func (l *Local) Run(ctx context.Context, argv []string, opts RunOptions) (Result
 	return res, nil
 }
 
+// lineCollector is an io.Writer that splits command output into lines,
+// mirrors it to a raw buffer and invokes onLine for every complete line.
+// It is used with cmd.Stdout / session.Stdout rather than StdoutPipe: Wait
+// waits for these writers to drain, whereas StdoutPipe's read end is closed
+// by Wait and can race with the reader when the process exits quickly.
+type lineCollector struct {
+	mu        sync.Mutex
+	pending   []byte
+	raw       bytes.Buffer
+	onLine    func(string)
+	intercept func(string) bool
+}
+
+func (w *lineCollector) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.pending = append(w.pending, p...)
+	for {
+		i := bytes.IndexByte(w.pending, '\n')
+		if i < 0 {
+			break
+		}
+		line := strings.TrimSuffix(string(w.pending[:i]), "\r")
+		w.pending = w.pending[i+1:]
+		w.emitLocked(line)
+	}
+	return len(p), nil
+}
+
+func (w *lineCollector) emitLocked(line string) {
+	if w.intercept != nil && w.intercept(line) {
+		return
+	}
+	w.raw.WriteString(line + "\n")
+	if w.onLine != nil {
+		w.onLine(line)
+	}
+}
+
+// Close flushes a trailing partial line once the process has finished.
+func (w *lineCollector) Close() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.pending) > 0 {
+		line := strings.TrimSuffix(string(w.pending), "\r")
+		w.pending = nil
+		w.emitLocked(line)
+	}
+}
+
+func (w *lineCollector) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.raw.String()
+}
+
 type localHandle struct {
 	cmd  *exec.Cmd
 	done chan Result
-	out  *lockedBuffer
-	errb *bytes.Buffer
+	out  *lineCollector
+	errb *lockedBuffer
 }
 
 // Start implements Executor.
@@ -114,30 +168,21 @@ func (l *Local) Start(ctx context.Context, argv []string, opts RunOptions, onLin
 	cmd.Dir = opts.Dir
 	cmd.Stdin = bytes.NewReader(stdin)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	outPipe, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	errPipe, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, err
-	}
-	buf := &lockedBuffer{}
+	out := &lineCollector{onLine: onLine}
+	errb := &lockedBuffer{}
+	cmd.Stdout = out
+	cmd.Stderr = errb
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	h := &localHandle{cmd: cmd, done: make(chan Result, 1), out: buf, errb: &bytes.Buffer{}}
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() { defer wg.Done(); scanLines(outPipe, buf, onLine) }()
-	go func() { defer wg.Done(); scanLines(errPipe, h.errb, nil) }()
+	h := &localHandle{cmd: cmd, done: make(chan Result, 1), out: out, errb: errb}
 	go func() {
 		waitErr := cmd.Wait()
-		// Drain both output pipes before publishing the result so that all
-		// streamed lines have been delivered to onLine when Wait returns.
-		wg.Wait()
-		res := Result{Stdout: buf.String(), Stderr: h.errb.String(), Duration: time.Since(start)}
+		// cmd.Wait has already drained stdout/stderr writers; flush any
+		// trailing partial line before publishing the result.
+		out.Close()
+		res := Result{Stdout: out.String(), Stderr: errb.String(), Duration: time.Since(start)}
 		if waitErr != nil {
 			var ee *exec.ExitError
 			if errors.As(waitErr, &ee) {
@@ -165,20 +210,6 @@ func (l *lockedBuffer) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.String()
-}
-
-func scanLines(r io.Reader, sink io.Writer, onLine func(string)) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for sc.Scan() {
-		line := sc.Text()
-		if sink != nil {
-			_, _ = sink.Write([]byte(line + "\n"))
-		}
-		if onLine != nil {
-			onLine(line)
-		}
-	}
 }
 
 func (h *localHandle) Wait() Result { return <-h.done }
