@@ -2,10 +2,10 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.3.0（外部插件仓库 + 插件协议 v1 + `snc plugins add/update/remove`；含 v0.2.0 `snc clean`；提交见 GitHub `taylor840326/server-node-checker`） |
+| 版本 | v0.4.0（外部工具清单 `manifest.json` 与工具 Release 迁入插件仓库 + `snc deps` 按插件来源解析工具规格；含 v0.3.0 外部插件仓库、v0.2.0 `snc clean`；提交见 GitHub `taylor840326/server-node-checker`） |
 | 验证日期 | 2026-12-25 |
-| 结论 | **通过（附未验证项）**：v0.1.0 基线、v0.2.x 清理增量之外，v0.3.0 完成插件拆分：插件 SDK/协议 v1 与 `pkg/pluginrepo` 单测通过，插件独立仓库 `server-node-checker-plugins` 的 CI/Release 与 `plugins-v0.1.0` 资产发布成功，本地容器 e2e（外部插件下载/分发/执行/清理）与真实官方插件仓库 `plugins update --yes` 下载校验通过；真机与 24h 全时长未验证，列入下方清单 |
-| 环境 | macOS arm64（OrbStack），Go 1.27.1，Ubuntu 24.04 容器（arm64），stress-ng 0.18.07（源码静态构建），场景仓库 `taylor840326/server-node-scenarios` @ `87c9611`，插件仓库 `taylor840326/server-node-checker-plugins` @ `020b86b` / Release `plugins-v0.1.0`，生成物台账 `~/.local/state/snc/artifacts.json`（容器内） |
+| 结论 | **通过（附未验证项）**：v0.4.0 完成外部工具清单迁移——主仓库删除 `tools/` 与工具发布工作流，插件仓库 `server-node-checker-plugins` 新增 `manifest.json`/`scripts/build-stress-ng.sh`/`tools-release.yml` 并发布 `tools-stress-ng-0.18.07`（双架构资产与旧 Release 字节/校验和一致）；`snc` 单测与 `go vet`/`gofmt` 通过，本地容器 e2e（单节点 + 双节点）与真实官方插件仓库 manifest 拉取、`deps check|install` 安装 stress-ng 通过；真机与 24h 全时长未验证，列入下方清单 |
+| 环境 | macOS arm64（OrbStack），Go 1.27.1，Ubuntu 24.04 容器（arm64），stress-ng 0.18.07（源码静态构建），场景仓库 `taylor840326/server-node-scenarios` @ `e16620d`，插件仓库 `taylor840326/server-node-checker-plugins` @ `231340c` / Release `plugins-v0.1.0` + `tools-stress-ng-0.18.07`，生成物台账 `~/.local/state/snc/artifacts.json`（容器内） |
 
 ## 1. 单元测试与覆盖率
 
@@ -19,23 +19,23 @@
 | `pkg/report` | PASS | 81.2% | 退出码 0/1/2、总结论、Build、输出路径解析、原子写入、终端摘要 |
 | `pkg/node` | PASS | 47.8% | nodes.yaml 解析、SSH 覆盖优先级、sudo 封装（密码走 stdin、免密、root）、本地执行/流式/停止/复制、输出流排空 |
 | `pkg/artifacts`（新增） | PASS | 81.8% | 台账路径（XDG）、哈希、记录/upsert/删除/并发、损坏台账、非法条目拒绝 |
-| `pkg/deps` | PASS | 28.2% | 版本比较、平台探测、资产 URL/校验和、安装优先级与失败路径（下载/回退单测）、安装路径与 existedBefore |
+| `pkg/deps` | PASS | 48.5% | 版本比较、平台探测、`manifest.json` 解析/校验（asset 名、sha256、paths 绝对路径）、`CollectTools` 按插件来源仓库解析与冲突报错、`Probe` 的 paths/versionArgs/versionPattern 与 `unknown` 状态、资产 URL/校验和、安装优先级与失败路径（下载/回退单测）、版本无法解析时 `deps install` 拒绝覆盖 |
 | `pkg/plugin` | PASS | 88.2% | 判定等级排序/Worst、Base 默认 Analyze/Judge、注册表与重复注册 panic、协议 v1 编解码与版本校验、Provider 适配 |
-| `pkg/pluginrepo`（新增） | PASS | 59.1% | 仓库注册表（默认 official/增删/冲突/重复）、repo 地址解析、catalog 校验、本地/HTTP 拉取、下载与 sha256 校验、update/remove、外部插件 Describe/Collect 事件解码 |
+| `pkg/pluginrepo` | PASS | 60.7% | 仓库注册表（默认 official/增删/冲突/重复）、repo 地址解析、catalog 校验、manifest 可选拉取/校验/缓存/缺失或移除时清理与回滚、本地/HTTP 拉取、下载与 sha256 校验、update/remove、外部插件 Describe/Collect 事件解码、`LookupTool` 按插件来源仓库 |
 | `pkg/plugin/pluginmain`、`repotest` | 无单测（由插件仓库 conformance 与 e2e 覆盖） | — | — |
 | `pkg/api` | PASS | 73.1% | 鉴权 401/200、路由/方法、限流、安全头、SSE 事件、健康检查 |
 | `pkg/cli` | PASS | 79.7% | 子命令与参数、退出码、JSON 输出、dry-run 与错误提示、`clean` 参数/帮助 |
-| `pkg/app` | PASS | 48.1% | 场景/节点/评判加载与合并、计划构建、check-param 校验、过滤、摘要与 JSON、`clean` 规划/安全规则/JSON/扫描 |
-| `pkg/runner` | PASS | 51.9% | 预检、依赖缺失失败、并发执行与聚合、fail-fast、清理、超时/取消、台账记录 |
+| `pkg/app` | PASS | 48.0% | 场景/节点/评判加载与合并、计划构建、check-param 校验、过滤、摘要与 JSON、`clean` 规划/安全规则/JSON/扫描、`plugins add/update/remove` 与 `--yes` 规则、`deps check` JSON `path` |
+| `pkg/runner` | PASS | 51.2% | 预检、外部插件按节点平台分发与 sha256 校验、工具依赖从 provider 解析、依赖缺失失败、并发执行与聚合、fail-fast、清理、超时/取消、台账记录 |
 | 插件仓库测试（独立仓库） | PASS | — | `server-node-checker-plugins`：`go test -count=1 ./...` 通过；connectivity/cpu/memory 单元测试与四插件 Conformance（描述符、空数据 Analyze 无 finding、Judge 确定性/单调性） |
 | `pkg/tui` | 未自动测试 | 0% | 交互 TUI 依赖 PTY；见未验证项 |
 | `pkg/version`、`cmd/snc`、`pkg/web` | 无单测（`web` 资产由 API 测试加载；`version` 由 CLI 测试间接覆盖） | — | — |
 
-说明：应用层/执行器覆盖率偏低主要来自 SSH 远程路径、交互 sudo 提示与 TUI 渲染；`snc clean` 的本地规划/扫描/安全规则由单元测试覆盖，远端路径由双节点容器 e2e 覆盖；`pkg/pluginrepo` 的剩余分支主要是 GitHub API/令牌与下载失败路径。覆盖率数据为 `go test -cover` 在 v0.3.0 提交上的测量值。
+说明：应用层/执行器覆盖率偏低主要来自 SSH 远程路径、交互 sudo 提示与 TUI 渲染；`snc clean` 的本地规划/扫描/安全规则由单元测试覆盖，远端路径由双节点容器 e2e 覆盖；`pkg/pluginrepo` 的剩余分支主要是 GitHub API/令牌与下载失败路径。覆盖率数据为 `go test -cover` 在 v0.4.0 提交上的测量值。
 
 ## 2. 容器 e2e（OrbStack，Ubuntu 24.04 arm64）
 
-构建：`tests/e2e/run-local.sh arm64` 产出 `dist/e2e/snc-linux-arm64`；stress-ng 由 `scripts/build-stress-ng.sh 0.18.07` 静态编译（`stress-ng 0.18.07`，`--cpu`/`--vm` 冒烟通过）；v0.3.0 起 e2e 同时用 `tests/e2e/build-plugin-repo.sh` 从嵌套的插件仓库源码构建 `dist/e2e/plugins-repo`（含 amd64+arm64 四个插件二进制，并按实际产物重钉 catalog sha256）。`container-run.sh` 改为自包含（纯 bash `/dev/tcp` HTTP 请求，不依赖容器 apt/curl/外网），场景仓库与插件 fixture 从宿主挂载。
+构建：`tests/e2e/run-local.sh arm64` 产出 `dist/e2e/snc-linux-arm64`；stress-ng 由插件仓库 `server-node-checker-plugins/scripts/build-stress-ng.sh 0.18.07` 静态编译（`stress-ng 0.18.07`，`--cpu`/`--vm` 冒烟通过）；e2e 同时用 `tests/e2e/build-plugin-repo.sh` 从嵌套的插件仓库源码构建 `dist/e2e/plugins-repo`（含 amd64+arm64 四个插件二进制与 `manifest.json`，并按实际产物重钉 catalog sha256）。`container-run.sh` 改为自包含（纯 bash `/dev/tcp` HTTP 请求，不依赖容器 apt/curl/外网），场景仓库与插件 fixture 从宿主挂载。
 
 ### 2.1 单节点（`tests/e2e/container-run.sh`）
 
@@ -44,7 +44,7 @@
 | FAIL 路径（默认 Example 规则，`memory.targetPercent=20`） | `snc check --scenario example --yes --no-tui --duration 1m --check-param memory.targetPercent=20 --check-param memory.workers=2` | 退出码 **1**；`FAIL memory`，finding `peak_mem_percent = 62.5 (expected >= 90)`（规则语义：指标须满足 `>= 90` 才通过，故压测目标 20% 时按预期判失败）；`PASS cpu` |
 | PASS 路径（缩短判定 fixture `tests/e2e/example-short-criteria.yaml`，加 `--web`） | 同上 + `--criteria ... --web --web-addr 127.0.0.1:8787 --web-user admin --web-password secret` | 退出码 **0**；`connectivity/cpu/memory` 全 PASS；Web：`GET /api/v1/status` 无鉴权 **401**、带 Basic Auth **200**、`GET /` **200**（含 "Server Node Checker"）；最终状态 `passed`；`SIGINT` 后正常退出 |
 
-记录：`/tmp/snc-e2e-plugin-local4.log`（`e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified, clean verified, plugins verified`）。报告 `dist/e2e/example-fail.json`、`dist/e2e/example-pass.json` 已人工核对字段与摘要。
+记录：`/tmp/snc-e2e-v040-local.log`（`e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified, clean verified, plugins verified`）。v0.4.0 追加断言：`snc deps check --scenario example --json` 从本地插件仓库 fixture 的 `manifest.json` 解析 stress-ng 并输出 `"name": "stress-ng"`/`"status": "ok"`；默认 `snc clean` 后 `manifest.json` 缓存被删除。报告 `dist/e2e/example-fail.json`、`dist/e2e/example-pass.json` 已人工核对字段与摘要。
 
 ### 2.2 双节点 SSH（`tests/e2e/run-multinode.sh`，提交后加入仓库）
 
@@ -57,7 +57,7 @@
 | memory | 2 节点并发，PASS（各节点 1m；规则 fixture 与单节点一致） |
 | 汇总 | 退出码 **0**，`nodes 2/2 online`，`compute errors 0`，总时长 2m0s；`multi-node e2e OK: [('5db70cae2c5f','online'), ('snc-w1','online')]` |
 
-记录：`/tmp/snc-e2e-multi.log`。此用例验证了 SSH 免密预检、二进制分发与 sha256 校验、远端 stress-ng 执行、多节点聚合与清理。
+记录：`/tmp/snc-e2e-v040-multi.log`（`multi-node e2e OK: [('31d346c9f3fa', 'online'), ('snc-w1', 'online')] {'connectivity': 'PASS', 'cpu': 'PASS', 'memory': 'PASS'}`）。此用例验证了 SSH 免密预检、二进制分发与 sha256 校验、远端 stress-ng 执行、多节点聚合与清理。
 
 ### 2.3 `snc clean` 清理验证（v0.2.0 新增）
 
@@ -91,6 +91,19 @@
 | 真实官方仓库 | 宿主 darwin 二进制 `snc plugins update --yes --json`（XDG 目录指向工作区 `dist/verify/xdg`，经代理）从 `plugins-v0.1.0` Release 下载 8 个插件文件并校验 catalog sha256（首次下载 8/8 后中断重试：`downloaded: 1, skipped: 7`，全部由上一轮校验缓存跳过）；`snc plugins list` 显示 4 个插件、`SOURCE=official`、`REPO=taylor840326/server-node-checker-plugins`；在 Ubuntu 24.04 arm64 容器中运行已下载的 `snc-plugin-cpu-linux-arm64 describe` 输出 `stress-ng --cpu 0 --cpu-method all --metrics-brief --timeout 2s`，并在容器内 `snc plugins list` 正常列出 |
 | 真实官方仓库缺陷/重试 | 首次宿主下载在慢代理下 6 个文件后超时（`httpClient` 单请求 2min 超时）；重跑续传成功（已存在且 sha256 匹配的跳过），非代码缺陷（代理对 release-assets 慢） |
 
+### 2.5 外部工具清单与依赖安装（v0.4.0 新增）
+
+在 ubuntu:24.04（arm64）容器中验证真实官方插件仓库的 manifest 拉取与工具安装（日志 `/tmp/snc-deps-v040-real.log`）：
+
+| 步骤 | 命令 | 结果 |
+|---|---|---|
+| 拉取插件仓库 | `snc plugins update --yes` | 退出码 **0**；缓存 `$XDG_DATA_HOME/snc/plugins/official/manifest.json`，`releaseTag=tools-stress-ng-0.18.07`，sha256 与旧主仓库工具清单一致（amd64 `29c72424…c5ac`、arm64 `3d9ce93b…5ba2`） |
+| 安装前探测 | `snc deps check --scenario example --json` | 退出码 **1**，`stress-ng` `status: missing`（工具规格来自插件仓库 manifest） |
+| 安装 | `snc deps install --scenario example --yes` | 退出码 **0**；动作 `stress-ng github ok`（从 `server-node-checker-plugins` 的 `tools-stress-ng-0.18.07` Release 下载，sha256 校验通过，安装到 `/usr/local/bin/stress-ng`） |
+| 安装后探测 | `snc deps check --scenario example --json` | 退出码 **0**，`stress-ng 0.18.0 → 0.18.07 OK`，`status: ok`、`path: stress-ng`；`stress-ng --version` 输出 `stress-ng, version 0.18.07` |
+
+宿主（darwin/arm64）另验证 `snc plugins update --yes` 下载 8 个插件并缓存 `manifest.json`；`snc plugins list --deps` 显示 `stress-ng >= 0.18.0`。
+
 ## 3. Schema 与构建产物检查
 
 - 状态快照 schema：`docs/architecture/schemas/status.schema.json`（draft 2020-12）；`go run ./tests/schema/gen_status` 生成的快照经 `python3 jsonschema` 校验通过（CI 中重复执行）。
@@ -115,10 +128,15 @@
 | 插件 Release `plugins-v0.1.0` 首次 | run `51806094542` | **failure**：`Pin catalog checksums on main` 阶段 `git pull --rebase` 报 `You have unstaged changes`（`go mod edit -replace` 改动了 go.mod，未还原）；修复 workflow（还原 go.mod/go.sum、release 上传幂等，提交 `cb12b27`）并重建 tag |
 | 插件 Release `plugins-v0.1.0` | run `51806365452` | **success**：资产 `SHA256SUMS` 776 B、`snc-plugin-{connectivity,example}-linux-{amd64,arm64}`（3,391,672 / 3,276,984 B）、`cpu/memory-linux-{amd64,arm64}`（3,477,688 / 3,342,520 B）；catalog 已回填 sha256（提交 `392646f`） |
 | Tools Release `tools-stress-ng-0.18.07` | run `51768438301` | **success**：`stress-ng-linux-amd64`（12,444,064 B）、`stress-ng-linux-arm64`（6,253,864 B）、`SHA256SUMS` 已发布；sha256 已回填 `tools/manifest.json`（amd64 `29c72424…c5ac`，arm64 `3d9ce93b…5ba2`） |
+| CI（`f16b81c`，v0.4.0 工具清单迁移） | run `51812840513` | 首次执行 **failure**：e2e 下载 stress-ng 时插件仓库 `tools-stress-ng-0.18.07` Release 尚未发布（与插件工具工作流并行）返回 404；工具 Release 发布后 rerun **success**（`test & cross-compile` + `e2e shortened check` 全绿） |
+| Release `v0.4.0` | run `51813660780` | **success**：资产 `SHA256SUMS`（164 B，sha256 `aeb8a5988380c3efc12067fe38ca9a836782c0e93ccc5286af58c03aeb029b70`）、`snc-linux-amd64`（11,960,504 B，sha256 `207b3800391d8e8b532ac979900df7195b5e851ce75a2c6d9ed6860b289a506e`）、`snc-linux-arm64`（11,272,376 B，sha256 `c9c35fecc87c550960ca3d2a7842150e414a8e92a81ed20a3bd4aa2f62e0ccf8`）；静态无动态依赖 |
+| 插件仓库 CI（`6e43e5d`/`231340c`） | runs `51812521931`、`51813271472` | **success**：gofmt / vet / `go test -race` / 交叉编译 / catalog+manifest 校验 |
+| 插件仓库 Tools Release `tools-stress-ng-0.18.07` 首次 | run `51812529073` | **failure**：`scripts/build-stress-ng.sh` 在 `cd` 后按相对路径 `dist/...` 安装，产出落到临时构建目录，Smoke test 找不到二进制；修复（提交 `231340c` 将输出路径转绝对路径） |
+| 插件仓库 Tools Release `tools-stress-ng-0.18.07` | run `51813278731` | **success**：资产 `SHA256SUMS`（176 B）、`stress-ng-linux-amd64`（12,444,064 B）、`stress-ng-linux-arm64`（6,253,864 B），大小与 sha256 均与旧主仓库 Release 一致；manifest 已预钉扎无需再提交 |
 
 发布产物复核：
 
-- 从 `v0.3.0` Release 获取资产元数据（如实记录大小与 sha256 摘要）；插件 `plugins-v0.1.0` Release 的资产大小与 catalog sha256 对齐；真实官方插件仓库 `snc plugins update --yes` 在宿主通过 SHA-256 校验并下载 8 个二进制（见 §2.4）。
+- 从 `v0.4.0` Release 获取资产元数据（如实记录大小与 sha256 摘要）；插件 `plugins-v0.1.0` Release 的资产大小与 catalog sha256 对齐；真实官方插件仓库 `snc plugins update --yes` 在宿主通过 SHA-256 校验并下载 8 个二进制与 manifest（见 §2.4、§2.5）。
 - 历史 v0.1.0 复核：从 `v0.1.0` Release 下载后分别在 `linux/arm64` 与 `linux/amd64` 容器中运行：`snc version --json` 输出 `commit 6a813b2d`、`platform linux/arm64|amd64`；`snc plugins list` 列出 `connectivity 1.0.0`、`cpu 1.0.0`、`memory 1.0.0`。
 - CI 发现并修复的缺陷：`pkg/node/local.go` 的 `Local.Start` 与 `pkg/node/ssh.go` 的 `SSH.Start` 用 `StdoutPipe`/`StderrPipe` 读取输出，而 `cmd.Wait()`/`sess.Wait()` 并发运行并在进程退出后关闭管道读端，快速退出的命令可能丢行（`TestLocalStartAndStop` 偶发 `lines = []`）。最终修复（`8a083dc`）改为 `lineCollector` 写入 `Stdout`/`Stderr`，由 `Wait` 排空 writer 后再关闭并发布结果；SSH 的 `__SNC_PID__` 拦截器在 `Start` 前安装以避免首行竞态。验证：`go test -race -count=30 ./pkg/node/ -run TestLocalStartAndStop`、`go test -race ./pkg/node/` 通过，后续 CI 全绿。
 
@@ -141,7 +159,7 @@
 
 ## 6. 发布后补验（工具资产与依赖安装）
 
-在 `ubuntu:24.04`（arm64）容器中，用带已钉扎 `tools/manifest.json` 的 `snc` 构建验证 GitHub Release 资产安装路径（日志 `/tmp/snc-deps-e2e.log`）：
+v0.4.0 后工具钉扎清单来自插件仓库 `manifest.json`（原主仓库 `tools/manifest.json` 已删除）；在 `ubuntu:24.04`（arm64）容器中验证插件仓库 Release 资产安装路径（日志 `/tmp/snc-deps-v040-real.log`，见 §2.5）。v0.3.0 时用主仓库清单的同类验证日志为 `/tmp/snc-deps-e2e.log`：
 
 | 步骤 | 命令 | 结果 |
 |---|---|---|

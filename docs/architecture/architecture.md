@@ -707,7 +707,7 @@ spec:
 | G5 发布 | GitHub 仓库创建与推送、CI/Release、工具静态资产与校验和、场景仓库、README/使用文档 | **已完成**（CI/Release 见 Actions；`server-node-scenarios` 提交 `87c9611`） |
 | 增量 v0.2.0（`snc clean`） | 需求/架构/CLI 增量确认（D-38~D-46）、`pkg/artifacts` 台账、`snc clean` 实现与单测、本地+双节点 e2e、CI/Release | **已完成**（G2 增量契约 = cli-reference v1.1） |
 | 增量 v0.3.0（外部插件仓库） | 需求/架构/CLI 增量确认（D-47~D-58）、主仓库插件拆分与 SDK 协议 v1、`pkg/pluginrepo`、`snc plugins add/update/remove/list`、独立仓库 `server-node-checker-plugins` + `plugins-v*` Release、clean 默认含插件、单测与本地+双节点 e2e、CI/Release | **已完成**（G2 增量契约 = cli-reference v1.2） |
-| 增量 v0.4.0（工具清单迁入插件仓库） | 需求/架构/CLI 增量确认（D-59~D-65）、`plugins add/update` 拉取/校验/缓存 manifest、`pkg/deps` 改为按插件来源仓库解析工具并扩展 `paths`/`versionArgs`/`versionPattern`/`unknown`、删除主仓库 `tools/` 与工具发布工作流、插件仓库新增 `manifest.json` + `tools-release.yml` + `tools-stress-ng-0.18.07` Release、单测与 e2e、CI/Release | **待完成**（G2 增量契约 = cli-reference v1.3） |
+| 增量 v0.4.0（工具清单迁入插件仓库） | 需求/架构/CLI 增量确认（D-59~D-65）、`plugins add/update` 拉取/校验/缓存 manifest、`pkg/deps` 改为按插件来源仓库解析工具并扩展 `paths`/`versionArgs`/`versionPattern`/`unknown`、删除主仓库 `tools/` 与工具发布工作流、插件仓库新增 `manifest.json` + `tools-release.yml` + `tools-stress-ng-0.18.07` Release、单测与 e2e、CI/Release | **已完成**（G2 增量契约 = cli-reference v1.3） |
 
 > 关键决策记录（ADR 摘要，G2 前补全编号与正文）：
 > - ADR-001：`pkg/` 替代 `internal/`（用户要求 D-01）。
