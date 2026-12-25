@@ -1,0 +1,523 @@
+# snc 命令行参数说明（CLI Reference）
+
+> 状态：评审稿 v0.3（2026-12-25）｜适用二进制：`snc`（Server Node Checker）
+> 关联：[需求分析](../product/requirements-analysis.md) · [架构设计](architecture.md) · [前端 Demo](../../design/demo/index.html)
+> 本稿尚未冻结；G2 冻结 CLI 契约后标记 `x-status: frozen`。标 **♦** 的为在你给出的初始子命令之外的**建议新增项**，请一并确认。
+
+## 0. 设计约定
+
+- 命令形态：`snc [全局参数] <子命令> [子命令参数]`。
+- 参数风格：GNU 长参数 `--flag value` 或 `--flag=value`；短参数 `-s`、`-v`、`-q`、`-h`；除 `snc version` 外不带位置参数。
+- 优先级：**命令行参数 > 环境变量 > 配置文件（`--config`）> 场景 / 插件默认值**。
+- 时长格式：整数 + 单位（`s` / `m` / `h` / `d`），可拼接，如 `30m`、`1h`、`1h30m`、`24h`、`2d`；允许范围 `1m` ~ `168h`。
+- 界面/输出/报错统一英文；本文档中文。
+- 未知参数、未知子命令、非法取值：打印错误 + 用法提示，退出码 `2`。
+- 任何层级支持 `--help`（如 `snc check --help`、`snc deps install --help`）；`snc --help` 列出全部子命令。
+- `-v` 与 `-q` 互斥，同时给出报错退出 `2`。
+
+## 1. 命令总览
+
+```
+snc
+├── check                     执行一次场景检查（压测 / 巡检）
+├── deps
+│   ├── check                 按场景的插件列表检查各节点依赖（只读）
+│   └── install               按场景的插件列表安装 / 补齐各节点依赖
+├── plugins list              列出编译进二进制的插件（名称、版本、描述、依赖）
+├── scenarios                 场景（维护在独立 GitHub 仓库）
+│   ├── list                  列出可用场景（本地场景目录）
+│   ├── pull     ♦            拉取 / 更新场景到本地场景目录
+│   └── show     ♦            查看某个场景的详细内容
+├── version                   版本信息
+└── completion   ♦           生成 shell 补全脚本（低优先级）
+```
+
+> 你给出的初始子命令：`snc check`、`snc deps check|install`、`snc plugins list`、`snc scenarios list`、`snc version` —— 已全部保留，签名为其超集。
+
+## 2. 全局参数（所有子命令可用）
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `-h, --help` | — | 显示帮助 |
+| `-v, --verbose` | 关 | 详细日志（debug 级）；与 `-q` 互斥 |
+| `-q, --quiet` | 关 | 只输出错误与最终摘要 |
+| `--no-color` | 自动 | 关闭彩色输出；也可用 `NO_COLOR` 环境变量；stdout 非 TTY 时自动关闭 |
+| `--log-file <path>` | 无 | 写结构化运行日志到文件（不包含密码、密钥、token） |
+| `--version` | — | 顶层等价于 `snc version` |
+
+## 3. `snc check`
+
+```
+snc check --scenario <name> [--config nodes.yaml] [--criteria custom.yaml] [flags]
+```
+
+执行一次场景检查。按场景定义的检查项顺序串行执行（v1：`connectivity` 预检 → `cpu` → `memory`），同一检查项内各节点并发（可用 `--node-concurrency` 限制）。
+
+### 3.1 输入与选择
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `-s, --scenario <name\|file>` | **必填** | 场景名，或场景 YAML 文件路径（含 `/` 或以 `.yaml` / `.yml` 结尾时按文件路径处理）。场景名按 §8 顺序解析 |
+| `--scenario-dir <dir>` | 见 §8 | 场景搜索目录（优先级最高） |
+| `--profile <fast\|durable>` | 场景 `defaultProfile`（`fast`） | 档位；fast 默认 1h、durable 默认 24h（时长可在场景中配置并覆盖）。未知档位报错并列出可用档位 |
+| `--duration <dur>` | 档位默认值 | 覆盖**所有启用检查项**的时长（如 `30m`、`2h`），范围 `1m` ~ `168h`。**时长统一只用本参数**：不提供 `--cpu-duration`/`--memory-duration` 等按项参数，也不支持按项覆盖时长 |
+| `--check-param <check>.<key>=<value>` | 无 | 可重复。仅用于**非时长**参数，如 `--check-param memory.target_percent=85`、`--check-param memory.workers=8`（`<check>.duration` 被拒绝并提示改用 `--duration`） |
+| `--config <nodes.yaml>` | 无 | 节点清单与 SSH 默认配置（格式见 §9）；**节点清单只能通过本参数提供**（已去掉 `-N`） |
+| `--criteria <file>` | 无 | 用户评判规则 YAML（最高优先级，覆盖场景规则）；可重复，后者覆盖前者 |
+| `--skip-check <name>` ♦ | 无 | 跳过指定检查（按场景中的检查 `name`），可重复 |
+| `--only-check <name>` ♦ | 无 | 只执行指定检查（与 `--skip-check` 互斥；未知检查名报错） |
+
+> 未给 `--config` 时：节点集合 = 控制节点自身（本地执行，单节点检查）【已确认】。
+
+### 3.2 节点与 SSH
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--ssh-user <user>` | 配置文件 `ssh.user`，否则当前用户 | 远程登录用户；节点条目里的 `user@host` 优先 |
+| `--ssh-port <port>` | 配置 `ssh.port`，否则 `22` | SSH 端口（1–65535） |
+| `--ssh-key <path>` | 配置 `ssh.key`，否则 `~/.ssh/id_ed25519` → `~/.ssh/id_rsa` | 私钥路径；均不存在时尝试 ssh-agent（`SSH_AUTH_SOCK`） |
+| `--ssh-timeout <dur>` | `10s` | 连接 / 握手超时 |
+| `--ssh-host-key-policy <accept-new\|strict>` | `accept-new` | `accept-new`：未知主机密钥接受并记录（TOFU），密钥变更拒绝；`strict`：必须在 `known_hosts` 中 |
+
+### 3.3 执行与安全
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--yes` | 关 | **压测类检查必须显式给出**；缺失时在建立任何 SSH 连接前拒绝，退出码 `2`。`--dry-run` 不需要 |
+| `--dry-run` | 关 | 校验配置并打印执行计划（节点、检查顺序、时长、命令、依赖状态、规则来源），不连接节点、不写报告、不压测；退出 `0`（配置非法则 `2`） |
+| `--install-deps` | 关 | 检查前对目标节点自动安装缺失 / 版本不满足的插件依赖（必须同时给 `--yes`，否则拒绝退出 `2`）；等价于先执行一次 `snc deps install --scenario <name>` |
+| `--fail-fast` ♦ | 关 | 首个 FAIL / ERROR 后不再启动后续检查；默认全部跑完，一次看全 |
+| `--node-concurrency <n>` ♦ | `0`（全部） | 单个检查内并发操作的节点数上限，`0` 表示不限制 |
+
+### 3.4 报告、终端与 Web
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--output <path>` | `./snc-<scenario>-<YYYYMMDD-HHMMSS>.json` | JSON 报告路径；`<path>` 为目录或以 `/` 结尾时写入该目录下的默认文件名；`-` 表示输出到 stdout（自动关闭 TUI） |
+| `--no-report` ♦ | 关 | 不写 JSON 报告文件（仅终端摘要） |
+| `--no-tui` ♦ | 非 TTY 自动关闭 | 关闭 TUI，逐行输出 |
+| `--web` | 关 | 开启 Web 控制台 + `/api/v1/*` HTTP API（含 Basic Auth） |
+| `--web-addr <host:port>` | `127.0.0.1:8787` | 监听地址；`0.0.0.0:8787` 需显式指定（暴露风险自负） |
+| `--web-user <name>` | `admin` | Basic Auth 用户名 |
+| `--web-password <pw>` | 环境变量 `SNC_WEB_PASSWORD`；否则随机 16 位并打印一次 | 不写入报告 / 日志 / 文件 |
+
+### 3.5 运行行为
+
+1. 解析参数 → 按 §8 加载并校验场景（含 `minSncVersion`）、节点配置、criteria 合并。
+2. 非 `--dry-run` 且缺少 `--yes`：立即拒绝（退出 `2`），不发起任何 SSH、不改动任何节点。
+3. 预检 `connectivity`（SSH 免密、sudo/root、分发 `snc` 与 sha256 校验）：任一节点不满足 → 该检查 FAIL，**立即终止整次运行，退出 `2`**，不启动任何压测。
+   - **sudo 交互密码（已确认，D-26）**：普通用户先试 `sudo -n true`；失败且 stdin 是终端时，在这一步提示输入 sudo 密码（关闭回显；可输入一次并选择对全部节点复用同一密码），经 SSH stdin 传给 `sudo -S -p '' -v` 验证并缓存，后续特权命令仍用 `sudo -n`。
+   - 密码只保存在进程内存：不提供把密码放进命令行参数的选项，密码不出现在 argv、环境变量、日志、报告、shell 历史中。
+   - 终端不可交互（stdin 非 TTY / CI / 管道）时**不提示**，直接 FAIL（退出 `2`）并提示配置 NOPASSWD；`--no-tui` 只影响界面渲染，不改变是否可提示（取决于 stdin 是否为 TTY）。
+4. 各检查执行前按插件依赖探测节点；缺失且未给 `--install-deps --yes` → 退出 `2`，提示 `snc deps install --scenario <name> ...`。
+5. 检查项之间串行；FAIL 不自动中断后续检查（除非 `--fail-fast`）；节点在检查中途失联 → 该节点该检查记为 ERROR。
+6. 结束或 Ctrl-C：清理远端临时目录与残留 stress-ng 进程；Ctrl-C 视为执行异常，退出 `2`。
+7. Web 开启后：检查结束后保留服务，直到 Ctrl-C。
+8. 终端结束时打印摘要（每检查 PASS/FAIL/ERROR、每节点关键指标、报告路径）。
+
+### 3.6 退出码（`check`）
+
+| 码 | 含义 |
+| --- | --- |
+| `0` | 所有启用检查项 PASS（WARN 不影响 0） |
+| `1` | 至少一个检查项 FAIL（无 ERROR） |
+| `2` | 执行异常：参数/配置/场景错误、未知插件、SSH 连通/权限失败、依赖缺失、节点失联（ERROR）、被中断等；同时存在 FAIL 与 ERROR 时为 `2` |
+
+### 3.7 示例
+
+```bash
+# 单节点本地快速检查：fast 档默认 1h，这里覆盖为 30m
+snc check --scenario ceph --duration 30m --yes
+
+# 3 节点 + 自定义节点配置 + 自定义评判 + Web 控制台
+snc check --scenario ceph --config nodes.yaml --criteria custom.yaml \
+  --profile fast --web --yes --output ./reports/
+
+# 使用 --config 清单、durable 档但只跑 2h，关闭 TUI 便于 CI，报告输出到 stdout
+snc check --scenario ceph --config nodes.yaml --profile durable --duration 2h \
+  --yes --no-tui --output -
+
+# 只预览执行计划（不发 SSH、不压测）
+snc check --scenario ceph --config nodes.yaml --dry-run
+
+# 直接使用场景文件路径
+snc check --scenario ./server-node-scenarios/scenarios/ceph/scenario.yaml --config nodes.yaml --yes
+```
+
+## 4. `snc deps check` / `snc deps install`
+
+```
+snc deps check   --scenario <name> [--config nodes.yaml] [flags]
+snc deps install --scenario <name> [--config nodes.yaml] [--yes] [flags]
+```
+
+### 4.1 插件与依赖的解析链路（本次新增的核心逻辑）
+
+```
+--scenario <name>
+  → 加载场景 YAML
+  → 取 checks[] 中 enabled: true 的检查项
+  → 读取每项的 plugin 字段，得到插件名列表（去重）
+  → 在二进制内置插件注册表中按名查插件（未知插件 → 错误退出 2，并提示 snc plugins list）
+  → 合并这些插件声明的依赖（工具名、最低版本、支持平台；同名工具取最高最低版本）
+  → 在目标节点探测：是否安装 / 实际版本 / 平台是否支持
+```
+
+- 依赖由**插件**声明（编译进二进制的插件元数据），场景只按**插件名**引用插件，不在场景中重复写依赖。
+- 依赖与 `--profile` 无关（档位只改时长 / 阈值），因此 `deps` 命令**没有** `--profile`。
+- 框架预检 `connectivity` 无外部工具依赖，在 `deps` 中不产生探测项。
+- 场景中引用了二进制里不存在的插件：退出 `2`，列出未知插件名并提示 `snc plugins list`。
+
+### 4.2 两个命令共用的参数
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `-s, --scenario <name\|file>` | **必填** | 场景名或场景文件路径（解析规则同 `snc check`） |
+| `--scenario-dir <dir>` | 见 §8 | 场景搜索目录 |
+| `--config <nodes.yaml>` | 无 | 节点清单与 SSH 配置（格式见 §9）；节点清单只能通过本参数提供 |
+| `--ssh-user / --ssh-port / --ssh-key / --ssh-timeout / --ssh-host-key-policy` | 同 `snc check` | SSH 参数 |
+| `--json` | 关 | 输出机器可读 JSON（两个命令均支持） |
+| 全局参数 | — | `-v` / `-q` / `--no-color` / `--log-file` |
+
+目标节点集合与 `snc check` 一致：控制节点自动加入并去重；未给 `--config` 时仅控制节点（本地）。
+
+### 4.3 `snc deps install` 专属参数
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--yes` | 关 | **必填**（会修改节点系统）；缺失时拒绝执行，退出 `2` |
+| `--dry-run` | 关 | 只打印各节点将执行的动作与命令，不安装 |
+| `--force` | 关 | 已满足最低版本也重新安装 / 升级 |
+| `--install-dir <dir>` | `/usr/local/bin` | 工具二进制安装目录 |
+| `--deps-source <auto\|github\|apt\|dnf>` ♦ | `auto` | `auto` 顺序：GitHub Release 静态资产 → apt → dnf（RHEL 系必要时 `epel-release`）；代理变量透传（`sudo env HTTP_PROXY=...`） |
+
+### 4.4 行为与输出
+
+- `deps check`：只读探测；输出每节点 / 每工具的 `TOOL · REQUIRED · FOUND · STATUS`（`OK` / `MISSING` / `OLD` / `UNSUPPORTED_PLATFORM`）。
+- `deps install`：先打印计划 → `--yes` 确认 → 对缺失 / 过旧项按策略安装 → 复检并输出结果；即使部分失败也继续完成其余项后汇总。
+- `--json` 输出（schemaVersion 1）示例：
+
+```json
+{
+  "schemaVersion": "1",
+  "scenario": "ceph",
+  "plugins": ["cpu", "memory"],
+  "dependencies": [{ "name": "stress-ng", "minVersion": "0.18.0" }],
+  "nodes": [
+    {
+      "name": "snc-01", "address": "10.24.8.11", "reachable": true,
+      "tools": [{ "name": "stress-ng", "required": "0.18.0", "found": "0.18.02", "status": "ok" }]
+    }
+  ],
+  "summary": { "ok": 3, "missing": 0, "outdated": 0, "errors": 0 }
+}
+```
+
+### 4.5 退出码（`deps`）
+
+| 命令 | `0` | `1` | `2` |
+| --- | --- | --- | --- |
+| `deps check` | 全部依赖满足 | 存在 MISSING / OLD / 平台不支持 | 场景 / 插件未知、参数错误、SSH 失败、探测异常 |
+| `deps install` | 安装后全部满足 | 至少一个节点 / 工具安装失败或仍不满足 | 缺少 `--yes`、场景 / 插件未知、参数 / 配置错误、SSH 失败 |
+
+### 4.6 示例
+
+```bash
+# 查看 ceph 场景（由插件名推导）所需依赖在 3 个节点上的状态
+snc deps check --scenario ceph --config nodes.yaml
+snc deps check --scenario ceph --config nodes.yaml --json
+
+# 安装依赖：先 dry-run 看命令，再执行
+snc deps install --scenario ceph --config nodes.yaml --dry-run
+snc deps install --scenario ceph --config nodes.yaml --yes
+```
+
+## 5. `snc plugins list`
+
+```
+snc plugins list [--deps] [--json]
+```
+
+列出编译进当前二进制的插件（v1 不做运行时动态加载）。
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--deps` | 关 | 同时输出每个插件声明的依赖（工具名、最低版本、平台） |
+| `--json` | 关 | 机器可读输出 |
+
+表格列（默认）：`NAME · VERSION · DESCRIPTION`；`--deps` 追加 `DEPENDENCIES` 列。
+
+```json
+{
+  "schemaVersion": "1",
+  "plugins": [
+    {
+      "name": "cpu", "version": "1.0.0",
+      "description": "CPU saturation stress check",
+      "checks": ["cpu"],
+      "dependencies": [
+        { "name": "stress-ng", "minVersion": "0.18.0",
+          "platforms": ["linux/amd64", "linux/arm64"],
+          "apt": "stress-ng", "dnf": "stress-ng" }
+      ]
+    }
+  ]
+}
+```
+
+退出码：`0` 成功；`2` 内部错误。
+
+## 6. `snc scenarios list`
+
+```
+snc scenarios list [--scenario-dir <dir>] [--json] [--remote] [--repo <url>]
+```
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--scenario-dir <dir>` | 见 §8 | 场景搜索目录 |
+| `--json` | 关 | 机器可读输出 |
+| `--remote` | 关 | 查询远端场景仓库的 `catalog.yaml`（需网络；可用 `--repo` 或 `SNC_SCENARIO_REPO` 指定仓库地址）【已确认内置】 |
+| `--repo <url>` | `SNC_SCENARIO_REPO` 或默认仓库 | 场景仓库地址 |
+
+输出本地场景（按 §8 解析顺序扫描）：`NAME · VERSION · SOURCE · DESCRIPTION`；同名场景按搜索优先级取先者，被遮蔽项标注 shadowed。`--remote` 时输出远端 catalog 条目（NAME · VERSION · DESCRIPTION · MIN_SNC · PATH）。
+
+```json
+{
+  "schemaVersion": "1",
+  "scenarios": [
+    { "name": "ceph", "version": "1.0.0", "source": "local",
+      "path": "~/.config/snc/scenarios/ceph/scenario.yaml",
+      "description": "Ceph storage node pre-deployment hardware check" }
+  ]
+}
+```
+
+### 6.1 `snc scenarios pull` / `snc scenarios show`（已确认内置）
+
+由于场景维护在**独立 GitHub 仓库**，`snc` 内置拉取与查看能力（也可直接 `git clone` 场景仓库后用 `--scenario-dir` 指向其 `scenarios/` 目录）：
+
+```
+snc scenarios pull [<name>...] [--repo <url>] [--scenario-dir <dir>] [--force]
+snc scenarios show <name> [--scenario-dir <dir>] [--json]
+```
+
+- `pull`：从场景仓库下载 `catalog.yaml` 与所选场景目录（缺省 = 全部），写入本地场景目录（`--scenario-dir` 或默认 `~/.config/snc/scenarios`，原子替换；`--force` 覆盖本地修改）；`--json` 可选。
+- `show`：显示场景元数据、档位、启用的检查项 / 插件、默认时长、默认 criteria 位置；`--json` 输出场景原文结构化结果。
+- 退出码：`0` 成功；`1` 场景未找到 / 不满足 `minSncVersion`；`2` 网络 / 参数 / IO 错误。
+
+## 7. `snc version`
+
+```
+snc version [--json]
+```
+
+```text
+snc v0.1.0 (commit 1a2b3c4, built 2026-12-25T17:00:00Z, go1.27.1 linux/amd64)
+```
+
+```json
+{ "version": "v0.1.0", "commit": "1a2b3c4", "buildDate": "2026-12-25T17:00:00Z", "goVersion": "go1.27.1", "platform": "linux/amd64" }
+```
+
+退出码：`0` 成功；`2` 内部错误。
+
+## 8. 场景仓库与场景解析
+
+### 8.1 独立场景仓库 `server-node-scenarios`（已确认，公开）
+
+- 场景（scenario 定义 + 默认 criteria + 文档）维护在**独立的 GitHub 仓库** `server-node-scenarios`（**公开**仓库），不随 `server-node-checker` 源码发布；`snc` 二进制不再内嵌场景。
+- 默认仓库地址：`https://github.com/taylor840326/server-node-scenarios`（可用 `SNC_SCENARIO_REPO` 或 `--repo` 覆盖）。
+- 仓库结构：
+
+```text
+server-node-scenarios/
+├── catalog.yaml                     # 场景索引
+├── scenarios/
+│   └── ceph/
+│       ├── scenario.yaml            # 场景定义：档位、检查项、插件名、参数
+│       ├── criteria-default.yaml    # 该场景的默认评判规则
+│       └── README.md
+└── README.md
+```
+
+`catalog.yaml`：
+
+```yaml
+apiVersion: snc/v1
+kind: Catalog
+scenarios:
+  - name: ceph
+    version: 1.0.0
+    description: Ceph storage node pre-deployment hardware validation
+    minSncVersion: v0.1.0
+    path: scenarios/ceph/scenario.yaml
+```
+
+`scenarios/ceph/scenario.yaml`：
+
+```yaml
+apiVersion: snc/v1
+kind: Scenario
+metadata:
+  name: ceph
+  version: 1.0.0
+  description: Ceph storage node pre-deployment hardware check
+  minSncVersion: v0.1.0
+spec:
+  defaultProfile: fast
+  profiles:
+    fast:    { defaultDuration: 1h }
+    durable: { defaultDuration: 24h }
+  checks:
+    - name: connectivity
+      plugin: connectivity            # 框架预检，无外部依赖
+      enabled: true
+    - name: cpu
+      plugin: cpu                     # 插件 cpu 声明依赖 stress-ng
+      enabled: true
+      profiles:
+        fast:    { duration: 1h }
+        durable: { duration: 24h }
+      options:
+        method: all
+        workers: 0
+    - name: memory
+      plugin: memory                  # 插件 memory 声明依赖 stress-ng
+      enabled: true
+      profiles:
+        fast:    { duration: 1h }
+        durable: { duration: 24h }
+      options:
+        targetPercent: 90
+        workers: 16
+    # ---- 后续版本预留（v1 disabled）----
+    - name: system-disk
+      plugin: sysdisk
+      enabled: false
+    - name: data-disk
+      plugin: datadisk
+      enabled: false
+    - name: ethernet
+      plugin: ethernet
+      enabled: false
+      options: { tool: iperf2, port: 5001, mode: full-mesh-serial }
+```
+
+### 8.2 场景名解析顺序（`--scenario <name>`）
+
+1. 若 `<name>` 含 `/` 或以 `.yaml` / `.yml` 结尾 → 直接作为场景文件路径（必须存在）。
+2. `--scenario-dir <dir>`：`<dir>/<name>/scenario.yaml` 或 `<dir>/<name>.yaml`。
+3. `SNC_SCENARIO_DIR` 环境变量指向的目录（同上两种布局）。
+4. 当前目录下的 `./scenarios`（同上）。
+5. `$XDG_CONFIG_HOME/snc/scenarios`（默认 `~/.config/snc/scenarios`，即 `snc scenarios pull` 的默认目标目录）。
+
+全部未找到 → 退出 `2`，报错中列出已搜索的路径，并提示 `snc scenarios pull <name>` 或克隆场景仓库后用 `--scenario-dir` 指向。场景 `minSncVersion` 高于当前二进制版本 → 退出 `2`，给出双方版本号。
+
+### 8.3 criteria 合并优先级
+
+插件内置默认规则 < 场景 `criteria-default.yaml` < 用户 `--criteria`（可多次，后者优先）；报告中记录每条规则的来源。
+
+## 9. 节点配置文件 `nodes.yaml`（`--config`）
+
+```yaml
+apiVersion: snc/v1
+kind: NodeConfig
+ssh:                                  # 所有节点的 SSH 默认值
+  user: root
+  port: 22
+  key: ~/.ssh/id_ed25519
+  timeout: 10s
+  hostKeyPolicy: accept-new
+nodes:
+  - name: snc-01                      # 可选；默认取主机名或地址
+    address: 10.24.8.11
+    role: control                     # control（本地执行）| worker（默认）
+    user: root                        # 可选，覆盖全局 ssh.user
+    port: 22
+    key: ~/.ssh/id_ed25519
+    labels: { rack: r1 }
+    rdmaDevices: [mlx5_0]             # 预留（v2 网络 / RDMA 插件）
+  - name: snc-02
+    address: 10.24.8.12
+  - name: snc-03
+    address: 10.24.8.13
+```
+
+规则：
+
+- `address` 必填；`name` 缺省取地址（避免重复时用 `name` 区分）。
+- **控制节点**：清单中标记 `role: control` 的条目在本地执行（不走 SSH 回环）；若清单中没有任何 `role: control`，自动把本机以 `role: control` 加入节点集合（名称取本机 hostname）。
+- SSH 参数优先级：节点条目（`user@host` / 节点 `user`、`port`、`key`）> `--ssh-*` 参数 > 配置 `ssh:` > 默认值。
+- 未知字段报错（避免拼写错误静默生效）；`rdmaDevices` 在 v1 仅保存不校验。
+
+## 10. 环境变量
+
+| 变量 | 适用命令 | 说明 |
+| --- | --- | --- |
+| `SNC_SCENARIO_DIR` | check / deps / scenarios | 默认场景搜索目录（`--scenario-dir` 优先） |
+| `SNC_SCENARIO_REPO` | scenarios pull / list --remote | 场景仓库地址（默认 `https://github.com/taylor840326/server-node-scenarios`） |
+| `SNC_WEB_PASSWORD` | check --web | Web Basic Auth 密码（`--web-password` 优先） |
+| `GITHUB_TOKEN` | deps install / scenarios pull | 可选；访问 GitHub API / 下载 Release 资产（限流或私有库） |
+| `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`（含小写） | deps / scenarios / check --install-deps | 下载走代理；调用远端 apt/dnf 时通过 `sudo env` 透传 |
+| `SSH_AUTH_SOCK` | check / deps | 无 `--ssh-key` 时使用 ssh-agent |
+| `NO_COLOR` | 全部 | 关闭彩色输出 |
+
+## 11. 退出码汇总
+
+| 命令 | `0` | `1` | `2` |
+| --- | --- | --- | --- |
+| `check` | 全部检查 PASS（WARN 允许） | 存在 FAIL | 执行异常（参数 / 配置 / 场景 / 插件 / SSH / 依赖 / 节点失联 / 中断） |
+| `deps check` | 依赖全部满足 | 存在缺失 / 过旧 / 平台不支持 | 执行异常 |
+| `deps install` | 全部满足 | 部分安装失败 | 执行异常（含缺 `--yes`） |
+| `plugins list` / `scenarios list` / `version` | 成功 | — | 执行异常 |
+| `scenarios show` / `pull` | 成功 | 场景不存在 / 版本不满足 | 执行异常 |
+
+## 12. 完整示例
+
+```bash
+# 1) 环境准备：拉取场景定义（或 git clone 场景仓库）
+snc scenarios pull ceph
+snc scenarios show ceph
+
+# 2) 查看内置插件与依赖
+snc plugins list --deps
+
+# 3) 检查节点依赖（只读）→ 需要时安装
+snc deps check   --scenario ceph --config nodes.yaml
+snc deps install --scenario ceph --config nodes.yaml --yes
+
+# 4) 执行检查
+snc check --scenario ceph --config nodes.yaml --criteria custom.yaml \
+  --profile fast --web --yes --output ./reports/
+
+# 5) 版本
+snc version
+```
+
+## 13. 本次变更点（相对需求分析 v0.1）
+
+> **v0.3（2026-12-25）**：并入用户确认——sudo 交互密码（D-26，见 §3.5）、内存 90% = 整机 MemTotal 90%、Web 默认 `127.0.0.1:8787` + `admin` + 随机密码仅打印一次、依赖缺失默认报错 + `--install-deps --yes`、24h 档只做缩短时长验证、文档中文；架构方案确认通过（D-31）。
+
+
+1. **场景独立仓库**：场景（含默认 criteria）改由独立 GitHub 仓库维护（建议 `server-node-scenarios`），`snc` 不再内嵌场景；`--scenario` 按 §8 的目录顺序解析；新增 `scenarios pull` / `show` / `list --remote` 提案。
+2. **`deps check|install` 增加 `--scenario <name>`**：由场景配置的启用检查项读取 `plugin` 字段得到插件名列表 → 插件元数据提供依赖清单 → 在目标节点探测 / 安装（§4.1）。
+3. **节点清单只通过 `--config <nodes.yaml>` 提供**（节点清单 + SSH 默认配置）；**已去掉 `-N/--nodes`**。
+4. 参数总表与分组见 §3~§7；默认值、退出码、环境变量、示例已补齐。
+5. **v1.0 定稿**：`--duration` 是唯一定长参数（不提供按项时长覆盖）；`scenarios pull/show/list --remote` 内置；`deps` 不带 `--profile`；`deps install` 必须 `--yes`；`check --install-deps` 保留。
+
+## 14. 确认结果（2026-12-25，CLI 契约 v1.0）
+
+| # | 问题 | 结论 |
+| --- | --- | --- |
+| 1 | 场景仓库名与可见性 | **`server-node-scenarios`，公开仓库**（GitHub `taylor840326`） |
+| 2 | 是否内置场景拉取能力 | **内置** `scenarios list --remote`、`scenarios pull`、`scenarios show`（`git clone` + `--scenario-dir` 仍可用） |
+| 3 | `--config` 与 `-N` 同时出现 | **去掉 `-N/--nodes`**；节点清单只通过 `--config nodes.yaml` 提供 |
+| 4 | 未给节点来源时 | **默认只查控制节点（本地单节点）** |
+| 5 | 时长覆盖方式 | **统一只用 `--duration`**；不提供 `--cpu-duration`/`--memory-duration`，不支持按项覆盖时长 |
+| 6 | ♦ 建议项取舍 | 未逐项否决，按保留处理：`--skip-check`、`--only-check`、`--fail-fast`、`--node-concurrency`、`--no-tui`、`--no-report`、`--deps-source`、`--check-param`（非时长参数）、`completion` |
+| 7 | `deps` 是否需要 `--profile` | **不带**（依赖集合与档位无关） |
+| 8 | `deps install` 是否需要 `--yes` | **需要**（用户确认） |
+| 9 | 是否保留 `check --install-deps` | **保留**（用户确认） |
+
+按提案保留（用户未单独表态，可在实现前随时改）：Go module `github.com/taylor840326/server-node-checker`、Apache-2.0；工具 Release 资产与源码同仓库；CPU/内存命令与判定细节（P-02、P-03，内存 90% 口径已确认）。

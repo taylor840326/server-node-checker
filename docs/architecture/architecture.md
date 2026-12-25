@@ -1,0 +1,689 @@
+# server-node-checker (snc) 架构设计
+
+| 项目 | 内容 |
+|---|---|
+| 文档版本 | v0.4（G1 通过，G2 CLI 契约已冻结） |
+| 日期 | 2026-12-25 |
+| 状态 | **G0 需求、G1 架构、G2 CLI 契约均已确认**（需求分析 §10；`cli-reference.md` v1.0 已冻结） |
+| 输入 | `docs/product/requirements-analysis.md` v0.4 |
+| CLI 契约参考 | `docs/architecture/cli-reference.md`（**v1.0 冻结**） |
+| 视觉基线 | `design/demo/index.html`（Web UI Demo，待评审） |
+
+---
+
+## 1. 设计目标与原则
+
+1. **单一静态二进制**：`snc` 由 Go 编译，`CGO_ENABLED=0`，内嵌 Web 资源；除插件显式声明的外部工具外无运行时依赖。
+2. **框架薄而稳，插件自包含**：框架只负责编排、状态、评判引擎、展示与报告；硬件相关逻辑、命令、指标解析都封装在插件里。
+3. **证据驱动**：每个判定都可以追溯到「命令 + 原始输出/指标 + 阈值 + 规则来源」。
+4. **可预期失败**：前置条件不满足、依赖缺失、节点失联必须在启动压测前或检查内明确失败，绝不静默通过。
+5. **最小侵入与安全**：非破坏性优先（v1 不写盘）；压测必须 `--yes`；默认只监听 `127.0.0.1`；不落盘敏感信息。
+6. **面向演进**：首版只实现 CPU/内存检查，但场景、评判、状态、API、多节点模型都为磁盘/网络/RDMA 预留。
+7. **纯 Go 优先**：核心逻辑不依赖系统 shell 特性（远程命令通过 SSH exec 传递），便于跨发行版。
+
+---
+
+## 2. 系统上下文
+
+```
+                    ┌──────────────────────────────┐
+   engineer ──────► │ snc (control node, local)    │
+   (terminal)       │  CLI / TUI / API / Web       │
+   browser ───────► │  ┌────────────────────────┐  │
+   (Basic Auth)     │  │ runner / state / report│  │
+                    │  └───────────┬────────────┘  │
+                    └──────────────┼───────────────┘
+                                   │ SSH (x/crypto/ssh, key auth)
+                   ┌───────────────┼────────────────┐
+                   ▼               ▼                ▼
+             ┌───────────┐   ┌───────────┐    ┌───────────┐
+             │ node-01   │   │ node-02   │ …  │ node-N    │
+             │ (control, │   │ snc copy  │    │ snc copy  │
+             │  local)   │   │ stress-ng │    │ stress-ng │
+             └───────────┘   └───────────┘    └───────────┘
+
+   Dependencies:   GitHub Release assets (precompiled static tools)
+                   └─ fallback: apt (Ubuntu) / dnf + EPEL (RHEL family)
+                   (through HTTP_PROXY / HTTPS_PROXY if set)
+```
+
+- 控制节点既是编排者也是被检节点：本地执行直接 `os/exec`，远端节点经 SSH 执行。
+- `snc` 二进制由控制节点分发给远端节点（同一版本），保证行为一致。
+
+---
+
+## 3. 代码结构（`pkg/`，D-01）
+
+```
+server-node-checker/
+├── cmd/
+│   └── snc/main.go            # 入口：仅调用 pkg/app
+├── pkg/
+│   ├── app/                   # 装配与生命周期（依赖注入、启动顺序、信号处理）
+│   ├── cli/                   # cobra 命令与参数解析、帮助文本、参数校验
+│   ├── plugin/                # 插件契约、注册表、宿主接口、一致性测试辅助
+│   ├── criteria/              # 指标规则引擎、规则合并与来源标注
+│   ├── scenario/              # 场景加载/校验、搜索路径解析、场景仓库拉取（不再内嵌场景）
+│   ├── runner/                # 运行编排、预检、调度、检查执行、取消与清理
+│   ├── state/                 # Run/Check/Node 状态模型、快照、事件总线
+│   ├── node/                  # 执行器抽象：local / ssh / 二进制分发 / sudo
+│   ├── deps/                  # 依赖探测、GitHub 资产下载、apt/dnf 安装、代理
+│   ├── report/                # JSON 报告、终端摘要、退出码映射
+│   ├── tui/                   # bubbletea 界面
+│   ├── api/                   # HTTP server、Basic Auth、SSE、/api/v1/*
+│   ├── web/                   # go:embed 的静态单页（构建产物）
+│   └── version/               # 版本、提交号、构建时间（ldflags 注入）
+├── plugins/
+│   ├── cpu/                   # CPU 检查插件
+│   ├── memory/                # 内存检查插件
+│   └── example/               # 第三方插件示例（协议演示）
+├── tests/fixtures/scenarios/  # 单测/e2e 用场景与评判样例（与独立场景仓库同结构）
+│   └── ceph/{scenario.yaml, criteria-default.yaml}
+├── design/demo/               # 前端视觉 Demo（评审基线）
+├── docs/
+│   ├── product/               # 需求分析、澄清
+│   ├── architecture/          # 架构、ADR、契约（G2 冻结）
+│   └── qa/                    # 测试策略与 QA 结论
+├── deploy/                    # 构建脚本、Docker/OrbStack 测试环境、release 脚本
+├── tests/e2e/                 # OrbStack 集成测试脚本
+└── .github/workflows/         # CI / Release / Tools build
+```
+
+> `internal/` 不再使用；所有内部实现位于 `pkg/`。`plugins/` 为插件实现目录，按硬件类别分包。
+> **场景（scenario + 默认 criteria）维护在独立 GitHub 仓库 `server-node-scenarios`**（D-22 / P-17），不放入本仓库、不内嵌进二进制；本仓库仅在 `tests/fixtures/scenarios/` 放测试用样例。
+
+---
+
+## 4. 核心领域模型与插件协议
+
+### 4.1 插件协议（`pkg/plugin`，G2 冻结为 v1）
+
+```go
+package plugin
+
+type Profile string // "fast" | "durable"
+
+type Requirement struct {
+    Tool       string   // 如 "stress-ng"
+    MinVersion string   // 如 "0.15.0"
+    Platforms  []string // "linux/amd64","linux/arm64"
+}
+
+type Progress struct {
+    Percent  float64             // 0..100
+    Message  string              // 如 "cpu stress running"
+    Metrics  map[string]float64  // 即时指标（cpu_busy_percent 等）
+    Evidence []Evidence          // 可选中间证据
+}
+
+type Env struct {
+    Node     NodeRef        // 节点名、地址、角色
+    Exec     Executor       // 远程/本地执行器（见 §6）
+    Profile  Profile
+    Duration time.Duration  // 本检查生效时长
+    Options  map[string]any // 场景/CLI 传入的插件选项
+    Report   func(Progress) // 进度回调（线程安全，写入 state）
+    Logf     func(format string, args ...any)
+}
+
+type Data struct {            // Collect 输出
+    Metrics  map[string]float64 // 如 cpu_busy_percent, compute_errors, cpu_cores
+    Labels   map[string]string  // 如 cpu_model, stress_ng_version
+    Evidence []Evidence         // 命令、退出码、输出摘要、采样序列
+}
+
+type Finding struct {         // Analyze 输出（单条规则命中）
+    Metric   string
+    Actual   string
+    Expected string
+    Verdict  Verdict // PASS / WARN / FAIL / ERROR / SKIP
+    RuleFrom string  // plugin | scenario | user
+    Message  string
+}
+
+type Verdict string
+
+const (
+    VerdictPass  Verdict = "PASS"
+    VerdictWarn  Verdict = "WARN"
+    VerdictFail  Verdict = "FAIL"
+    VerdictError Verdict = "ERROR"
+    VerdictSkip  Verdict = "SKIP"
+)
+
+type Plugin interface {
+    Descriptor() Descriptor
+    Collect(ctx context.Context, env *Env) (Data, error)
+    Analyze(ctx context.Context, data Data, c criteria.Criteria) ([]Finding, error)
+    Judge(ctx context.Context, findings []Finding, c criteria.Criteria) (Verdict, error)
+}
+```
+
+- `Descriptor` 包含：`Name`、`Category`（dmi/cpu/memory/sysdisk/datadisk/ethernet/rdma…）、`Version`、`Description`、`Requirements`、`Defaults map[Profile]ProfileSpec`（默认时长、默认选项、默认规则）、`Order`（检查顺序）。
+- 注册：`plugin.Register(func() Plugin { return &CPU{} })`，由 `cmd/snc/main.go` 以空导入方式引入 `plugins/*`。
+- 通用实现：`plugin.Base` 提供基于 `criteria.Rules` 的默认 `Analyze`/`Judge`，插件可只实现 `Collect`；需要特殊逻辑的插件可覆写 `Analyze`/`Judge`。
+- 判定汇总规则：`Judge` 返回检查项结论；建议优先级 `ERROR > FAIL > WARN > PASS`（SKIP 仅在无有效数据且显式跳过时使用）。
+- 一致性测试：`pkg/plugin/plugintest` 提供 `Conformance(t, plugin)`，验证 Descriptor 完整、Collect 可在超时内返回、Analyze/Judge 对空数据/缺指标行为正确、不 panic。
+
+### 4.2 插件生命周期
+
+```
+Collect(ctx, env) ──► Data{Metrics, Labels, Evidence}
+        │  (长耗时；周期性 env.Report(Progress))
+        ▼
+Analyze(ctx, data, criteria) ──► []Finding（每条对应一条规则）
+        │
+        ▼
+Judge(ctx, findings, criteria) ──► Verdict
+        │
+        ▼
+runner 汇总为 CheckResult（节点级 + 检查项级），写入 state
+```
+
+- 同一检查项在**所有节点并发**执行各自的 `Collect/Analyze/Judge`；检查项之间**串行**。
+- 单节点失败不阻塞其他节点完成：等待全部节点返回或超时后汇总；任何节点 ERROR/FAIL 都会反映到检查项结论。
+- ctx 取消：runner 取消检查 ctx → 插件停止子进程 → executor 发送 TERM/KILL 并清理；插件需保证 `Collect` 尊重 ctx。
+
+---
+
+## 5. 状态模型、状态机与事件
+
+### 5.1 状态机
+
+```
+Run:    pending ─► running ─► completed(verdict) | aborted
+Check:  pending ─► running ─► passed | failed | warn | error | skipped
+Node×Check: pending ─► running ─► passed | failed | warn | error | skipped
+```
+
+- `Run.status`：`running`（结束前）→ `passed` / `failed`（存在 FAIL）→ 异常时 `aborted`（退出码 2）。
+- `Check.status`：节点级结论聚合；节点级 `error`（失联/无法执行）会使检查项为 `error`，运行总体视为不通过/异常由 runner 判定。
+- `state.Run` 持有不可变快照生成器：每次更新 `seq++`，发布事件；订阅者（TUI、API SSE、report）读取快照。
+
+### 5.2 状态快照（`GET /api/v1/status`，schemaVersion "1"）
+
+```json
+{
+  "schemaVersion": "1",
+  "runId": "20261225-100000-7c1e",
+  "scenario": "ceph",
+  "profile": "fast",
+  "status": "running",
+  "startedAt": "2026-12-25T10:00:00+08:00",
+  "updatedAt": "2026-12-25T10:31:00+08:00",
+  "finishedAt": null,
+  "elapsedSeconds": 1860,
+  "summary": {
+    "totalChecks": 3,
+    "passed": 1,
+    "failed": 0,
+    "running": 1,
+    "pending": 1,
+    "error": 0,
+    "skipped": 0,
+    "computeErrors": 0,
+    "overallProgress": 0.46
+  },
+  "currentCheck": "cpu",
+  "nodes": [
+    {
+      "name": "snc-01",
+      "address": "10.24.8.11",
+      "role": "control",
+      "reachable": true,
+      "status": "passed"
+    },
+    {
+      "name": "snc-02",
+      "address": "10.24.8.12",
+      "role": "worker",
+      "reachable": true,
+      "status": "running"
+    }
+  ],
+  "checks": [
+    {
+      "id": "connectivity",
+      "name": "Node Connectivity",
+      "category": "preflight",
+      "status": "passed",
+      "startedAt": "2026-12-25T10:00:00+08:00",
+      "finishedAt": "2026-12-25T10:00:02+08:00",
+      "durationSeconds": 2,
+      "progress": 1,
+      "nodes": {
+        "snc-01": {"status": "passed", "message": "SSH key auth OK (control, local)", "metrics": {}},
+        "snc-02": {"status": "passed", "message": "SSH key auth OK; sudo OK (passwordless)", "metrics": {}}
+      },
+      "findings": []
+    },
+    {
+      "id": "cpu",
+      "name": "CPU Stress",
+      "category": "cpu",
+      "status": "running",
+      "startedAt": "2026-12-25T10:00:03+08:00",
+      "finishedAt": null,
+      "durationSeconds": 3600,
+      "progress": 0.51,
+      "method": "stress-ng --cpu 0 --cpu-method all --metrics-brief --timeout 1h",
+      "nodes": {
+        "snc-01": {
+          "status": "running",
+          "progress": 0.51,
+          "elapsedSeconds": 1836,
+          "remainingSeconds": 1764,
+          "message": "CPU stress running",
+          "metrics": {"cpu_busy_percent": 99.8, "compute_errors": 0, "workers": 64},
+          "evidence": []
+        }
+      },
+      "findings": []
+    }
+  ]
+}
+```
+
+- 完整 schema（字段类型、必填项、枚举）在 G2 以 `docs/architecture/schemas/status.schema.json` 冻结。
+- 状态更新频率：进度每 ≤1s 更新；采样指标每 2s（可配）；事件带 `seq` 单调递增。
+
+### 5.3 事件（`GET /api/v1/events`，SSE）
+
+```
+event: state
+id: 17
+data: {"seq":17,"type":"check.progress","check":"cpu","node":"snc-02","progress":0.63,...}
+```
+
+- 事件类型：`run.started`、`check.started`、`check.progress`、`check.finished`、`run.finished`、`log`。
+- 每 15s 发送 `: heartbeat` 注释行；客户端断线重连可用 `Last-Event-ID` 从 seq 续传（服务端保留最近 N 条事件环形缓冲）。前端同时提供轮询 `/api/v1/status` 作为降级。
+- Basic Auth 凭据在浏览器端由登录后 `sessionStorage` 保存并置于 `Authorization` 头（fetch）；SSE 通过 fetch 流式读取（EventSource 不支持自定义头）。
+
+### 5.4 持久化
+
+- 运行目录（临时，可选 `--work-dir`）保存 `run.json` 快照（周期性原子写）与 `events.jsonl`，供报告生成与排障；进程退出后保留运行日志/报告，临时运行目录默认清理（`--keep-work-dir` 保留）。
+- 远端节点上的 `snc` 副本与临时文件在结束时清理。
+
+---
+
+## 6. 多节点执行模型（`pkg/node`、`pkg/runner`）
+
+### 6.1 节点解析
+
+- 节点清单**只通过 `--config nodes.yaml` 提供**（D-32：`-N` 已去掉）；条目为 IP 或主机名，可选 `user@host` 形式（P-15），`name` 缺省取地址。
+- 未给 `--config` 时：仅控制节点（本地单节点，D-32）。
+- 控制节点自动加入清单（`role: control`）：清单中标记 `role: control` 的条目本地执行（LocalExecutor），未标记时自动把本机以 `hostname` 加入并去重。
+- 校验：空清单、重复节点、非法地址 → 参数错误（退出码 2）。
+
+### 6.2 Executor 抽象
+
+```go
+package node
+
+type Executor interface {
+    Name() string
+    Run(ctx context.Context, argv []string, opts RunOptions) (Result, error)
+    Start(ctx context.Context, argv []string, opts RunOptions, onLine func(string)) (Handle, error)
+    Copy(ctx context.Context, localPath, remotePath string, mode fs.FileMode) error
+    Close() error
+}
+
+type Result struct {
+    ExitCode int
+    Stdout   string
+    Stderr   string
+    Duration time.Duration
+}
+```
+
+- `LocalExecutor`：`os/exec` 直接运行（控制节点自身）。
+- `SSHExecutor`：基于 `golang.org/x/crypto/ssh`；每个节点一条持久连接（复用），命令走新 session；支持 `SSH_AUTH_SOCK` agent 与 `--ssh-key`（默认尝试 `~/.ssh/id_ed25519`、`id_rsa`、`id_ecdsa`）；主机密钥校验默认 `accept-new`（首次记录到 `~/.ssh/known_hosts`，不一致即失败），可设 `strict`；`--ssh-user`（默认 root 或 `$USER`）、`--ssh-port`（默认 22）。**v1 不解析 `~/.ssh/config` 的 Host 别名**（作为已知限制记录；需要时用 `user@host` 与显式参数）。
+- **sudo**（D-26）：非 root 用户执行时，`Executor` 在需要特权的命令前自动加 `sudo -n`；`RunOptions{Sudo: bool}` 明确标记。所有命令以 argv 形式传递，避免拼接 shell。
+- **sudo 交互密码**（D-26）：预检先试 `sudo -n true`；失败且 stdin 为终端时，通过 TUI/终端提示输入密码（关闭回显、仅存进程内存；可选「对全部节点使用同一密码」）。凭据用 `sudo -S -p '' -v` 校验（密码经 SSH session stdin 传入，一次一行），缓存后（sudo 时间戳）后续特权命令仍用 `sudo -n` 执行；密码不进入 argv、环境变量、日志、报告或历史文件。非交互环境（无 TTY/CI）不提示，直接 FAIL 并提示配置 NOPASSWD。
+- **分发**：预检通过后用 `Copy` 将当前可执行文件（或 `--binary` 指定）写入远端 `/tmp/snc-<version>-<runId>/snc`（目录 0700，文件 0755），并校验 sha256；`snc` 内 `--target` 指定节点时直接“发命令”即可（远程不重新编排）。
+- **清理**：每个远端进程启动时使用独立进程组（`setsid` 或 `SysProcAttr` 等价实现）；取消时 `kill -TERM -<pgid>`，宽限 5s 后 `kill -KILL`；运行结束删除临时目录。`snc` 自身收到 SIGINT/SIGTERM 也执行同一清理流程。
+- 断开处理：SSH 连接中断视为该节点检查 ERROR（不重连重试长时压测；仅对预检/短命令做有限重试）。
+
+### 6.3 运行流程（顺序）
+
+```
+1. 解析参数 → 加载场景（内置/文件）→ 合并评判（插件默认 < 场景 < 用户）
+2. 校验 --yes（压测类检查必需）；构建 RunPlan（节点、检查项、时长、命令、依赖）
+3. 初始化 state、TUI（若 TTY）、API/Web（若 --web，启动前先鉴权配置）
+4. Preflight 检查项（Node Connectivity） :
+      a. 逐节点 SSH 密钥认证（失败 → 该项 FAIL，终止，退出码 2）
+      b. root? 否则 sudo -n true；失败且 stdin 为 TTY → 提示输入 sudo 密码（掩码、仅内存、可复用到全部节点），
+         经 `sudo -S -p '' -v`（密码走 SSH stdin）验证并缓存；非交互 → FAIL 并提示 NOPASSWD；
+         验证失败 → FAIL，终止
+      c. 分发 snc 并校验；控制节点本地校验
+      d. 依赖检测：缺失且未允许安装 → 失败并提示 `snc deps check/install`
+5. 对每个启用的检查项（按场景顺序，串行）:
+      a. state: check running（各节点 running）
+      b. 所有节点并发: plugin.Collect → Analyze → Judge（进度/指标/证据实时写入 state）
+      c. 汇总节点结果 → 检查项状态；state: check finished
+6. 汇总：全部 PASS/WARN → 退出码 0；存在 FAIL → 1；存在 ERROR/中断 → 2
+7. 生成 JSON 报告、终端摘要；Web 保持（直到 Ctrl-C，提案 P-05）；退出
+```
+
+- 取消：SIGINT/SIGTERM → cancel ctx → 清理远端进程 → 写部分报告（含 cancelled 状态）→ 退出码 2。
+- 压测期间 `--web` 与 TUI 并发安全读取快照。
+- 退出码映射在 `pkg/report` 单点实现，TUI/Web 的「结论」与进程退出码来自同一 RunResult。
+
+### 6.4 预留：网络/RDMA 调度模型（v2）
+
+- 场景中声明 `ethernet` / `rdma` 检查项与参数（端口、网卡、每节点 RDMA 设备列表）。
+- 调度器为全互连生成有序节点对 `[(i,j) for i in nodes for j in nodes, i != j]`，**串行**执行：服务端启动 → 客户端打流 → 收集 → 停止；其他节点空闲。
+- 状态模型以 `nodes.<name>` 与 `pairs` 维度表达；评判矩阵化。
+
+---
+
+## 7. 场景与评判
+
+### 7.1 场景 YAML（独立场景仓库 `server-node-scenarios` 中的 `scenarios/ceph/scenario.yaml` 示例）
+
+```yaml
+apiVersion: snc/v1
+kind: Scenario
+metadata:
+  name: ceph
+  version: 1.0.0
+  description: Ceph storage node pre-deployment hardware check
+  minSncVersion: v0.1.0
+spec:
+  defaultProfile: fast
+  profiles:
+    fast:    { defaultDuration: 1h }
+    durable: { defaultDuration: 24h }
+  checks:
+    - name: connectivity
+      plugin: connectivity          # 框架内置（SSH/sudo/分发）
+      enabled: true
+    - name: cpu
+      plugin: cpu
+      enabled: true
+      profiles:
+        fast:    { duration: 1h }
+        durable: { duration: 24h }
+    - name: memory
+      plugin: memory
+      enabled: true
+      options:
+        targetPercent: 90
+      profiles:
+        fast:    { duration: 1h }
+        durable: { duration: 24h }
+    # ---- planned for v2 (disabled in v1) ----
+    - name: system-disk
+      plugin: sysdisk
+      enabled: false
+    - name: data-disk
+      plugin: datadisk
+      enabled: false
+    - name: ethernet
+      plugin: ethernet
+      enabled: false
+      options:
+        tool: iperf2
+        port: 5001
+        mode: full-mesh-serial
+    # rdma reserved: options.devices: {node-a: [mlx5_0], ...}
+```
+
+- 场景仓库结构：`catalog.yaml`（场景索引：name / version / description / minSncVersion / path）+ `scenarios/<name>/scenario.yaml` + `criteria-default.yaml` + `README.md`（详见 `cli-reference.md` §8）。默认仓库 `github.com/taylor840326/server-node-scenarios`，`SNC_SCENARIO_REPO` 可覆盖。
+- 场景加载（无内置场景）：含 `/` 或 `.yaml` 视为文件路径；否则按顺序解析 `--scenario-dir` → `$SNC_SCENARIO_DIR` → `./scenarios` → `~/.config/snc/scenarios`（`snc scenarios pull` 默认目标）。加载后做 schema 校验（未知字段报错）与 `minSncVersion` 校验。
+- **场景 → 插件 → 依赖**：场景 `checks[].plugin` 只引用插件名；插件（编译进二进制的 `pkg/plugin` 注册表）通过 `Descriptor` 声明依赖；`snc deps check|install --scenario <name>` 即按此链推导依赖清单，`deps` 不区分 profile。
+- `enabled: false` 的检查项在状态快照中**不出现**，避免误导进度与统计；计划项在文档/场景参考中说明。
+
+### 7.2 评判 YAML（场景仓库中的 `scenarios/ceph/criteria-default.yaml` 示例）
+
+```yaml
+apiVersion: snc/v1
+kind: Criteria
+metadata:
+  name: ceph-default
+spec:
+  checks:
+    cpu:
+      rules:
+        - metric: compute_errors
+          op: "=="
+          value: 0
+          severity: fail
+        - metric: cpu_busy_percent
+          op: ">="
+          value: 95
+          severity: warn
+        - metric: exit_code
+          op: "=="
+          value: 0
+          severity: fail
+      missing: error            # 必需指标缺失时判定 ERROR
+    memory:
+      rules:
+        - metric: compute_errors
+          op: "=="
+          value: 0
+          severity: fail
+        - metric: peak_mem_percent
+          op: ">="
+          value: 90
+          severity: fail
+        - metric: oom_events
+          op: "=="
+          value: 0
+          severity: fail
+      missing: error
+```
+
+### 7.3 规则引擎（`pkg/criteria`）
+
+- 结构：`Criteria.Checks[checkID].Rules []Rule{Metric, Op, Value, Values, Severity, Message, Unit}`；操作符 `== != > >= < <= in not_in between`。
+- 合并：起点是插件内置默认规则 → 场景 `criteria` 段覆盖（按 metric 键）→ 用户 `--criteria` 覆盖；每条结果 `RuleFrom` 记录来源；同一 metric 多规则按 severity 聚合。
+- 判定：每条规则产生 Finding；聚合 `ERROR > FAIL > WARN > PASS`；未配置规则的指标仅记录不参与判定（除非插件自定义 Judge）。
+- 缺失指标：`missing: error`（默认）；可设 `warn` / `ignore`。
+- 规则引擎输出纯数据（`[]Finding`），报告与 UI 直接复用。
+
+### 7.4 首版检查项定义（提案，需 hardware-engineer 在 OrbStack 实测验证后冻结）
+
+| 检查项 | Collect | Analyze/Judge（默认规则） |
+|---|---|---|
+| connectivity | SSH 密钥认证 + sudo（免密 `sudo -n` 或交互密码 `sudo -S -v`）+ 分发校验（每节点） | 任一节点失败 → FAIL（运行终止） |
+| cpu | 每节点：`stress-ng --cpu 0 --cpu-method all --metrics-brief --timeout <dur>`；采样 `/proc/stat`；解析退出码/输出中的失败计数 | `exit_code == 0`；`compute_errors == 0`；`cpu_busy_percent >= 95`（WARN）；`duration_sec == expected` |
+| memory | 每节点：`stress-ng --vm <workers> --vm-bytes 90% --vm-keep --vm-method all --metrics-brief --timeout <dur>`（具体百分比语义与 worker 数需实测）；采样 `/proc/meminfo` 与 stress-ng 进程 RSS | `exit_code == 0`；`compute_errors == 0`；`peak_mem_percent >= 90`（FAIL 阈值，或按实测校准）；`oom_events == 0` |
+
+> 说明：`stress-ng` 的百分比语义、错误计数输出格式与退出码在不同版本间有差异，G3 先做版本探测与命令校准（预计 0.17/0.18 系列），并将校准结果写入插件默认 criteria 与文档。
+
+---
+
+## 8. 状态 API 与 Web（`pkg/api`、`pkg/web`）
+
+### 8.1 HTTP 服务
+
+- 启用：`--web`；默认监听 `127.0.0.1:8787`（`--web-addr` 可改）。`--web-addr 0.0.0.0:8787` 由用户显式承担暴露风险。
+- 鉴权：HTTP Basic Auth；用户名 `--web-user`（默认 `admin`），密码 `--web-password` 或 `SNC_WEB_PASSWORD`，否则启动时生成随机密码（16 字符）并打印一次（不写入报告/日志文件）；比较使用 `subtle.ConstantTimeCompare`。`/api/v1/healthz` 免鉴权。
+- 路由：
+  - `GET /`、`GET /assets/*` — 内嵌静态单页
+  - `GET /api/v1/status` — 快照
+  - `GET /api/v1/events` — SSE 事件流
+  - `GET /api/v1/healthz` — 存活
+  - `GET /api/v1/report` — 结束后可下载 JSON 报告（可选，G2 定）
+- 响应头：`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'`。
+- 服务器优雅关闭：随 run 结束保持（直到 Ctrl-C）或 `--web-exit-on-finish`（G2 决定，默认按 P-05 保持）。
+
+### 8.2 单页 Web（视觉基线：`design/demo/index.html`）
+
+- 纯静态资源（HTML/CSS/JS，原生 ES 模块，无框架 CDN），由 `go:embed` 嵌入 `snc`；前端直接消费 `/api/v1/status` + `/api/v1/events`，**与 Demo 使用同一套数据结构与视觉语言**。
+- 页面结构：
+  - 顶栏：品牌、run 元信息（scenario、profile）、连接状态、导出 JSON；
+  - 概览：总进度环、检查项完成数、节点在线数、计算错误数、已用/剩余时间；
+  - 场景覆盖条：当前场景检查项（v1 启用 CPU/内存；计划项标记 Planned）；
+  - 左侧节点卡片：节点名/地址/角色/CPU/内存/当前状态与进度；
+  - 主区：检查项列表（方法、profile、节点、状态、耗时）+ 当前检查项详情（命令、进度条、指标块、每节点进度）；
+  - 右栏：活动日志、运行信息；
+  - 结束态：结论横幅（ALL CHECKS PASSED / FAILED / ERROR）、健康分、导出报告入口；
+  - 登录：浏览器原生 Basic Auth 弹窗或页面内登录框（G2 定）。
+- 可访问性：颜色不是唯一状态标识（图标 + 文案）；`prefers-reduced-motion` 降级；响应式（≥1280 三栏、<1100 两栏、<760 单栏）。
+- Demo 中的数值为演示用模拟数据；交互（暂停、快进、模式切换、导出）仅用于评审视觉与信息架构，不代表最终功能范围。
+
+### 8.3 TUI（`pkg/tui`）
+
+- `bubbletea` + `lipgloss`；英文界面；多色状态（PASS 绿 / FAIL 红 / WARN 黄 / RUNNING 蓝青 / PENDING 灰）。
+- 视图：Header（run/scenario/profile/时长）→ 总进度条 → 当前检查项（命令、进度、计时）→ 节点状态表 → 检查项结果表 → 底部事件/错误行。
+- 按键：`q`/Ctrl-C 取消（需确认）、`l` 切换日志、`?` 帮助。非 TTY 环境：逐行纯文本输出（带状态前缀），保持可管道化。
+- 与 Web/API 共用 `state` 事件订阅；TUI 不阻塞 runner。
+
+---
+
+## 9. 依赖管理与工具分发（`pkg/deps`）
+
+### 9.1 依赖清单
+
+- 插件通过 `Descriptor.Dependencies` 声明工具；内置清单 `tools/manifest.json`（嵌入或随仓库）记录：工具名、版本、`linux/amd64`、`linux/arm64` 的 GitHub Release 资产名、sha256、apt 包名、dnf 包名、EPEL 要求。
+- **依赖集合来源（D-23）**：`--scenario <name>` → 场景 YAML → `checks[]` 中 `enabled: true` 的项 → `plugin` 字段得到插件名列表 → 内置插件注册表 → 合并各插件声明的依赖（同名工具取最高最低版本）→ 在目标节点探测。未知插件或未知场景 → 退出 2 并提示 `snc plugins list`。依赖与 `--profile` 无关，`deps` 不提供 `--profile`；`connectivity` 预检插件无外部依赖。
+- 探测：远端 `command -v <tool>` + `<tool> --version`（`stress-ng --version`）；缓存每节点探测结果；`--json` 输出结构化结果。
+- 命令（节点范围同 `snc check`：`--config nodes.yaml` / 控制节点自动加入并去重；未给 `--config` 时仅控制节点；`deps` 不带 `--profile`，`install` 必须 `--yes`——D-32、D-35）：
+  - `snc deps check --scenario ceph --config nodes.yaml`（只读；退出码 0/1/2）
+  - `snc deps install --scenario ceph --config nodes.yaml --yes`（默认 `/usr/local/bin`，`--install-dir` 可改；`--dry-run` / `--force` / `--deps-source auto|github|apt|dnf`）
+
+### 9.2 安装策略
+
+```
+1. 若 tools/manifest.json 有适合 linux/<arch> 的 GitHub Release 资产：
+    下载 → 校验 sha256 → 解压（如压缩）→ 原子安装到 <install-dir>/<tool> → 版本校验
+2. 否则（或 --source apt|dnf 强制）：按发行版回退
+   Ubuntu: sudo env DEBIAN_FRONTEND=noninteractive HTTP_PROXY=... HTTPS_PROXY=... apt-get update? (默认不 update，可按需) && apt-get install -y <pkg>
+   RHEL/CentOS/Rocky: 必要时 sudo ... dnf install -y epel-release；sudo ... dnf install -y <pkg>
+3. 失败：清晰错误（网络/代理/包不存在/权限），不静默。
+```
+
+- 代理：Go 下载使用 `http.ProxyFromEnvironment`（读取 `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`，大小写兼容）；调用 apt/dnf 时显式把 `HTTP_PROXY`/`HTTPS_PROXY`/`http_proxy`/`https_proxy`/`NO_PROXY` 通过 `sudo env KEY=VALUE ...` 传入（避免 sudo 清环境）。
+- 安全：sha256 必校验；下载走 HTTPS；临时文件 0600/0700；原子替换；打印将执行的命令；`--dry-run` 仅打印；`--force` 重装。
+- 版本策略：manifest 固定版本；`snc deps install` 默认不升级已满足最低版本的节点安装。
+- 默认路径：`/usr/local/bin`（D-12 用户要求）。
+
+### 9.3 工具构建与 GitHub 托管
+
+- 仓库 `server-node-checker`（GitHub 账号 `taylor840326`）：
+  - `ci.yml`：`golangci-lint`、`go test ./... -race`、`go build`（linux/amd64、linux/arm64，`CGO_ENABLED=0`）、schema 校验、前端资源构建检查。
+  - `release.yml`：tag `v*` 触发，构建 `snc-linux-amd64`、`snc-linux-arm64`，生成 `SHA256SUMS`，创建 GitHub Release。
+  - `tools-release.yml`（手动触发）：在 GitHub 托管 runner（`ubuntu-latest`、`ubuntu-24.04-arm`）上构建静态工具（如 stress-ng），上传资产 + `manifest.json` 到 tools release；纯静态构建失败的工具标记为 apt/dnf-only。
+- arm64 runner：GitHub 托管 `ubuntu-24.04-arm` 可用性在 G2 前验证；若不可用，用 `ubuntu-latest` 交叉编译（必要时 QEMU 验证）。
+- stress-ng 静态构建风险：需在容器内静态链接（musl 或 glibc-static），逐项裁剪可选库；若受限，则工具发布仅提供 x86_64 静态包，arm64 走 apt/dnf（Ubuntu arm64 官方源有 stress-ng）。该风险登记见 §13。
+
+---
+
+## 10. 安全设计
+
+| 面向 | 措施 |
+|---|---|
+| SSH | 仅公钥认证；主机密钥校验（`accept-new`/`strict`）；不复用用户明文密码；不修改用户 SSH 配置 |
+| 权限 | 预检显式验证 `sudo -n`（或交互输入密码后 `sudo -S -p '' -v` 验证并缓存）；最小特权（仅压测/安装命令用 sudo）；不以 root 身份运行 `snc` 本身也可（root 直接执行） |
+| sudo 密码（D-26） | 仅存进程内存；经 SSH stdin 传给 `sudo -S -p ''`；关闭回显；不写入 argv / 环境变量 / 日志 / 报告 / 历史；非交互环境不回退；不使用命令行参数传密码 |
+| 命令执行 | argv 数组传参，不拼接 shell 字符串；远端临时目录 0700；二进制 sha256 校验 |
+| Web/API | 默认 127.0.0.1；Basic Auth 常量时间比较；安全响应头；无外链资源；密码不写日志/报告 |
+| 数据 | 报告不含密码/密钥；日志脱敏；崩溃不泄漏环境变量 |
+| 误操作 | 压测需 `--yes`；v1 不写盘；默认保守参数；Ctrl-C 清理远端进程 |
+| 供应链 | 工具资产 sha256 固定；GitHub Release 资产来源唯一；CI 权限最小化（`permissions` 显式） |
+
+---
+
+## 11. 错误处理、日志与退出码
+
+- 错误分层：
+  - **Usage/Config**：参数、场景/criteria 解析失败 → 退出码 2，立即退出并打印用法提示；
+  - **Preflight**：SSH 认证、sudo、分发、依赖缺失 → 检查项 FAIL/ERROR，终止，退出码 2；
+  - **Check**：插件返回 FAIL（不通过）→ 退出码 1；返回 error（执行异常/失联/超时）→ 退出码 2；
+  - **Interrupt**：SIGINT/SIGTERM → 清理后写部分报告，退出码 2（或 130，G2 定）；
+- 日志：结构化（zerolog/slog 可选，倾向 `log/slog` 标准库减少依赖）；`--log-file` 可选；终端日志与 TUI 分离（TUI 打开时日志写文件/事件流，不破坏界面）。
+- 错误信息要求：指出节点、命令、原因、建议动作（例如缺少 stress-ng 时给出 `snc deps install ...` 与 `--install-deps --yes` 提示）。
+- 所有返回错误都带上下文（`fmt.Errorf("node %s: %w", ...)`）；不 panic（插件 panic 在 runner 中 recover 并转为 ERROR）。
+
+---
+
+## 12. 测试策略
+
+| 层级 | 方式 | 覆盖 |
+|---|---|---|
+| 单元测试 | `go test ./...`；纯 Go，无外部工具 | criteria 规则引擎（操作符/合并/缺失）、scenario/criteria 解析与校验、state 快照与事件、plugin Conformance、report schema 与退出码、deps 版本解析、node argv 构造/sudo 前缀 |
+| 结果解析测试 | 固定样本 stdout/stderr（stress-ng 不同版本输出） | 错误计数解析、metrics 解析 |
+| HTTP 测试 | `httptest` | Basic Auth 401/200、状态快照、SSE 事件、安全头 |
+| 前端测试 | 构建期 schema 校验（demo 与 status schema 对齐）；手工浏览器验证 | 登录、实时刷新、结束态、响应式 |
+| 集成（OrbStack） | `tests/e2e/` 脚本：创建 2–3 台 Linux 机器（Ubuntu 22.04/24.04/26.04、Rocky/CentOS 视情况），配置免密 SSH + sudo（含一台普通用户 sudo 需密码的节点），运行缩短时长（分钟级）的真实 `snc check` | SSH 预检（成功/失败/交互密码）、二进制分发、多节点 CPU/内存检查、取消清理、Web/API、依赖安装（apt）、退出码 |
+| CI | GitHub Actions | lint、单测（含 race）、交叉编译 amd64/arm64、schema 校验、e2e 单节点（ubuntu-latest） |
+| 发布验证 | 下载 Release 资产、sha256 校验、`file` 检查静态链接 | 双架构 |
+
+- 测试替身：`node.Executor` 的 fake（可注入延时、输出、失败、ctx 取消）用于框架/插件单测；stress-ng 通过真实工具在 e2e 验证。
+- 覆盖率目标：核心包 ≥ 70%（提案 P-12）。
+- 24h 档：通过超时缩短的同一代码路径验证；真实 24h 在交付说明中标注「未验证/待真机」。
+
+---
+
+## 13. 风险登记
+
+| 编号 | 风险 | 影响 | 缓解 |
+|---|---|---|---|
+| R-01 | stress-ng 的静态构建（musl/glibc）依赖裁剪复杂，arm64 静态包可能失败 | 依赖安装链受限 | 优先验证；失败则工具仓仅发布可用架构，其余走 apt/dnf（Ubuntu/RHEL 官方源均有） |
+| R-02 | stress-ng 内存 90% 语义与多 worker 叠加导致 OOM | 节点异常/误判 | G3 在 OrbStack 实测校准命令与 worker 数；保留内核余量；OOM 事件监控作为判定证据 |
+| R-03 | 「计算错误」的判定依赖 stress-ng 输出格式，不同版本不一致 | 误判 | 版本探测 + 样本解析测试 + 插件声明最低版本；证据原始输出存档 |
+| R-04 | 普通用户 `sudo` 需要密码（非 NOPASSWD） | 交互式运行可继续；非交互环境预检失败 | 交互密码输入（掩码、仅内存、可复用全部节点、经 stdin `sudo -S` 传递）；非交互环境给出配置 NOPASSWD 提示；e2e 覆盖交互成功与失败路径（D-26） |
+| R-05 | 24h 长时运行中的 SSH 抖动 | 节点 ERROR | 重连只用于状态查询；压测连接断则标 ERROR（不误判 PASS）；结论与证据可追溯 |
+| R-06 | 新发行版（Ubuntu 26.04、RHEL 10）上的包名/EPEL 可用性变化 | 安装失败 | 依赖安装做运行时探测与提示；e2e 矩阵覆盖；文档列出已知源 |
+| R-07 | 本机 OrbStack 为 arm64，amd64 集成验证需 QEMU 或 CI | 验证不完整 | 逻辑单测与交叉编译全覆盖；amd64 e2e 交给 GitHub Actions |
+| R-08 | GitHub 托管 arm64 runner 可用性/配额 | 构建失败 | G2 前验证；备选交叉编译 |
+| R-09 | 纯 Go SSH 不解析 `~/.ssh/config`，与用户习惯不一致 | 易用性 | 提供 `--ssh-user/--ssh-key/--ssh-port` 与 `user@host`；文档说明；后续版本可解析 config |
+| R-10 | Web Basic Auth 在明文 HTTP 下仅适合本机/可信网络 | 安全 | 默认仅 127.0.0.1；文档警告远程暴露需自行加 TLS 反代 |
+| R-11 | 24h 实时进度/SSE 长连接与浏览器内存 | 前端稳定性 | 事件环形缓冲、快照轮询降级、前端只保留最近 N 条日志 |
+| R-12 | 多节点 sudo 密码不同 / 密码输入在非交互会话中不可用 | 预检失败 | 提示逐节点输入或配置 NOPASSWD；非交互环境明确报错 |
+
+---
+
+## 14. 里程碑与阶段产出
+
+| 阶段 | 产出 | 状态 |
+|---|---|---|
+| G0 需求确认 | 需求分析（本仓库 `docs/product/requirements-analysis.md`）+ 前端 Demo + 用户确认 | **待评审** |
+| G1 架构评审 | 本文档 + ADR + 风险登记 + 用户确认 | **待评审** |
+| G2 契约冻结 | CLI 契约（`docs/architecture/cli-reference.md` 冻结）、插件协议 v1、场景/评判 schema、状态/API schema、错误码/退出码；契约文件 `x-status: frozen` | 未开始 |
+| G3 实现 | `pkg/` 框架、CPU/内存插件、TUI、API/Web、deps、报告、单测、OrbStack e2e | 未开始 |
+| G4 QA 签发 | 测试报告、覆盖率、e2e 记录、未验证项清单 | 未开始 |
+| G5 发布 | GitHub 仓库创建与推送、CI/Release、资产与校验和、README/使用文档 | 未开始 |
+
+> 关键决策记录（ADR 摘要，G2 前补全编号与正文）：
+> - ADR-001：`pkg/` 替代 `internal/`（用户要求 D-01）。
+> - ADR-002：插件编译期注册进单二进制 + 公开协议（D-07）。
+> - ADR-003：纯 Go SSH（`x/crypto/ssh`）而非调用系统 ssh，换取静态单二进制与可控清理；代价是不解析 `~/.ssh/config`。
+> - ADR-004：控制节点通过 SSH 编排，自身走 LocalExecutor（D-08/D-09）。
+> - ADR-005：运行状态以不可变快照 + 单调事件流对外（TUI/API/Web 共用）。
+> - ADR-006：评判采用「声明式规则引擎 + 插件可选自定义 Judge」，规则来源可追溯。
+> - ADR-007：依赖安装优先级「GitHub 预编译静态资产 → apt → dnf(EPEL)」。
+> - ADR-008：TUI 用 bubbletea/lipgloss；Web 用原生静态资源 + go:embed，无前端构建链也可维护。
+> - ADR-009：场景（含默认 criteria）维护在独立 GitHub 仓库 `server-node-scenarios`，`snc` 不内嵌场景，按搜索路径 / `scenarios pull` 获取（D-22）。
+> - ADR-010：`deps check|install` 以 `--scenario` 为入口，由场景的启用检查项 → 插件名 → 插件声明的依赖推导工具清单（D-23）。
+> - ADR-011：普通用户支持 sudo 交互密码（D-26）：密码仅存内存，经 SSH stdin 交给 `sudo -S -p '' -v` 验证并缓存，后续用 `sudo -n`；非交互环境不提示、直接 FAIL（原「不支持交互密码」提案作废）。
+> - ADR-012：节点清单只通过 `--config nodes.yaml` 提供（去掉 `-N`，D-32）；时长统一只用 `--duration`（D-34）；场景仓库公开并内置 pull/show（D-33）。
+
+---
+
+## 15. 待评审确认项（架构层面）
+
+**用户 2026-12-25 回复「没有问题」**，以下 1~7 项按本文档方案通过（G1 通过）：
+
+1. 插件协议接口形态（`Descriptor/Collect/Analyze/Judge`、`Progress`、`Env`）按本文档执行；v1 不提供插件自定义 CLI 参数。
+2. 接受「纯 Go SSH，不解析 `~/.ssh/config`」（R-09）。
+3. 状态快照/事件 schema 与 `/api/v1/*` 路由（`/status`、`/events`、`/healthz`）按本文档执行；不新增 `GET /api/v1/report`。
+4. 场景/评判 YAML 结构与规则优先级按本文档执行（场景改由独立仓库维护，D-22）。
+5. 依赖缺失默认报错 + `--install-deps --yes`、「GitHub 资产 → apt → dnf」顺序认可。
+6. 仓库 `server-node-checker` 同时承载源码与工具 Release 资产按提案执行。
+7. Demo 的视觉与信息架构无需在 G2 前调整。
+
+**并入的变更**：普通用户 sudo 交互密码（D-26，见 §5、§10、R-04、R-12、ADR-011）。
+
+**第二轮 CLI 确认（全部通过，详见需求分析 §10.2）**：
+
+8. 场景仓库 `server-node-scenarios` 为**公开**仓库；**内置** `scenarios list --remote` / `pull` / `show`（D-33）。
+9. 节点清单**只保留 `--config nodes.yaml`**，**去掉 `-N`**；未给节点来源时默认只查控制节点（D-32）。
+10. 时长**统一只用 `--duration`**（无按项时长覆盖）；`deps` 不带 `--profile`；`deps install` 需要 `--yes`；`check --install-deps` 保留（D-34、D-35）。
+11. ♦ 建议项未逐项否决 → 按保留处理（D-36）。
+12. 用户未单独表态、按提案执行：Go module `github.com/taylor840326/server-node-checker`、Apache-2.0；工具 Release 资产与源码同仓库；P-02/P-03 命令与判定细节（D-37）。
+
+> CLI 契约冻结版本：`cli-reference.md` **v1.0**。

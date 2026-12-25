@@ -1,0 +1,413 @@
+# server-node-checker (snc) 需求分析
+
+| 项目 | 内容 |
+|---|---|
+| 文档版本 | v0.4（G0 需求已确认，G2 CLI 契约已冻结） |
+| 日期 | 2026-12-25 |
+| 状态 | **G0 已通过**（用户 2026-12-25 逐条确认，见 §10）；CLI 契约 `cli-reference.md` v1.0 已冻结 |
+| 对应仓库 | `server-node-checker`（拟定，GitHub 账号 `taylor840326`） |
+| 相关产物 | 架构设计 `docs/architecture/architecture.md`；CLI 参数说明 `docs/architecture/cli-reference.md`；前端 Demo `design/demo/index.html` |
+
+> 标记约定：**【已确认】** = 用户 2026-12-25 逐条确认；**【提案】** = 本文提出的默认方案，需用户评审确认；**【v1】** = 首版范围；**【预留】** = 首版只保留设计/配置位，不实现。
+
+---
+
+## 1. 背景与目标
+
+### 1.1 背景
+
+服务器（尤其是 Ceph 存储节点）在部署上线前，需要确认硬件、内核、网络、存储等环境满足应用运行要求。现状是检查项分散、命令不统一、结果难追溯。需要一个 **ALL IN ONE** 的部署前硬件环境检查命令行工具：在控制节点上对其他节点发起检查，汇总展示进度与结果。
+
+### 1.2 产品目标
+
+1. 一个静态编译的 Linux 单二进制 `snc`，**框架 + 插件**结构；插件负责一类硬件检查项（采集 → 分析 → 判定）。
+2. 首版实现 **CPU 检查** 与 **内存检查**，每项支持 **快速验证（fast）** 与 **耐久验证（durable）** 两档，时长可定制。
+3. 首版内置 **Ceph 场景**（规划包含 CPU、内存、系统盘、数据盘、网络；v1 仅启用 CPU、内存）。
+4. 多节点：控制节点通过 SSH 编排，`snc` 由控制节点分发，**控制节点也参与检查**。
+5. 三种呈现方式：**多色终端 TUI**、**状态 API**、**单页 Web**（`--web` 显式开启，基础鉴权）；界面统一英文。
+6. 输出终端摘要 + JSON 报告，退出码 `0/1/2`。
+7. 提供外部依赖（stress-ng 等）的检测与安装能力：GitHub 预编译静态工具 + apt/dnf 回退，支持 `HTTP_PROXY`/`HTTPS_PROXY`，默认装到 `/usr/local/bin`。
+8. 面向 **Ubuntu 22.04/24.04/26.04**、**RHEL 8/9/10 + CentOS + Rocky**；**linux/amd64** 与 **linux/arm64**。
+
+### 1.3 非目标（v1 不做）
+
+- 不实现 DMI、系统盘、数据盘、以太网（iperf2）、RDMA（ib_send_bw/ib_write_bw）检查项；只在场景/配置 schema 中预留。
+- 不实现运行时动态加载外部插件（插件编译进单二进制；公开协议供第三方源码级接入）。
+- 不做 Web 端写操作/远程管理；不做用户体系（仅 Basic Auth）。
+- 不做长期常驻的监控/调度服务（`snc` 是一次性检查进程）。
+
+---
+
+## 2. 术语
+
+| 术语 | 定义 |
+|---|---|
+| 节点（Node） | 被检查的 Linux 主机；控制节点本身也是节点 |
+| 控制节点（Control node） | 运行 `snc` 的节点，通过 SSH 向其他节点分发二进制并下发命令 |
+| 场景（Scenario） | 一次检查的编排定义：启用哪些检查项、各检查的参数与默认 profile、默认评判 |
+| 检查项（Check item） | 面向一类硬件/环境的一组检查，例如 `cpu`、`memory`、`connectivity`；通常对应一个插件 |
+| Profile | 检查档位：`fast`（快速验证，默认 1h）或 `durable`（耐久验证，默认 24h） |
+| 评判标准（Criteria） | 指标阈值与判定规则；分层合并（插件默认 < 场景 < 用户自定义） |
+| 证据（Evidence） | 支撑结论的原始数据：命令、退出码、输出摘要、指标采样值 |
+| Run | 一次完整的检查运行（一次 `snc check`），有唯一 runId |
+
+---
+
+## 3. 用户与典型流程
+
+### 3.1 用户角色
+
+- **交付/运维工程师**：在控制节点上执行 `snc check`，查看 TUI/Web，导出报告。
+- **评审/验收人**：查看 JSON 报告与结论证据。
+- **插件开发者**：按插件协议实现新检查项并编译进 `snc`。
+
+### 3.2 典型流程
+
+1. 工程师准备场景（`snc scenarios pull ceph` 或 `git clone` 场景仓库）与节点清单 `nodes.yaml`，确保 SSH 密钥免密登录已配置。
+2. 在控制节点执行：
+   ```bash
+   snc check --scenario ceph --config nodes.yaml --profile fast --web --yes
+   ```
+3. 工具依次执行：前置检查（SSH 免密 / sudo / 依赖）→ CPU 压测 → 内存压测 → 汇总。
+4. 终端 TUI 实时展示；浏览器打开 `http://127.0.0.1:8787`（Basic Auth）可看到同一份状态。
+5. 结束后输出 JSON 报告（含每节点证据），退出码 `0`（全通过）/`1`（有不通过项）/`2`（执行异常）。
+
+### 3.3 用户故事
+
+| 编号 | 用户故事 | 验收要点 |
+|---|---|---|
+| US-01 | 作为交付工程师，我想一条命令完成多节点 CPU/内存检查，并实时看到每个节点的进度。 | TUI 显示总进度、当前检查、每节点进度；结束时给出结论。 |
+| US-02 | 作为交付工程师，我想用同一命令在快速验证（约 1h）和耐久验证（约 24h）之间切换。 | `--profile fast|durable` 与 `--duration` 生效，默认值与覆盖值均出现在报告里。 |
+| US-03 | 作为交付工程师，我想在浏览器里看到漂亮的检查仪表盘，并能从其他机器访问。 | `--web` 启动本地 Web；Basic Auth；显示总检查项、当前检查项、结果与证据。 |
+| US-04 | 作为集成方，我想通过 API 获取当前检查状态。 | `GET /api/v1/status` 返回 JSON 快照；`GET /api/v1/events` 推送状态变更。 |
+| US-05 | 作为交付工程师，我想在缺少 stress-ng 时让工具检测并安装它（可走代理）。 | `snc deps check` / `snc deps install`；优先 GitHub 预编译静态工具，其次 apt/dnf；尊重代理环境变量。 |
+| US-06 | 作为交付工程师，我不想因为误操作压测/写盘而影响线上节点。 | 压测前必须 `--yes`；v1 不写盘；默认值保守可改。 |
+| US-07 | 作为插件开发者，我想按公开协议实现新的检查插件。 | 协议文档 + 示例插件 + 注册方式 + 一致性测试。 |
+| US-08 | 作为评审人，我想从 JSON 报告里追溯每个结论的命令与数值证据。 | 报告含规则来源、阈值、实际值、命令、退出码、时间戳。 |
+
+---
+
+## 4. 已确认决策（用户 2026-12-25 逐条确认）
+
+| 编号 | 决策 | 说明 |
+|---|---|---|
+| D-01 | 代码结构中 `internal/` 改名为 `pkg/` | 所有内部包位于 `pkg/` |
+| D-02 | 首版范围：**框架 + CPU 检查 + 内存检查** | 其余硬件检查项后续版本实现 |
+| D-03 | 每个检查项支持 **fast / durable** 两种类型，参数开关切换 | fast 默认 1h 可定制；durable 默认 24h 可定制 |
+| D-04 | **CPU 检查**：每个节点用 stress-ng 打满 CPU，设定时长内无计算错误即通过 | |
+| D-05 | **内存检查**：用 stress-ng 把内存占用推到 90% 且数据持续更替，设定时长内无计算错误即通过 | |
+| D-06 | 首版内置 **Ceph 场景**（规划含 CPU、内存、系统盘、数据盘、网络测试项）；v1 先实现 CPU、内存 | 系统盘/数据盘/网络在场景中预留 |
+| D-07 | 插件编译进单二进制；同时留出插件协议方便第三方开发 | 暂不做运行时外部加载 |
+| D-08 | 控制节点通过 SSH 编排所有节点 | 节点清单见 D-32（`-N` 已去掉，只通过 `--config nodes.yaml` 提供） |
+| D-09 | `snc` 由控制节点分发；**控制节点也参与检查** | |
+| D-10 | 以太网/RDMA 支持全节点两两互打 **N×(N-1)**；**串行**执行；网络用 **iperf2**；默认端口、插件支持改端口；RDMA 设备号在插件配置中按节点列出 | 【预留】v2 实现 |
+| D-11 | 按 **SSH 密钥免密**设计；SSH/权限作为一个检查项，不满足则终止执行并提示 | |
+| D-12 | 普通用户用 `sudo <cmd>` 临时提权；root 直接执行；root 与普通用户两种登录都支持 | 支持免密 sudo 与 **sudo 交互密码**（D-26） |
+| D-13 | 压测等破坏性操作需要 **`--yes`** 确认；默认值内置保守、可修改 | |
+| D-14 | 允许使用 Go 第三方 TUI 库；**界面统一英文** | |
+| D-15 | Web/API 需要 **`--web`** 显式开启；提供**基础鉴权**；其余按工程经验 | |
+| D-16 | 报告：JSON + 终端摘要；默认写当前目录，支持 `--output`；退出码 `0/1/2` | 0 全部通过；1 有不通过；2 执行异常 |
+| D-17 | 新建独立 GitHub 仓库 `server-node-checker`；使用本地 GitHub 凭据；必须 GitHub 托管 runner | 账号 `taylor840326`（已核实 gh 已登录，scope 含 repo/workflow） |
+| D-18 | 无法纯静态构建的工具接受 **apt/dnf** 备选；RHEL 允许 **EPEL** 等扩展源 | iperf2 在 RHEL 上不限定来源，可由发行版源/EPEL 提供 |
+| D-19 | 发行版矩阵：Ubuntu **22.04/24.04/26.04**；RHEL **8/9/10** 以及 **CentOS、Rocky** | |
+| D-20 | 验收可用本机 **OrbStack** 提供 Linux 环境 | OrbStack 已运行，Docker 29.4.0 (arm64) 可用 |
+| D-21 | 正式实现前先评审需求分析、架构和前端 Demo，等用户确认 | 当前阶段：评审稿 |
+| D-22 | 场景（scenarios）由**独立的 GitHub 仓库**维护 | 场景定义 + 默认 criteria 不随 `snc` 源码仓库发布，`snc` 不再内嵌场景；通过场景目录 / `scenarios pull` 获取（仓库名 P-17） |
+| D-23 | `snc deps check|install` 必须带 `--scenario <名称>` | 由场景配置中启用检查项的 `plugin` 字段得到**插件列表**，再按插件声明的依赖清单（插件元数据）在节点上探测 / 安装；依赖由插件声明，场景只引用插件名 |
+| D-24 | 初始 CLI 子命令按用户指定 | `snc check`、`snc deps check|install`、`snc plugins list`、`snc scenarios list`、`snc version`；完整参数以 `docs/architecture/cli-reference.md` 评审冻结为准 |
+| D-25 | **「内存 90%」= 整机 `MemTotal` 的 90%** | 用户确认 |
+| D-26 | 普通用户 **支持 sudo 交互密码** | 用户确认（推翻 P-16 原提案）：`sudo -n` 失败时在终端交互输入密码（回显关闭、只存进程内存、不写入 argv/日志/报告）；可将同一密码复用于全部节点；输入经 SSH stdin 传给 `sudo -S -p ''`；非交互环境（无 TTY/CI）不回退，直接 FAIL 并提示配置 NOPASSWD |
+| D-27 | Web 默认 `127.0.0.1:8787` + `admin` + 随机密码仅打印一次 | 用户确认（P-05） |
+| D-28 | 依赖缺失默认报错退出，需 `--install-deps --yes` 才自动安装 | 用户确认（P-08） |
+| D-29 | 24h 档本期只做缩短时长验证 | 用户确认（P-14） |
+| D-30 | 文档使用中文（界面英文不变，D-14） | 用户确认（P-09） |
+| D-31 | 架构方案确认通过（G1 通过） | 用户回复「没有问题」：插件协议 `Descriptor/Collect/Analyze/Judge`、纯 Go SSH 不解析 `~/.ssh/config`、状态快照 schema 与路由（不新增 `/api/v1/report`）、场景/评判 YAML 结构与规则优先级、「GitHub 资产 → apt → dnf」安装顺序、Demo 视觉与信息架构均按 `architecture.md` v0.2 执行 |
+| D-32 | **节点清单只通过 `--config <nodes.yaml>` 提供，去掉 `-N/--nodes`** | 用户确认（CLI §14-3）：保留 `--config`；未给 `--config` 时默认只查控制节点（本地单节点，§14-4） |
+| D-33 | 场景仓库 **`server-node-scenarios` 为公开仓库**；**内置** `snc scenarios list --remote` / `pull` / `show` 子命令 | 用户确认（CLI §14-1、§14-2） |
+| D-34 | **时长统一只用 `--duration`**（覆盖全部启用检查项）；不提供 `--cpu-duration`/`--memory-duration`，不支持按项覆盖时长 | 用户确认（CLI §14-5）；`--check-param` 仅用于非时长参数（保留提案） |
+| D-35 | `deps` 命令**不带 `--profile`**；`deps install` **必须 `--yes`**；`check --install-deps` **保留** | 用户确认（CLI §14-7、§14-8、§14-9） |
+| D-36 | CLI 建议项（♦）未逐项否决 → 按保留处理 | `--skip-check`、`--only-check`、`--fail-fast`、`--node-concurrency`、`--no-tui`、`--no-report`、`--deps-source`、`--check-param`（非时长）、`completion`；见 cli-reference §14-6 |
+| D-37 | 用户未单独表态项按提案执行 | Go module `github.com/taylor840326/server-node-checker`、Apache-2.0；工具 Release 资产与源码同仓库；CPU/内存命令与判定细节（P-02、P-03；内存 90% 口径 D-25）；如无异议即按此实现 |
+
+---
+
+## 5. 功能需求
+
+### FR-01 CLI 与运行入口【v1】
+
+- 主命令：`snc check --scenario <name> [--config nodes.yaml] [--criteria custom.yaml] [flags]`。
+- 完整参数、默认值、退出码与示例见 **[cli-reference.md](../architecture/cli-reference.md)**（**v1.0 已冻结**），这里只列要点：
+
+| 分组 | 参数（默认值） |
+|---|---|
+| 输入 | `-s, --scenario <name\|file>`（必填；场景名或场景文件）；`--config <nodes.yaml>`（**节点清单唯一来源** + SSH 默认值；`-N` 已去掉）；`--scenario-dir <dir>`；`--profile fast\|durable`（默认场景 `defaultProfile`，即 `fast`）；`--duration <dur>`（覆盖全部启用检查项，1m–168h；**时长只用此参数**）；`--check-param <check>.<key>=<value>`（仅非时长参数，如 `memory.target_percent=85`）；`--criteria <file>`（可重复，后者优先） |
+| 节点 / SSH | `--ssh-user`（配置或当前用户）、`--ssh-port`（22）、`--ssh-key`（`~/.ssh/id_ed25519` → `id_rsa` / agent）、`--ssh-timeout`（10s）、`--ssh-host-key-policy accept-new\|strict` |
+| 执行 / 安全 | `--yes`（压测类检查必须显式给出，缺失时在建立任何 SSH 前拒绝，退出 2）、`--dry-run`、`--install-deps`（需配合 `--yes`）、`--fail-fast` ♦、`--node-concurrency <n>` ♦ |
+| 输出 / 界面 | `--output <path>`（默认 `./snc-<scenario>-<YYYYMMDD-HHMMSS>.json`；目录或以 `/` 结尾 → 目录内默认文件名；`-` → stdout 并关闭 TUI）、`--no-report` ♦、`--no-tui` ♦、`--web`、`--web-addr`（`127.0.0.1:8787`）、`--web-user`（`admin`）、`--web-password`（`SNC_WEB_PASSWORD`，否则随机打印一次） |
+| 全局 | `-v/--verbose`、`-q/--quiet`、`--no-color`、`--log-file <path>`、`-h/--help`、`--version` |
+
+- 未给 `--config` 时：仅控制节点（本地单节点）【已确认】。
+- 其他子命令：`snc deps check` / `snc deps install`（均**必须**带 `--scenario <名称>`，见 FR-11、D-23）、`snc plugins list [--deps] [--json]`、`snc scenarios list [--remote]`、`snc scenarios pull`、`snc scenarios show`（已确认内置）、`snc version [--json]`。
+- 退出码：`0` 全部通过；`1` 存在不通过项（FAIL）；`2` 执行异常（参数/配置/场景/插件/前置/依赖/节点失联/中断等）。WARN 不影响 0【提案】。
+- **验收**：非法/空节点清单、未知场景、未知插件、缺少 `--yes` 均在压测前失败并给出可操作提示；`snc version` 输出二进制版本与提交号。
+
+### FR-02 前置检查：Node Connectivity【v1】
+
+- 检查内容（对每个节点）：
+  1. SSH 密钥免密连通（`BatchMode`，禁止交互输入密码）；
+  2. root：直接执行；普通用户：先试 `sudo -n true`（免密 sudo）；失败且终端可交互时**提示输入 sudo 密码**（D-26：关闭回显；可选「对全部节点使用同一密码」；密码仅存进程内存，不写入 argv/日志/报告/历史），通过 `sudo -S -p '' -v`（密码经 SSH stdin 传入，再以 `sudo -n` 执行后续特权命令）验证并缓存凭据；终端不可交互（管道/CI）时不提示，直接 FAIL 并提示配置 NOPASSWD；
+  3. 将本机 `snc` 二进制分发到节点临时目录（`0700`），校验 sha256。
+- 任何节点不满足：该检查项 FAIL，**立即终止整次运行**，退出码 `2`，输出失败节点与原因/修复提示；不启动任何压测。
+- 该检查项在 TUI/Web/API/报告中作为普通检查项展示。
+- 运行结束或 Ctrl-C 时清理远端临时目录与残留 stress-ng 进程。
+- **验收**：在 OrbStack 两台 Linux 机器间真实 SSH 验证：通过（root / 免密 sudo）、普通用户 sudo 需密码时的交互输入成功路径、以及错误密钥 / 无 sudo 权限 / 非交互缺 NOPASSWD 的失败路径。
+
+### FR-03 插件框架与协议【v1】
+
+- 插件在编译期通过注册表注册；每个插件对应一个检查项（如 `cpu`、`memory`）。
+- 固定生命周期：**Collect（采集）→ Analyze（分析）→ Judge（判定）**。
+- 评判支持：
+  - **通用指标评判**：由规则引擎按指标名/操作符/阈值判定；
+  - **可定制指标评判**：场景或用户 criteria 覆盖规则；插件也可实现自定义 Analyze/Judge（如拓扑、矩阵类检查）。
+- 规则优先级：**插件默认 < 场景 < 用户 criteria**；报告中记录每条规则来源。
+- 公开插件协议：接口定义 + 开发指南 + 示例插件 + 一致性测试套件；第三方实现后编译进 `snc` 即可运行。
+- **验收**：`snc plugins list` 可列出内置插件；`plugins/example` 通过协议一致性测试；文档可从零实现一个示例插件。
+
+### FR-04 CPU 检查【v1】
+
+- 每节点执行 stress-ng 打满全部 CPU，持续设定时长（fast 默认 1h / durable 默认 24h，`--duration` 可改）。
+- 判定：在计算时长内**没有计算错误** → PASS；出现计算错误 → FAIL；无法启动/失联/超时未结束 → ERROR。
+- 采集证据：节点名、CPU 型号/核数、执行的命令、退出码、`compute_errors` 计数、CPU 利用率采样、耗时。
+- **验收**：OrbStack 多节点（时长缩短到分钟级）跑通 PASS 路径；人为制造错误/杀进程验证 FAIL/ERROR 路径可被识别。
+
+### FR-05 内存检查【v1】
+
+- 每节点执行 stress-ng，将内存占用推高到 **90%**，并让内存中的数据**持续更替**（不能只分配不读写），持续设定时长。
+- 判定：设定时长内**没有计算错误**、目标占用达成 → PASS；出现错误 → FAIL；OOM/失联/无法启动 → ERROR/FAIL。
+- 采集证据：MemTotal、目标字节、实测峰值占用%、workers 数、命令、退出码、`compute_errors` 计数。
+- 安全：不得因测试导致节点 OOM 或内核 panic；需保留足够内存给系统（具体命令参数在 P-04 提案中明确，并在真实 Linux 上验证）。
+- **验收**：OrbStack Ubuntu 节点上跑通（时长缩短）；报告中有内存占用曲线/峰值与错误计数。
+
+### FR-06 Profiles 与时长【v1】
+
+- `fast`：快速验证，默认每项 1h；`durable`：耐久验证，默认每项 24h。
+- 时长格式：Go duration（`30m`、`1h`、`2h30m`），最小 1m、最大 168h【提案】。
+- 优先级：CLI `--duration` > 场景 profile 定义 > 插件默认；不提供按项时长覆盖。
+- **验收**：不传参数时使用默认值；覆盖时长后报告与界面显示实际生效时长。
+
+### FR-07 TUI【v1】
+
+- 多色终端界面：总进度、当前检查项、各节点状态、检查项列表与结果、错误信息。
+- 使用 Go TUI 库（bubbletea/lipgloss，静态编译）；界面**英文**。
+- 支持 `NO_COLOR`、无 TTY 降级为逐行日志输出；`Ctrl-C` 取消并清理远端进程。
+- **验收**：在 OrbStack 多节点运行中可观察到实时进度与状态变化；无 TTY 环境（重定向输出）可正常完成并给结论。
+
+### FR-08 状态 API【v1】
+
+- `--web` 开启后同时提供：
+  - `GET /api/v1/status` — 当前状态快照 JSON（`schemaVersion: "1"`）；
+  - `GET /api/v1/events` — SSE 推送状态变更（【提案】，带心跳）；
+  - `GET /api/v1/healthz` — 存活探针（免鉴权）。
+- 除 healthz 外使用 Basic Auth（与 Web 相同凭据）。
+- 快照至少包含：run 元信息、检查项总数/完成数、当前检查项、各检查状态/进度/时长/指标/证据/结论、各节点状态、总体结论、时间戳。
+- **验收**：`curl -u admin:<pw> /api/v1/status` 返回合法 JSON；运行期间 SSE 可观察到事件；未带凭据返回 401。
+
+### FR-09 单页 Web【v1】
+
+- `--web` 显式开启；单页应用，静态资源内嵌（无 CDN、无外链）；**英文界面**。
+- 展示：总体进度/健康分、检查项总数与完成数、当前检查项与各节点进度、结果列表与详情（指标/证据/命令）、活动日志。
+- 风格以评审通过的 `design/demo/index.html` 为准；响应式；基础鉴权；页面刷新后恢复当前状态；检查结束后页面保留并显示最终结论（直到 Ctrl-C）【提案】。
+- **验收**：在 OrbStack 环境用真实 `snc` 启动 Web，浏览器验证登录、实时刷新、结束后结果展示。
+
+### FR-10 报告与退出码【v1】
+
+- 终端摘要：每节点/每检查结论、关键数值、报告路径。
+- JSON 报告：run 元信息、场景/profile、时长、节点清单、每检查每节点的指标/证据/规则（阈值、实际值、来源）/结论、时间戳。
+- 默认写当前目录 `snc-<scenario>-<YYYYMMDD-HHMMSS>.json`，`--output` 可改【提案】。
+- 退出码：`0` 全部通过；`1` 有不通过项；`2` 执行异常。
+- **验收**：报告通过 JSON Schema 校验；退出码在通过/失败/异常三种场景下验证。
+
+### FR-11 依赖管理【v1】
+
+- 插件声明外部依赖（工具名、最低版本、平台、来源）；依赖清单来自插件元数据。
+- `snc deps check --scenario <name>` / `snc deps install --scenario <name>`：**由场景配置决定要查什么**——
+  1. 加载场景 YAML，取 `checks[]` 中 `enabled: true` 的项；
+  2. 读取每项的 `plugin` 字段得到插件名列表（去重）；
+  3. 在二进制内置插件注册表中查插件（未知插件 → 退出 2 并提示 `snc plugins list`）；
+  4. 合并插件声明的依赖（同名工具取最高最低版本）→ 在目标节点探测 / 安装。
+  - 依赖集合与 `--profile` 无关，因此 `deps` 命令**不提供** `--profile`（已确认）；`connectivity` 预检插件无外部依赖。
+- 节点范围与 `snc check` 相同：`--config nodes.yaml` / 控制节点自动加入并去重；未给 `--config` 时仅控制节点（本地）。
+- 安装来源优先级：**GitHub Release 预编译静态资产（sha256 校验）→ apt（Ubuntu）→ dnf（RHEL 系，必要时 EPEL）**；`--deps-source auto|github|apt|dnf` 可强制【提案】。
+- 默认安装到 `/usr/local/bin`（`--install-dir` 可改）；校验 sha256；原子替换；`--dry-run`/`--force`；安装前打印将执行的命令并需 `--yes` 确认（已确认）；支持 `--json`。
+- 代理：下载走 Go `http.ProxyFromEnvironment`（`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`）；apt/dnf 调用时透传代理环境变量（含 `sudo` 场景）。
+- `deps check`：只读探测，退出码 0 全部满足 / 1 有 MISSING/OLD/平台不支持 / 2 执行异常；`deps install`：退出码 0 全部满足 / 1 部分安装失败 / 2 执行异常（含缺 `--yes`）。
+- 运行检查时依赖缺失的默认行为：`check` 报错退出 2 并提示 `snc deps install --scenario <name> ...`；`--install-deps --yes` 时自动安装（已确认保留，D-28）。
+- **验收**：OrbStack Ubuntu 节点删掉 stress-ng 后，`snc deps check --scenario ceph` 能检出、`snc deps install --scenario ceph --yes` 能装回；场景引用未知插件时给出明确报错；GitHub 资产路径在有资产时可用。
+
+### FR-12 安全与确认【v1】
+
+- 压测类检查（CPU/内存 stress）必须显式 `--yes`；缺失时在压测前拒绝（退出码 2）。
+- v1 不做任何磁盘写入测试；未来磁盘项需 `--yes` + 显式设备白名单。
+- 远程命令采用参数化构造，避免 shell 注入；临时目录权限 `0700`；报告中不落盘密码等敏感信息。
+- sudo 密码（D-26）：仅保存在进程内存，经 SSH stdin 传给 `sudo -S -p ''`（不出现在 argv、环境变量、日志、报告、shell 历史）；输入关闭终端回显；支持一次输入复用到全部节点。
+- **验收**：无 `--yes` 不启动任何压测；`ps` 无残留进程。
+
+### FR-13 多节点与后续网络/RDMA（预留）【v1 基础 / v2 扩展】
+
+- v1：CPU/内存检查在所有节点**并发**执行（同一检查内）；检查项之间**串行**。
+- 预留：以太网（iperf2）全节点两两互打 N×(N-1)，**串行**，默认端口可配置；RDMA 同样两两互打，插件配置按节点列出 RDMA 设备号。
+- 配置 schema 与状态模型支持多节点矩阵结果（节点对、方向、带宽/延迟等）。
+- **验收**：v1 配置 schema 能表达预留项且不影响 v1 运行；v2 再验收实际打流。
+
+### FR-14 场景与评判配置【v1】
+
+- 场景维护在**独立 GitHub 公开仓库** `server-node-scenarios`（D-22、D-33），不内嵌进 `snc`；场景文件结构 `scenarios/<name>/scenario.yaml` + `criteria-default.yaml` + 仓库根 `catalog.yaml`（详见 `cli-reference.md` §8）。
+- Ceph 场景（v1 首版，存放在场景仓库）：`connectivity`、`cpu`、`memory` 启用；`system-disk`、`data-disk`、`ethernet` 预留禁用；fast/durable 默认时长；每项通过 `plugin` 字段引用内置插件。
+- `--scenario <name>` 解析顺序：直接文件路径 → `--scenario-dir` → `SNC_SCENARIO_DIR` → `./scenarios` → `~/.config/snc/scenarios`；未找到或 `minSncVersion` 不满足 → 退出 2 并提示拉取方式。
+- 用户可用 YAML 覆盖场景与 criteria；规则优先级：插件默认 < 场景 < 用户 criteria。
+- 规则操作符：`==`、`!=`、`>`、`>=`、`<`、`<=`、`in`、区间；必需指标缺失按 ERROR 处理【提案】。
+- **验收**：场景/评判文件示例与校验错误提示；报告显示规则来源。
+
+### FR-15 分发与仓库【v1】
+
+- 新独立 GitHub 仓库 `server-node-checker`（账号 `taylor840326`）；场景仓库为独立的公开仓库 `server-node-scenarios`（D-33）。
+- GitHub Actions（托管 runner）：CI（lint、单测、构建、schema 校验）、Release（`snc` 多架构二进制、预编译静态工具资产、sha256、manifest）。
+- Go module 路径与 license 按提案（D-37）：`github.com/taylor840326/server-node-checker`、Apache-2.0。
+- **验收**：仓库可访问；CI 绿灯；Release 资产可下载并校验。
+
+---
+
+## 6. 默认值与待确认提案（请评审）
+
+| 编号 | 提案 | 理由 / 备注 |
+|---|---|---|
+| P-01 | Go module：`github.com/taylor840326/server-node-checker`；license：**Apache-2.0** | 仓库归属 `taylor840326`；若需改用 org 请指定 |
+| P-02 | CPU 检查命令：`stress-ng --cpu 0 --cpu-method all --metrics-brief --timeout <dur>`；判定：退出码 0 且输出无失败/错误计数且每节点 `compute_errors == 0`；同时采样 CPU 利用率 ≥ 95% 作为 WARN 级辅助指标 | 需 hardware-engineer 在 OrbStack 验证 stress-ng 版本行为后定稿 |
+| P-03 | 内存检查口径：目标为**整机 `MemTotal` 的 90%**；`--vm-keep` 保持占用并持续用不同 method 覆写/校验（数据更替）；worker 数与每 worker 字节由插件根据核数/内存计算；通过条件：退出码 0、无错误、实测峰值占用 ≥ 88%（WARN 区间 85–90%） | 具体百分比语义（是否按 worker 均摊）需在真实环境验证，避免 OOM |
+| P-04 | **已确认（D-34）**：时长统一只用 `--duration`（覆盖所有启用的检查项；最小 1m、最大 168h）；不提供按项覆盖 | 用户确认 |
+| P-05 | Web 默认 `127.0.0.1:8787`；用户名 `admin`，密码优先 `--web-password` / 环境变量 `SNC_WEB_PASSWORD`，否则启动时随机生成并打印到终端（只打印一次）；检查结束后 Web 保留，直到用户 Ctrl-C | 需确认环境变量名与默认端口 |
+| P-06 | 状态推送：`/api/v1/events`（SSE）+ `/api/v1/status` 快照；前端断线自动重连并回退轮询 | |
+| P-07 | 报告默认文件名 `snc-<scenario>-<YYYYMMDD-HHMMSS>.json`，写当前目录；`--output` 指定路径 | |
+| P-08 | 依赖缺失时默认报错退出（2）并提示；`--install-deps --yes` 自动安装 | 避免无意修改节点系统 |
+| P-09 | 界面英文（已确认）；**文档用中文**（评审与交付团队使用），代码注释/标识符英文 | 若需英文文档请说明 |
+| P-10 | 仓库 `server-node-checker` 同时承载源码与工具 Release 资产（`tools-<name>-<version>` tag，含 `manifest.json` 与 sha256） | 若希望工具独立仓库请说明 |
+| P-11 | CI 使用 GitHub 托管 runner：`ubuntu-latest`（amd64）与 `ubuntu-24.04-arm`（arm64，公开仓库可用）；发布资产至少含 `snc-linux-amd64`、`snc-linux-arm64` | 需确认 arm64 runner 可用性 |
+| P-12 | 单测覆盖率目标 ≥ 70%（核心包 pkg/criteria、pkg/plugin、pkg/state、pkg/report、pkg/runner 逻辑）；集成测试用 OrbStack 多 VM | |
+| P-13 | 错误分类：配置/参数错误、SSH 认证/连通、sudo 不可用、依赖缺失、检查执行失败（ERROR）、检查不通过（FAIL）、中断（130/2） | 退出码映射见 FR-01 |
+| P-14 | 24h 耐久档：本期以缩短时长验证流程与默认配置；完整 24h 浸泡测试标记为「未验证/待真机」，除非提供足够时间窗口 | 需确认验收口径 |
+| P-15 | 节点清单条目格式（`nodes.yaml`）：IP 或主机名；可选 `user@host` 扩展；SSH 端口由 `--ssh-port` 或节点配置指定（默认 22） | `-N` 已去掉（D-32） |
+| P-16 | **已确认（D-26）**：普通用户执行 `sudo -n <cmd>`；`sudo -n` 失败时在终端交互输入 sudo 密码（回显关闭、仅进程内存、可复用到全部节点，经 SSH stdin `sudo -S -p '' -v` 验证并缓存凭据）；非交互环境不回退，FAIL 并提示配置 NOPASSWD | 密码不落盘；不支持在命令行直接传密码 |
+| P-17 | **已确认（D-33）**：场景独立公开仓库 `github.com/taylor840326/server-node-scenarios`；结构 `catalog.yaml` + `scenarios/<name>/scenario.yaml`、`criteria-default.yaml`；`SNC_SCENARIO_REPO` / `--repo` 可覆盖地址 | 场景与 `snc` 源码仓库分离 |
+| P-18 | **已确认（D-33）**：`scenarios pull` / `scenarios show` / `scenarios list --remote` 内置；默认拉取目录 `~/.config/snc/scenarios` | 仍支持 `git clone` + `--scenario-dir` |
+
+---
+
+## 7. 非功能需求
+
+| 编号 | 需求 | 指标/约束 |
+|---|---|---|
+| NFR-01 | 静态单二进制 | `CGO_ENABLED=0`、`-trimpath`；无动态库依赖；`file` 显示 statically linked；预计二进制 < 25MB |
+| NFR-02 | 最少外部依赖 | 框架自身不依赖外部工具；插件显式声明所需工具；SSH 客户端内建（`golang.org/x/crypto/ssh`） |
+| NFR-03 | 平台兼容 | linux/amd64、linux/arm64；Ubuntu 22.04/24.04/26.04；RHEL 8/9/10、CentOS、Rocky |
+| NFR-04 | 可靠性 | 24h 长时运行稳定；节点失联必须标 ERROR，不能误判 PASS；超时与 Ctrl-C 能清理远端进程；状态更新不丢事件 |
+| NFR-05 | 性能 | 启动 < 1s；状态更新到 TUI/API ≤ 1s；常驻内存 < 150MB；单节点采样开销可忽略 |
+| NFR-06 | 安全性 | 密钥免密、不存储密码；Web Basic Auth（常量时间比较）；默认只监听 127.0.0.1；输出安全头；参数化远程命令；临时目录 0700；报告脱敏 |
+| NFR-07 | 可维护性 | 插件与框架隔离；规则引擎/状态机/报告有完整单测；插件协议文档 + 示例 + 一致性测试；关键决策有 ADR |
+| NFR-08 | 国际化 | 界面（TUI/Web/报告摘要）英文；文档中文（已确认 D-30） |
+| NFR-09 | 可观测性 | 结构化日志（运行日志文件可选 `--log-file`）；每检查有开始/结束时间与耗时的证据 |
+| NFR-10 | 无 shell 依赖 | 远程执行不依赖 bash 特性；命令通过 SSH exec 传递，支持最小化系统 |
+
+---
+
+## 8. 约束与假设
+
+- 集成验证环境：本机 macOS + OrbStack（Linux VM/容器），必要时 GitHub Actions（ubuntu-latest）。无真实物理多节点；OrbStack 多台 Linux 机器可模拟 SSH 多节点与 sudo。
+- 控制节点必须能 SSH 到所有节点（含自身本地执行）；节点间免密与 sudo 按 D-11/D-12。
+- 网络时间同步、DNS 等不在 v1 范围。
+- GitHub 托管 runner 必须可用；arm64 runner 可用性需在 G1/G2 验证。
+- 首版以 OrbStack 内缩短时长（分钟级）完成功能验收；完整 1h/24h 档位仅验证默认值配置与过程能力。
+- 真实硬件 CPU/内存错误注入不可行，采用「正常通过 + 模拟错误（假 stress-ng/故障注入）+ 进程被杀」验证判定路径。
+- 评审已于 2026-12-25 通过（需求、架构、CLI 均已确认）；开始实现即建仓库、推送 GitHub 并编写代码。
+
+---
+
+## 9. 首版验收标准（Definition of Done）
+
+1. **构建**：`linux/amd64` 与 `linux/arm64` 静态二进制产出；`snc version` 正常；无 CGO 动态依赖。
+2. **功能**：框架 + CPU 检查 + 内存检查 + Ceph 场景 + fast/durable + 自定义时长 + 评判分层 + `--config nodes.yaml` 节点清单 + 控制节点参与 + 场景仓库子命令。
+3. **多节点**：OrbStack 两台及以上 Linux 节点经真实 SSH 跑通一次完整检查（时长缩短）；SSH 免密/sudo 不满足时终止并给出提示。
+4. **界面**：TUI（多色、实时）、`--web` 单页（英文、Basic Auth、与 Demo 风格一致）、`/api/v1/status` 与 `/api/v1/events`。
+5. **报告**：JSON 报告通过 schema 校验，含证据与规则来源；退出码 0/1/2 验证。
+6. **依赖**：`snc deps check/install` 在 OrbStack Ubuntu 上装回 stress-ng 验证通过；代理环境变量透传验证。
+7. **安全**：无 `--yes` 拒绝执行；Ctrl-C 后节点无残留 stress-ng 进程。
+8. **CI/CD**：GitHub Actions 绿灯（lint、test、交叉编译）；Release 资产与校验和可下载。
+9. **文档**：README、使用说明、插件协议、场景/评判参考、架构文档与 ADR。
+10. **QA**：QA 签发（G4）；未验证项（如 24h 实跑、真实硬件内存错误）在交付说明中显式列出。
+
+---
+
+## 10. 评审确认结果（2026-12-25 用户回复）
+
+### 10.1 第一轮（需求 / 架构）
+
+1. **内存 90%**：按整机 `MemTotal` 的 90% 计算。
+2. **Web 默认**：`127.0.0.1:8787`、`admin`、随机密码仅打印一次。
+3. **依赖缺失**：默认报错退出；`--install-deps --yes` 才自动安装。
+4. **24h 档**：本期只做缩短时长验证。
+5. **sudo 交互密码**：**需要支持**（D-26）。
+6. **文档语言**：中文。
+7. **架构侧**：用户回复「没有问题」——插件协议、纯 Go SSH、状态 schema 与路由、场景/评判 YAML 与规则优先级、安装来源顺序、Demo 视觉与信息架构全部通过（D-31）。
+
+### 10.2 第二轮（CLI 细节，全部确认）
+
+| 问题 | 结论 |
+| --- | --- |
+| 场景仓库名与可见性 | `server-node-scenarios`，**公开**仓库（D-33） |
+| 场景拉取 | **内置** `scenarios list --remote` / `pull` / `show`（D-33） |
+| `--config` 与 `-N` | **保留 `--config`，去掉 `-N`**（D-32） |
+| 未给节点来源 | **默认只查控制节点**（D-32） |
+| 时长覆盖 | **统一只用 `--duration`**；不提供按项时长覆盖（D-34） |
+| ♦ 建议项 | 未逐项否决，按保留处理（D-36） |
+| `deps --profile` | **不带**（D-35） |
+| `deps install --yes` | **需要**（D-35） |
+| `check --install-deps` | **保留**（D-35） |
+
+用户未单独表态项（按提案执行，D-37）：Go module `github.com/taylor840326/server-node-checker`、Apache-2.0；工具 Release 资产与源码同仓库；CPU/内存命令与判定细节（P-02、P-03）。
+
+## 11. 需求追溯矩阵
+
+| 用户需求 | 功能需求 | 状态 |
+|---|---|---|
+| 1. ALL IN ONE 部署前硬件检查 CLI；名称 snc | FR-01、FR-15 | v1 |
+| 2. Go 框架 + 插件 | FR-03 | v1 |
+| 3. 每个插件一类硬件检查项 | FR-03、FR-04、FR-05 | v1（CPU/内存）；其余预留 |
+| 4. 采集→分析→判定；通用+可定制评判 | FR-03、FR-14 | v1 |
+| 5. Linux amd64/arm64 静态编译、最少依赖 | NFR-01~03、FR-15 | v1 |
+| 6. 多色 TUI、状态 API、单页 Web | FR-07、FR-08、FR-09 | v1 |
+| 7. 依赖外部工具（stress-ng/elbencho/iperf2/ib_*） | FR-04、FR-05、FR-11、FR-13 | v1 用 stress-ng；其余预留 |
+| 8. iperf2 节点两两互打 | FR-13 | 预留（v2） |
+| 9. RDMA 节点互打 | FR-13 | 预留（v2） |
+| 10. root/普通用户免密 SSH + sudo | FR-02、D-11、D-12 | v1 |
+| 11. 依赖检测/安装，支持代理 | FR-11 | v1 |
+| 12. GitHub 仓库预编译静态工具，默认 /usr/local/bin | FR-11、FR-15 | v1 |
+| 13. Ubuntu 22.04+/RHEL 8+ | NFR-03、D-19 | v1 |
+| 用户补充：fast/durable、1h/24h、CPU/内存检查方式 | FR-04、FR-05、FR-06 | v1 |
+| 用户补充：Ceph 场景 | FR-14 | v1（CPU/内存） |
+| 用户补充：插件内编译 + 公开协议 | FR-03 | v1 |
+| 用户补充：`-N` 逗号/文件、控制节点参与、分发 | FR-01、FR-02 | v1 |
+| 用户补充：全互联、串行、iperf2、端口可改、RDMA 设备表 | FR-13 | 预留（v2） |
+| 用户补充：SSH 作为检查项、失败终止 | FR-02 | v1 |
+| 用户补充：`--yes`、保守默认、可改 | FR-12、FR-06 | v1 |
+| 用户补充：TUI 库允许、界面英文 | FR-07、NFR-08 | v1 |
+| 用户补充：`--web` + 基础鉴权 | FR-09、FR-08 | v1 |
+| 用户补充：报告/退出码 | FR-10 | v1 |
+| 用户补充：GitHub 托管 runner、仓库名、apt/dnf 回退、EPEL、发行版、OrbStack 验收 | FR-11、FR-15、NFR-03 | v1 |
+| 用户补充：初始 CLI 子命令集合 | FR-01、D-24 | v1 |
+| 用户补充：场景由独立 GitHub 仓库维护 | FR-14、FR-15、D-22、P-17 | v1 |
+| 用户补充：`deps check|install --scenario <名称>`，由场景中的插件名得到插件列表与插件依赖 | FR-11、D-23 | v1 |
+| 用户确认：内存 90% = 整机 MemTotal 的 90% | FR-05、D-25 | v1 |
+| 用户确认：sudo 交互密码（需要） | FR-02、FR-12、D-26 | v1 |
+| 用户确认：Web 默认、依赖默认行为、24h 缩短验证、文档中文、架构方案 | FR-08、FR-09、FR-11、FR-14、NFR-08、D-27~D-31 | v1 |
+| 用户确认：场景公开仓库 + 内置 pull/show/list --remote | FR-14、FR-15、D-33 | v1 |
+| 用户确认：去掉 `-N`，只用 `--config nodes.yaml`；默认仅控制节点 | FR-01、FR-11、D-32 | v1 |
+| 用户确认：时长统一 `--duration`；deps 无 `--profile`；`deps install --yes`；保留 `--install-deps` | FR-01、FR-06、FR-11、D-34、D-35 | v1 |
