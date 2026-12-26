@@ -1,24 +1,26 @@
-# snc 图标资产
+English | [简体中文](README.zh-CN.md)
 
-按 `design/demo/` 截图（Web 控制台顶栏 logo）复刻的 Server Node Checker 应用图标：深色圆角底板 + 青→紫渐变描边/准星 + 中心浅色圆点，几何与 `design/demo/index.html` 内的 logo SVG 一致（外加暗色圆角底板，便于作为独立图标使用）。
+# snc icon assets
 
-## 文件
+Server Node Checker application icons recreated from the `design/demo/` screenshot (web console top-bar logo): dark rounded base plate + cyan→purple gradient stroke/crosshair + light centre dot. The geometry matches the logo SVG in `design/demo/index.html` (plus a dark rounded base plate for standalone icon use).
 
-| 文件 | 说明 |
+## Files
+
+| File | Description |
 | --- | --- |
-| `snc-icon.svg` | 矢量源文件（40×40 viewBox，含暗色圆角底板） |
-| `snc-icon-16.png` … `snc-icon-1024.png` | PNG 渲染：16、24、32、48、64、128、180、192、256、512、1024 px，RGBA 透明圆角 |
-| `snc-icon.ico` | Windows / favicon 多尺寸图标：16、24、32、48、64、128、256（内嵌 PNG） |
-| `snc-icon.icns` | macOS 应用图标：16–1024 |
+| `snc-icon.svg` | Vector source (40×40 viewBox, including the dark rounded base plate) |
+| `snc-icon-16.png` … `snc-icon-1024.png` | PNG renders: 16, 24, 32, 48, 64, 128, 180, 192, 256, 512, 1024 px, RGBA with transparent rounded corners |
+| `snc-icon.ico` | Windows / favicon multi-size icon: 16, 24, 32, 48, 64, 128, 256 (embedded PNGs) |
+| `snc-icon.icns` | macOS application icon: 16–1024 |
 
-Web 控制台与 Demo 页面的 `<link rel="icon">` 使用同一图案的 SVG data URI。
+The web console and demo page `<link rel="icon">` use the same artwork as an SVG data URI.
 
-## 重新生成
+## Regenerating
 
 ```bash
 ./scripts/build-icons.sh
 ```
 
-脚本用无头 Chrome/Chromium 渲染 1024px PNG 母版（可用 `CHROME=/path/to/chrome` 指定），再用 `sips`（macOS）或 ImageMagick 缩放各尺寸，并生成 `.ico`（Python 3 标准库）与 `.icns`（仅 macOS `iconutil` 可用时）。脚本会校验每个 PNG 的尺寸与 alpha 覆盖率，避免出现空白/裁切渲染；临时文件位于 `.cache/icon-build/`（已忽略）。
+The script renders the 1024px PNG master with headless Chrome/Chromium (override with `CHROME=/path/to/chrome`), then scales each size with `sips` (macOS) or ImageMagick, and generates `.ico` (Python 3 standard library) and `.icns` (only when macOS `iconutil` is available). The script verifies each PNG's dimensions and alpha coverage to avoid blank or cropped renders; temporary files live in `.cache/icon-build/` (git-ignored).
 
-配色：青 `#2dd4ef` → 紫 `#8b5cf6` 渐变；底板径向渐变 `#0e2b40` → `#0a1322` → `#070b14`；中心圆点 `#e8eefb`。
+Colours: cyan `#2dd4ef` → purple `#8b5cf6` gradient; base plate radial gradient `#0e2b40` → `#0a1322` → `#070b14`; centre dot `#e8eefb`.

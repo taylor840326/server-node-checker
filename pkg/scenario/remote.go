@@ -207,7 +207,7 @@ func (r *Remote) Pull(ctx context.Context, names []string, targetDir string, for
 		if remoteDir == "." {
 			remoteDir = "scenarios/" + e.Name
 		}
-		files := []string{"scenario.yaml", "criteria-default.yaml", "README.md"}
+		files := []string{"scenario.yaml", "criteria-default.yaml", "README.md", "README.zh-CN.md"}
 		for i, f := range files {
 			data, ferr := r.Fetch(ctx, path.Join(remoteDir, f))
 			if ferr != nil {
@@ -215,7 +215,7 @@ func (r *Remote) Pull(ctx context.Context, names []string, targetDir string, for
 					cleanup()
 					return pulled, fmt.Errorf("scenario %s: %s: %w", e.Name, f, ferr)
 				}
-				continue // criteria / README are optional
+				continue // criteria / README files are optional
 			}
 			if werr := os.WriteFile(filepath.Join(tmpDir, f), data, 0o644); werr != nil {
 				cleanup()

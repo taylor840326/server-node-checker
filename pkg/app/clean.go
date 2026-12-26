@@ -971,7 +971,7 @@ func (p *cleanPlan) scanScenarios() {
 			continue // not the scenario pulled from this catalog
 		}
 		prune := append([]string{sdir}, rootPrune...)
-		for _, f := range []string{"scenario.yaml", "criteria-default.yaml", "README.md"} {
+		for _, f := range []string{"scenario.yaml", "criteria-default.yaml", "README.md", "README.zh-CN.md"} {
 			addFile(filepath.Join(sdir, f), prune)
 		}
 	}

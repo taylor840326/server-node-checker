@@ -104,6 +104,9 @@ spec:
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# "+name+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "README.zh-CN.md"), []byte("# "+name+" 中文\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestRemoteLocalFetchAndPull(t *testing.T) {
@@ -144,6 +147,11 @@ scenarios:
 	}
 	if _, err := os.Stat(filepath.Join(target, "example", "scenario.yaml")); err != nil {
 		t.Errorf("pulled scenario missing: %v", err)
+	}
+	for _, f := range []string{"README.md", "README.zh-CN.md"} {
+		if _, err := os.Stat(filepath.Join(target, "example", f)); err != nil {
+			t.Errorf("pulled %s missing: %v", f, err)
+		}
 	}
 	// Refuses to overwrite without force.
 	if _, err := r.Pull(ctx, []string{"example"}, target, false); err == nil || !strings.Contains(err.Error(), "already exists") {

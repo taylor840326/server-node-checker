@@ -1,54 +1,56 @@
-# snc 命令行参数说明（CLI Reference）
+English | [简体中文](cli-reference.zh-CN.md)
 
-> 状态：**v1.3 冻结**（2026-12-25，G2 增量：v1.0 + `snc clean` + 外部插件仓库管理 + 外部工具清单迁入插件仓库）｜适用二进制：`snc`（Server Node Checker）
-> 关联：[需求分析](../product/requirements-analysis.md) v0.7 · [架构设计](architecture.md) v0.8 · [前端 Demo](../../design/demo/index.html)
-> `x-status: frozen`。v1.0 契约已于 2026-12-25 冻结（§14）；v1.1 增量新增 `snc clean`（§15）；v1.2 增量新增外部插件仓库命令与 `plugins list` 来源字段（§16）；v1.3 增量将外部工具清单迁入插件仓库并扩展依赖探测字段（§17），不改变既有命令语义。标 **♦** 的为初始子命令之外的**建议新增项**（用户未否决，按保留处理）。
+# snc Command-Line Arguments (CLI Reference)
 
-## 0. 设计约定
+> Status: **v1.3 frozen** (2026-12-25, G2 increment: v1.0 + `snc clean` + external plugin repository management + external tool manifest moved into plugin repository) | Applicable binary: `snc` (Server Node Checker)
+> Related: [Requirements Analysis](../product/requirements-analysis.md) v0.8 · [Architecture Design](architecture.md) v0.9 · [Frontend Demo](../../design/demo/index.html)
+> `x-status: frozen`. The v1.0 contract was frozen on 2026-12-25 (§14); v1.1 increment adds `snc clean` (§15); v1.2 increment adds external plugin repository commands and the `plugins list` source field (§16); v1.3 increment moves the external tool manifest into the plugin repository and extends dependency probe fields (§17), without changing the semantics of existing commands. Items marked **♦** are **proposed additions** beyond the initial subcommands (not rejected by the user; retained).
 
-- 命令形态：`snc [全局参数] <子命令> [子命令参数]`。
-- 参数风格：GNU 长参数 `--flag value` 或 `--flag=value`；短参数 `-s`、`-v`、`-q`、`-h`；除 `snc version` 外不带位置参数。
-- 优先级：**命令行参数 > 环境变量 > 配置文件（`--config`）> 场景 / 插件默认值**。
-- 时长格式：整数 + 单位（`s` / `m` / `h` / `d`），可拼接，如 `30m`、`1h`、`1h30m`、`24h`、`2d`；允许范围 `1m` ~ `168h`。
-- 界面/输出/报错统一英文；本文档中文。
-- 未知参数、未知子命令、非法取值：打印错误 + 用法提示，退出码 `2`。
-- 任何层级支持 `--help`（如 `snc check --help`、`snc deps install --help`）；`snc --help` 列出全部子命令。
-- `-v` 与 `-q` 互斥，同时给出报错退出 `2`。
+## 0. Design Conventions
 
-## 1. 命令总览
+- Command form: `snc [global flags] <subcommand> [subcommand flags]`.
+- Flag style: GNU long flags `--flag value` or `--flag=value`; short flags `-s`, `-v`, `-q`, `-h`; no positional arguments except for `snc version`.
+- Precedence: **command-line flags > environment variables > config file (`--config`) > scenario / plugin defaults**.
+- Duration format: integer + unit (`s` / `m` / `h` / `d`), concatenable, e.g. `30m`, `1h`, `1h30m`, `24h`, `2d`; allowed range `1m` ~ `168h`.
+- UI/output/error messages are uniformly in English; this document is available in both Chinese and English.
+- Unknown flags, unknown subcommands, invalid values: print error + usage hint, exit code `2`.
+- `--help` is supported at every level (e.g. `snc check --help`, `snc deps install --help`); `snc --help` lists all subcommands.
+- `-v` and `-q` are mutually exclusive; giving both errors and exits `2`.
+
+## 1. Command Overview
 
 ```
 snc
-├── check                     执行一次场景检查（压测 / 巡检）
+├── check                     Run one scenario check (stress test / inspection)
 ├── deps
-│   ├── check                 按场景的插件列表检查各节点依赖（只读）
-│   └── install               按场景的插件列表安装 / 补齐各节点依赖
-├── plugins                   插件仓库与插件管理（v1.2）
-│   ├── list                  列出已下载插件及其来源仓库（名称、版本、来源、仓库地址、描述、依赖）
-│   ├── add          ♦        添加插件仓库并下载插件二进制（--name/--branch/--dry-run/--yes/--json）
-│   ├── update       ♦        刷新指定或全部插件仓库的 catalog 与二进制（--dry-run/--yes/--json）
-│   └── remove       ♦        删除插件仓库登记（不删除已下载插件文件；由 snc clean 清理）
-├── scenarios                 场景（维护在独立 GitHub 仓库）
-│   ├── list                  列出可用场景（本地场景目录）
-│   ├── pull     ♦            拉取 / 更新场景到本地场景目录
-│   └── show     ♦            查看某个场景的详细内容
-├── clean             ♦       清理 snc 生成的产物（台账校验；--dry-run / --yes；--remote / --tools）
-├── version                   版本信息
-└── completion   ♦           生成 shell 补全脚本（低优先级）
+│   ├── check                 Check each node's dependencies from the scenario's plugin list (read-only)
+│   └── install               Install / complete each node's dependencies from the scenario's plugin list
+├── plugins                   Plugin repositories and plugin management (v1.2)
+│   ├── list                  List downloaded plugins and their source repositories (name, version, source, repo address, description, dependencies)
+│   ├── add          ♦        Add a plugin repository and download plugin binaries (--name/--branch/--dry-run/--yes/--json)
+│   ├── update       ♦        Refresh catalog and binaries of specified or all plugin repositories (--dry-run/--yes/--json)
+│   └── remove       ♦        Remove plugin repository registration (does not delete downloaded plugin files; cleaned by snc clean)
+├── scenarios                 Scenarios (maintained in an independent GitHub repository)
+│   ├── list                  List available scenarios (local scenario directory)
+│   ├── pull     ♦            Pull / update scenarios into the local scenario directory
+│   └── show     ♦            Show the detailed content of a scenario
+├── clean             ♦       Clean artifacts generated by snc (ledger-validated; --dry-run / --yes; --remote / --tools)
+├── version                   Version information
+└── completion   ♦           Generate shell completion scripts (low priority)
 ```
 
-> 你给出的初始子命令：`snc check`、`snc deps check|install`、`snc plugins list`、`snc scenarios list`、`snc version` —— 已全部保留，签名为其超集。
+> The initial subcommands you gave: `snc check`, `snc deps check|install`, `snc plugins list`, `snc scenarios list`, `snc version` — all are retained; the signatures are a superset of them.
 
-## 2. 全局参数（所有子命令可用）
+## 2. Global Flags (available to all subcommands)
 
-| 参数 | 默认 | 说明 |
+| Flag | Default | Description |
 | --- | --- | --- |
-| `-h, --help` | — | 显示帮助 |
-| `-v, --verbose` | 关 | 详细日志（debug 级）；与 `-q` 互斥 |
-| `-q, --quiet` | 关 | 只输出错误与最终摘要 |
-| `--no-color` | 自动 | 关闭彩色输出；也可用 `NO_COLOR` 环境变量；stdout 非 TTY 时自动关闭 |
-| `--log-file <path>` | 无 | 写结构化运行日志到文件（不包含密码、密钥、token） |
-| `--version` | — | 顶层等价于 `snc version` |
+| `-h, --help` | — | Show help |
+| `-v, --verbose` | off | Verbose logging (debug level); mutually exclusive with `-q` |
+| `-q, --quiet` | off | Output only errors and the final summary |
+| `--no-color` | auto | Disable colored output; `NO_COLOR` env var can also be used; auto-disabled when stdout is not a TTY |
+| `--log-file <path>` | none | Write a structured run log to a file (no passwords, keys, tokens) |
+| `--version` | — | Top-level equivalent of `snc version` |
 
 ## 3. `snc check`
 
@@ -56,96 +58,96 @@ snc
 snc check --scenario <name> [--config nodes.yaml] [--criteria custom.yaml] [flags]
 ```
 
-执行一次场景检查。按场景定义的检查项顺序串行执行（v1：`connectivity` 预检 → `cpu` → `memory`），同一检查项内各节点并发（可用 `--node-concurrency` 限制）。
+Run one scenario check. Checks execute serially in the order defined by the scenario (v1: `connectivity` preflight → `cpu` → `memory`); within one check, nodes run concurrently (can be limited with `--node-concurrency`).
 
-### 3.1 输入与选择
+### 3.1 Input and Selection
 
-| 参数 | 默认 | 说明 |
+| Flag | Default | Description |
 | --- | --- | --- |
-| `-s, --scenario <name\|file>` | **必填** | 场景名，或场景 YAML 文件路径（含 `/` 或以 `.yaml` / `.yml` 结尾时按文件路径处理）。场景名按 §8 顺序解析 |
-| `--scenario-dir <dir>` | 见 §8 | 场景搜索目录（优先级最高） |
-| `--profile <fast\|durable>` | 场景 `defaultProfile`（`fast`） | 档位；fast 默认 1h、durable 默认 24h（时长可在场景中配置并覆盖）。未知档位报错并列出可用档位 |
-| `--duration <dur>` | 档位默认值 | 覆盖**所有启用检查项**的时长（如 `30m`、`2h`），范围 `1m` ~ `168h`。**时长统一只用本参数**：不提供 `--cpu-duration`/`--memory-duration` 等按项参数，也不支持按项覆盖时长 |
-| `--check-param <check>.<key>=<value>` | 无 | 可重复。仅用于**非时长**参数，如 `--check-param memory.target_percent=85`、`--check-param memory.workers=8`（`<check>.duration` 被拒绝并提示改用 `--duration`） |
-| `--config <nodes.yaml>` | 无 | 节点清单与 SSH 默认配置（格式见 §9）；**节点清单只能通过本参数提供**（已去掉 `-N`） |
-| `--criteria <file>` | 无 | 用户评判规则 YAML（最高优先级，覆盖场景规则）；可重复，后者覆盖前者 |
-| `--skip-check <name>` ♦ | 无 | 跳过指定检查（按场景中的检查 `name`），可重复 |
-| `--only-check <name>` ♦ | 无 | 只执行指定检查（与 `--skip-check` 互斥；未知检查名报错） |
+| `-s, --scenario <name\|file>` | **required** | Scenario name, or scenario YAML file path (treated as a file path when it contains `/` or ends with `.yaml` / `.yml`). Scenario names resolve in §8 order |
+| `--scenario-dir <dir>` | see §8 | Scenario search directory (highest priority) |
+| `--profile <fast\|durable>` | scenario `defaultProfile` (`fast`) | Profile; fast defaults to 1h, durable defaults to 24h (durations can be configured in the scenario and override). Unknown profile errors and lists available profiles |
+| `--duration <dur>` | profile default | Overrides the duration of **all enabled checks** (e.g. `30m`, `2h`), range `1m` ~ `168h`. **Duration is set only through this flag**: no per-item flags such as `--cpu-duration`/`--memory-duration` are provided, and per-item duration overrides are not supported |
+| `--check-param <check>.<key>=<value>` | none | Repeatable. Only for **non-duration** parameters, e.g. `--check-param memory.target_percent=85`, `--check-param memory.workers=8` (`<check>.duration` is rejected with a hint to use `--duration`) |
+| `--config <nodes.yaml>` | none | Node inventory and SSH defaults (format in §9); **the node inventory can only be provided through this flag** (`-N` removed) |
+| `--criteria <file>` | none | User criteria YAML (highest priority, overrides scenario rules); repeatable, later ones override earlier ones |
+| `--skip-check <name>` ♦ | none | Skip the specified check (by the check `name` in the scenario), repeatable |
+| `--only-check <name>` ♦ | none | Run only the specified check (mutually exclusive with `--skip-check`; unknown check name errors) |
 
-> 未给 `--config` 时：节点集合 = 控制节点自身（本地执行，单节点检查）【已确认】。
+> When `--config` is not given: node set = the control node itself (local execution, single-node check) [confirmed].
 
-### 3.2 节点与 SSH
+### 3.2 Nodes and SSH
 
-| 参数 | 默认 | 说明 |
+| Flag | Default | Description |
 | --- | --- | --- |
-| `--ssh-user <user>` | 配置文件 `ssh.user`，否则当前用户 | 远程登录用户；节点条目里的 `user@host` 优先 |
-| `--ssh-port <port>` | 配置 `ssh.port`，否则 `22` | SSH 端口（1–65535） |
-| `--ssh-key <path>` | 配置 `ssh.key`，否则 `~/.ssh/id_ed25519` → `~/.ssh/id_rsa` | 私钥路径；均不存在时尝试 ssh-agent（`SSH_AUTH_SOCK`） |
-| `--ssh-timeout <dur>` | `10s` | 连接 / 握手超时 |
-| `--ssh-host-key-policy <accept-new\|strict>` | `accept-new` | `accept-new`：未知主机密钥接受并记录（TOFU），密钥变更拒绝；`strict`：必须在 `known_hosts` 中 |
+| `--ssh-user <user>` | config `ssh.user`, otherwise current user | Remote login user; `user@host` in the node entry takes precedence |
+| `--ssh-port <port>` | config `ssh.port`, otherwise `22` | SSH port (1–65535) |
+| `--ssh-key <path>` | config `ssh.key`, otherwise `~/.ssh/id_ed25519` → `~/.ssh/id_rsa` | Private key path; if neither exists, try ssh-agent (`SSH_AUTH_SOCK`) |
+| `--ssh-timeout <dur>` | `10s` | Connection / handshake timeout |
+| `--ssh-host-key-policy <accept-new\|strict>` | `accept-new` | `accept-new`: unknown host keys are accepted and recorded (TOFU), changed keys are rejected; `strict`: must be in `known_hosts` |
 
-### 3.3 执行与安全
+### 3.3 Execution and Safety
 
-| 参数 | 默认 | 说明 |
+| Flag | Default | Description |
 | --- | --- | --- |
-| `--yes` | 关 | **压测类检查必须显式给出**；缺失时在建立任何 SSH 连接前拒绝，退出码 `2`。`--dry-run` 不需要 |
-| `--dry-run` | 关 | 校验配置并打印执行计划（节点、检查顺序、时长、命令、依赖状态、规则来源），不连接节点、不写报告、不压测；退出 `0`（配置非法则 `2`） |
-| `--install-deps` | 关 | 检查前对目标节点自动安装缺失 / 版本不满足的插件依赖（必须同时给 `--yes`，否则拒绝退出 `2`）；等价于先执行一次 `snc deps install --scenario <name>` |
-| `--fail-fast` ♦ | 关 | 首个 FAIL / ERROR 后不再启动后续检查；默认全部跑完，一次看全 |
-| `--node-concurrency <n>` ♦ | `0`（全部） | 单个检查内并发操作的节点数上限，`0` 表示不限制 |
+| `--yes` | off | **Must be given explicitly for stress-test checks**; if missing, rejected before any SSH connection is established, exit code `2`. Not required for `--dry-run` |
+| `--dry-run` | off | Validate config and print the execution plan (nodes, check order, durations, commands, dependency status, rule sources) without connecting to nodes, writing reports, or running stress; exit `0` (or `2` if config is invalid) |
+| `--install-deps` | off | Automatically install missing / version-unsatisfied plugin dependencies on target nodes before checks (must be given together with `--yes`, otherwise rejected with exit `2`); equivalent to running `snc deps install --scenario <name>` once first |
+| `--fail-fast` ♦ | off | Do not start subsequent checks after the first FAIL / ERROR; by default all checks run to completion so problems are seen all at once |
+| `--node-concurrency <n>` ♦ | `0` (all) | Limit on nodes used for concurrent operations within a single check; `0` means unlimited |
 
-### 3.4 报告、终端与 Web
+### 3.4 Reports, Terminal, and Web
 
-| 参数 | 默认 | 说明 |
+| Flag | Default | Description |
 | --- | --- | --- |
-| `--output <path>` | `./snc-<scenario>-<YYYYMMDD-HHMMSS>.json` | JSON 报告路径；`<path>` 为目录或以 `/` 结尾时写入该目录下的默认文件名；`-` 表示输出到 stdout（自动关闭 TUI） |
-| `--no-report` ♦ | 关 | 不写 JSON 报告文件（仅终端摘要） |
-| `--no-tui` ♦ | 非 TTY 自动关闭 | 关闭 TUI，逐行输出 |
-| `--web` | 关 | 开启 Web 控制台 + `/api/v1/*` HTTP API（含 Basic Auth） |
-| `--web-addr <host:port>` | `127.0.0.1:8787` | 监听地址；`0.0.0.0:8787` 需显式指定（暴露风险自负） |
-| `--web-user <name>` | `admin` | Basic Auth 用户名 |
-| `--web-password <pw>` | 环境变量 `SNC_WEB_PASSWORD`；否则随机 16 位并打印一次 | 不写入报告 / 日志 / 文件 |
+| `--output <path>` | `./snc-<scenario>-<YYYYMMDD-HHMMSS>.json` | JSON report path; if `<path>` is a directory or ends with `/`, write to the default filename under that directory; `-` outputs to stdout (automatically disables TUI) |
+| `--no-report` ♦ | off | Do not write a JSON report file (terminal summary only) |
+| `--no-tui` ♦ | auto-off when not a TTY | Disable TUI, output line by line |
+| `--web` | off | Enable the Web console + `/api/v1/*` HTTP API (with Basic Auth) |
+| `--web-addr <host:port>` | `127.0.0.1:8787` | Listen address; `0.0.0.0:8787` must be specified explicitly (exposure at your own risk) |
+| `--web-user <name>` | `admin` | Basic Auth username |
+| `--web-password <pw>` | env var `SNC_WEB_PASSWORD`; otherwise a random 16-character password printed once | Not written to reports / logs / files |
 
-### 3.5 运行行为
+### 3.5 Runtime Behavior
 
-1. 解析参数 → 按 §8 加载并校验场景（含 `minSncVersion`）、节点配置、criteria 合并。
-2. 非 `--dry-run` 且缺少 `--yes`：立即拒绝（退出 `2`），不发起任何 SSH、不改动任何节点。
-3. 预检 `connectivity`（SSH 免密、sudo/root、分发 `snc` 与 sha256 校验）：任一节点不满足 → 该检查 FAIL，**立即终止整次运行，退出 `2`**，不启动任何压测。
-   - **sudo 交互密码（已确认，D-26）**：普通用户先试 `sudo -n true`；失败且 stdin 是终端时，在这一步提示输入 sudo 密码（关闭回显；可输入一次并选择对全部节点复用同一密码），经 SSH stdin 传给 `sudo -S -p '' -v` 验证并缓存，后续特权命令仍用 `sudo -n`。
-   - 密码只保存在进程内存：不提供把密码放进命令行参数的选项，密码不出现在 argv、环境变量、日志、报告、shell 历史中。
-   - 终端不可交互（stdin 非 TTY / CI / 管道）时**不提示**，直接 FAIL（退出 `2`）并提示配置 NOPASSWD；`--no-tui` 只影响界面渲染，不改变是否可提示（取决于 stdin 是否为 TTY）。
-4. 各检查执行前按插件依赖探测节点；缺失且未给 `--install-deps --yes` → 退出 `2`，提示 `snc deps install --scenario <name> ...`。
-5. 检查项之间串行；FAIL 不自动中断后续检查（除非 `--fail-fast`）；节点在检查中途失联 → 该节点该检查记为 ERROR。
-6. 结束或 Ctrl-C：清理远端临时目录与残留 stress-ng 进程；Ctrl-C 视为执行异常，退出 `2`。
-7. Web 开启后：检查结束后保留服务，直到 Ctrl-C。
-8. 终端结束时打印摘要（每检查 PASS/FAIL/ERROR、每节点关键指标、报告路径）。
+1. Parse flags → load and validate the scenario (including `minSncVersion`), node config, and criteria merge per §8.
+2. Not `--dry-run` and missing `--yes`: reject immediately (exit `2`), without initiating any SSH or changing any node.
+3. Preflight `connectivity` (SSH passwordless login, sudo/root, distribute `snc` and sha256 verification): if any node does not satisfy it → that check FAILs, **the entire run terminates immediately, exit `2`**, and no stress test is started.
+   - **Interactive sudo password (confirmed, D-26)**: regular users first try `sudo -n true`; if that fails and stdin is a terminal, prompt for the sudo password at this step (echo off; enter once and optionally reuse the same password for all nodes), pass it via SSH stdin to `sudo -S -p '' -v` for verification and caching, and subsequent privileged commands still use `sudo -n`.
+   - The password is kept only in process memory: no flag is provided to put the password on the command line; the password never appears in argv, environment variables, logs, reports, or shell history.
+   - When the terminal is non-interactive (stdin not a TTY / CI / pipe), **do not prompt**, directly FAIL (exit `2`) and hint to configure NOPASSWD; `--no-tui` only affects UI rendering and does not change whether prompting is possible (depends on whether stdin is a TTY).
+4. Before each check, probe node dependencies according to plugins; missing and `--install-deps --yes` not given → exit `2`, hinting `snc deps install --scenario <name> ...`.
+5. Checks run serially; FAIL does not automatically abort subsequent checks (unless `--fail-fast`); if a node becomes unreachable mid-check → that check for that node is recorded as ERROR.
+6. On completion or Ctrl-C: clean up remote temporary directories and leftover stress-ng processes; Ctrl-C is treated as an execution error, exit `2`.
+7. With Web enabled: keep the service running after checks finish until Ctrl-C.
+8. At the end print the summary to the terminal (PASS/FAIL/ERROR per check, key metrics per node, report path).
 
-### 3.6 退出码（`check`）
+### 3.6 Exit Codes (`check`)
 
-| 码 | 含义 |
+| Code | Meaning |
 | --- | --- |
-| `0` | 所有启用检查项 PASS（WARN 不影响 0） |
-| `1` | 至少一个检查项 FAIL（无 ERROR） |
-| `2` | 执行异常：参数/配置/场景错误、未知插件、SSH 连通/权限失败、依赖缺失、节点失联（ERROR）、被中断等；同时存在 FAIL 与 ERROR 时为 `2` |
+| `0` | All enabled checks PASS (WARN does not affect 0) |
+| `1` | At least one check FAILs (no ERROR) |
+| `2` | Execution error: flag/config/scenario errors, unknown plugin, SSH connectivity/permission failure, missing dependencies, node unreachable (ERROR), interrupted, etc.; when both FAIL and ERROR exist the code is `2` |
 
-### 3.7 示例
+### 3.7 Examples
 
 ```bash
-# 单节点本地快速检查：fast 档默认 1h，这里覆盖为 30m
+# Single-node local quick check: fast profile defaults to 1h, overridden to 30m here
 snc check --scenario example --duration 30m --yes
 
-# 3 节点 + 自定义节点配置 + 自定义评判 + Web 控制台
+# 3 nodes + custom node config + custom criteria + Web console
 snc check --scenario example --config nodes.yaml --criteria custom.yaml \
   --profile fast --web --yes --output ./reports/
 
-# 使用 --config 清单、durable 档但只跑 2h，关闭 TUI 便于 CI，报告输出到 stdout
+# Use --config inventory, durable profile but only run 2h, disable TUI for CI, report to stdout
 snc check --scenario example --config nodes.yaml --profile durable --duration 2h \
   --yes --no-tui --output -
 
-# 只预览执行计划（不发 SSH、不压测）
+# Preview the execution plan only (no SSH, no stress)
 snc check --scenario example --config nodes.yaml --dry-run
 
-# 直接使用场景文件路径
+# Use a scenario file path directly
 snc check --scenario ./server-node-scenarios/scenarios/example/scenario.yaml --config nodes.yaml --yes
 ```
 
@@ -156,56 +158,56 @@ snc deps check   --scenario <name> [--config nodes.yaml] [flags]
 snc deps install --scenario <name> [--config nodes.yaml] [--yes] [flags]
 ```
 
-### 4.1 插件与依赖的解析链路（本次新增的核心逻辑）
+### 4.1 Plugin and Dependency Resolution Chain (the core logic added in this revision)
 
 ```
 --scenario <name>
-  → 加载场景 YAML
-  → 取 checks[] 中 enabled: true 的检查项
-  → 读取每项的 plugin 字段，得到插件名列表（去重）
-  → 在已登记插件仓库（默认官方仓库 official；可用 plugins add 增加）的已下载 catalog 中按名查插件
-    （未知插件 → 错误退出 2，并提示 `snc plugins update --yes` 与 `snc plugins list`）
-  → 合并这些插件声明的依赖（工具名、最低版本、支持平台；同名工具取最高最低版本）
-  → 从声明该依赖的插件所属仓库的 manifest.json 解析工具规格（repo/releaseTag/assets/sha256/apt/dnf 与 paths/versionArgs/versionPattern；多仓库定义冲突 → 退出 2；无条目回退 PATH 与 apt/dnf）
-  → 在目标节点探测：按 paths 候选与 PATH 查可执行文件、实际版本 / 平台是否支持
+  → load scenario YAML
+  → take checks[] entries with enabled: true
+  → read each entry's plugin field to get the plugin name list (deduplicated)
+  → look up plugins by name in the downloaded catalogs of registered plugin repositories (default official repository official; more can be added with plugins add)
+    (unknown plugin → error exit 2, hinting `snc plugins update --yes` and `snc plugins list`)
+  → merge dependencies declared by these plugins (tool name, minimum version, supported platforms; for tools with the same name take the highest minimum version)
+  → resolve tool specs from manifest.json of the repository owning the plugin that declared the dependency (repo/releaseTag/assets/sha256/apt/dnf and paths/versionArgs/versionPattern; conflicting definitions across repositories → exit 2; no entry falls back to PATH and apt/dnf)
+  → probe on target node: executables by paths candidates and PATH, actual version / platform support
 ```
 
-- 依赖由**插件**声明（插件 catalog 元数据），场景只按**插件名**引用插件，不在场景中重复写依赖。
-- 插件是独立仓库发布、由 `snc plugins add/update` 下载的静态二进制（协议 v1）；首次使用前需 `snc plugins update --yes`（或 `plugins add <repo> --yes`）拉取官方/定制仓库插件。
-- 外部工具清单 `manifest.json` 位于插件仓库根目录，随 `plugins add/update` 一并拉取并缓存到 `$XDG_DATA_HOME/snc/plugins/<repo>/manifest.json`（缺失允许，视为空清单；存在但非法则 `add/update` 失败回滚）；主仓库不再内嵌 `tools/manifest.json`（v1.3 起）。
-- 探测状态（v1.3）：`ok` / `missing` / `old` / `unknown` / `unsupported_platform` / `error`；可执行文件存在但版本无法解析且声明了 `minVersion` 时为 `unknown`（`deps check` 计入 errors 并退出 2，`deps install` 拒绝覆盖安装并报错）。
-- 依赖与 `--profile` 无关（档位只改时长 / 阈值），因此 `deps` 命令**没有** `--profile`。
-- 框架预检 `connectivity` 无外部工具依赖，在 `deps` 中不产生探测项。
-- 场景中引用了未安装/不存在的插件：退出 `2`，列出未知插件名并提示 `snc plugins update --yes` 与 `snc plugins list`；多仓库提供同名插件也会报错退出 `2`。
+- Dependencies are declared by **plugins** (plugin catalog metadata); scenarios reference plugins only by **plugin name** and do not repeat dependencies in the scenario.
+- Plugins are static binaries published from an independent repository and downloaded by `snc plugins add/update` (protocol v1); before first use, run `snc plugins update --yes` (or `plugins add <repo> --yes`) to pull plugins from the official/custom repositories.
+- The external tool manifest `manifest.json` is at the plugin repository root, fetched along with `plugins add/update` and cached at `$XDG_DATA_HOME/snc/plugins/<repo>/manifest.json` (missing is allowed and treated as an empty manifest; present but invalid causes `add/update` to fail and roll back); the main repository no longer embeds `tools/manifest.json` (since v1.3).
+- Probe states (v1.3): `ok` / `missing` / `old` / `unknown` / `unsupported_platform` / `error`; when the executable exists but the version cannot be parsed and `minVersion` is declared, the state is `unknown` (`deps check` counts it in errors and exits 2, `deps install` refuses to overwrite-install and errors).
+- Dependencies are independent of `--profile` (the profile only changes duration/thresholds), so the `deps` commands **have no** `--profile`.
+- The framework preflight `connectivity` has no external tool dependencies and produces no probe items in `deps`.
+- If the scenario references an uninstalled/nonexistent plugin: exit `2`, list the unknown plugin names, and hint `snc plugins update --yes` and `snc plugins list`; multiple repositories providing the same plugin name also error and exit `2`.
 
-### 4.2 两个命令共用的参数
+### 4.2 Flags Shared by Both Commands
 
-| 参数 | 默认 | 说明 |
+| Flag | Default | Description |
 | --- | --- | --- |
-| `-s, --scenario <name\|file>` | **必填** | 场景名或场景文件路径（解析规则同 `snc check`） |
-| `--scenario-dir <dir>` | 见 §8 | 场景搜索目录 |
-| `--config <nodes.yaml>` | 无 | 节点清单与 SSH 配置（格式见 §9）；节点清单只能通过本参数提供 |
-| `--ssh-user / --ssh-port / --ssh-key / --ssh-timeout / --ssh-host-key-policy` | 同 `snc check` | SSH 参数 |
-| `--json` | 关 | 输出机器可读 JSON（两个命令均支持） |
-| 全局参数 | — | `-v` / `-q` / `--no-color` / `--log-file` |
+| `-s, --scenario <name\|file>` | **required** | Scenario name or scenario file path (resolution rules same as `snc check`) |
+| `--scenario-dir <dir>` | see §8 | Scenario search directory |
+| `--config <nodes.yaml>` | none | Node inventory and SSH config (format in §9); node inventory can only be provided through this flag |
+| `--ssh-user / --ssh-port / --ssh-key / --ssh-timeout / --ssh-host-key-policy` | same as `snc check` | SSH flags |
+| `--json` | off | Output machine-readable JSON (supported by both commands) |
+| Global flags | — | `-v` / `-q` / `--no-color` / `--log-file` |
 
-目标节点集合与 `snc check` 一致：控制节点自动加入并去重；未给 `--config` 时仅控制节点（本地）。
+The target node set is the same as `snc check`: the control node is added automatically and deduplicated; without `--config`, only the control node (local).
 
-### 4.3 `snc deps install` 专属参数
+### 4.3 Flags Specific to `snc deps install`
 
-| 参数 | 默认 | 说明 |
+| Flag | Default | Description |
 | --- | --- | --- |
-| `--yes` | 关 | **必填**（会修改节点系统）；缺失时拒绝执行，退出 `2` |
-| `--dry-run` | 关 | 只打印各节点将执行的动作与命令，不安装 |
-| `--force` | 关 | 已满足最低版本也重新安装 / 升级 |
-| `--install-dir <dir>` | `/usr/local/bin` | 工具二进制安装目录 |
-| `--deps-source <auto\|github\|apt\|dnf>` ♦ | `auto` | `auto` 顺序：GitHub Release 静态资产 → apt → dnf（RHEL 系必要时 `epel-release`）；代理变量透传（`sudo env HTTP_PROXY=...`） |
+| `--yes` | off | **Required** (modifies node systems); if missing, execution is refused, exit `2` |
+| `--dry-run` | off | Only print the actions and commands that will be executed on each node; does not install |
+| `--force` | off | Reinstall / upgrade even when the minimum version is already satisfied |
+| `--install-dir <dir>` | `/usr/local/bin` | Tool binary install directory |
+| `--deps-source <auto\|github\|apt\|dnf>` ♦ | `auto` | `auto` order: GitHub Release static asset → apt → dnf (RHEL family may need `epel-release`); proxy variables pass through (`sudo env HTTP_PROXY=...`) |
 
-### 4.4 行为与输出
+### 4.4 Behavior and Output
 
-- `deps check`：只读探测；输出每节点 / 每工具的 `TOOL · REQUIRED · FOUND · STATUS`（`OK` / `MISSING` / `OLD` / `UNKNOWN` / `UNSUPPORTED_PLATFORM` / `ERROR`），JSON 的每个工具可带 `path`（命中路径）。
-- `deps install`：先打印计划 → `--yes` 确认 → 对缺失 / 过旧项按策略安装 → 复检并输出结果；即使部分失败也继续完成其余项后汇总。
-- `--json` 输出（schemaVersion 1）示例：
+- `deps check`: read-only probe; outputs `TOOL · REQUIRED · FOUND · STATUS` per node / per tool (`OK` / `MISSING` / `OLD` / `UNKNOWN` / `UNSUPPORTED_PLATFORM` / `ERROR`); each tool in JSON may carry `path` (the hit path).
+- `deps install`: print plan first → `--yes` confirmation → install missing / outdated items per policy → recheck and output results; even if some items fail, continue the rest and then summarize.
+- `--json` output (schemaVersion 1) example:
 
 ```json
 {
@@ -223,30 +225,30 @@ snc deps install --scenario <name> [--config nodes.yaml] [--yes] [flags]
 }
 ```
 
-### 4.5 退出码（`deps`）
+### 4.5 Exit Codes (`deps`)
 
-| 命令 | `0` | `1` | `2` |
+| Command | `0` | `1` | `2` |
 | --- | --- | --- | --- |
-| `deps check` | 全部依赖满足 | 存在 MISSING / OLD / 平台不支持 | 场景 / 插件未知、工具规格冲突、参数错误、SSH 失败、探测异常（含 UNKNOWN） |
-| `deps install` | 安装后全部满足 | 至少一个节点 / 工具安装失败或仍不满足 | 缺少 `--yes`、场景 / 插件未知、工具规格冲突、参数 / 配置错误、SSH 失败 |
+| `deps check` | All dependencies satisfied | Any MISSING / OLD / unsupported platform | Unknown scenario / plugin, tool spec conflict, flag error, SSH failure, probe error (including UNKNOWN) |
+| `deps install` | All satisfied after installation | At least one node / tool failed to install or is still unsatisfied | Missing `--yes`, unknown scenario / plugin, tool spec conflict, flag / config error, SSH failure |
 
-### 4.6 示例
+### 4.6 Examples
 
 ```bash
-# 查看 example 场景（由插件名推导）所需依赖在 3 个节点上的状态
+# View the status of dependencies required by the example scenario (derived from plugin names) on 3 nodes
 snc deps check --scenario example --config nodes.yaml
 snc deps check --scenario example --config nodes.yaml --json
 
-# 安装依赖：先 dry-run 看命令，再执行
+# Install dependencies: dry-run first to see the commands, then execute
 snc deps install --scenario example --config nodes.yaml --dry-run
 snc deps install --scenario example --config nodes.yaml --yes
 ```
 
-## 5. `snc plugins`（v1.2：仓库管理与插件列表）
+## 5. `snc plugins` (v1.2: repository management and plugin list)
 
-插件实现（connectivity、cpu、memory、example）自 v0.3.0 起维护在独立仓库
-`github.com/taylor840326/server-node-checker-plugins`，编译后的插件二进制在其 Release
-（tag `plugins-v*`）发布；`snc` 通过插件仓库管理这些二进制。详见 §16。
+Since v0.3.0, plugin implementations (connectivity, cpu, memory, example) are maintained in the independent repository
+`github.com/taylor840326/server-node-checker-plugins`, and the compiled plugin binaries are published in its Releases
+(tag `plugins-v*`); `snc` manages these binaries through plugin repositories. See §16 for details.
 
 ### 5.1 `snc plugins list`
 
@@ -254,14 +256,14 @@ snc deps install --scenario example --config nodes.yaml --yes
 snc plugins list [--deps] [--json]
 ```
 
-列出本机已下载/可用的插件，并显示其来源仓库。
+List plugins downloaded/available on this machine and show their source repositories.
 
-| 参数 | 默认 | 说明 |
+| Flag | Default | Description |
 | --- | --- | --- |
-| `--deps` | 关 | 同时输出每个插件声明的依赖（工具名、最低版本、平台） |
-| `--json` | 关 | 机器可读输出 |
+| `--deps` | off | Also output dependencies declared by each plugin (tool name, minimum version, platform) |
+| `--json` | off | Machine-readable output |
 
-表格列（默认）：`NAME · VERSION · SOURCE · REPO · DESCRIPTION`；`--deps` 追加 `DEPENDENCIES` 列。`SOURCE` 为注册的插件仓库名（如 `official`），`REPO` 为仓库地址。无插件时提示先执行 `snc plugins add` / `snc plugins update --yes`。
+Table columns (default): `NAME · VERSION · SOURCE · REPO · DESCRIPTION`; `--deps` appends a `DEPENDENCIES` column. `SOURCE` is the registered plugin repository name (e.g. `official`), `REPO` is the repository address. When no plugins exist, it hints to run `snc plugins add` / `snc plugins update --yes` first.
 
 ```json
 {
@@ -290,16 +292,16 @@ snc plugins list [--deps] [--json]
 snc plugins add <owner/repo | URL | local-dir> [--name <n>] [--branch <b>] [--dry-run] [--yes] [--json]
 ```
 
-登记一个插件仓库（默认官方仓库 `official` 已预置，也可添加私有/定制仓库），拉取其 `catalog.yaml` 与可选 `manifest.json` 并下载各平台插件二进制（下载前校验 sha256）。实际下载必须 `--yes`。
+Register a plugin repository (the default official repository `official` is preconfigured; private/custom repositories can also be added), fetch its `catalog.yaml` and optional `manifest.json`, and download plugin binaries for each platform (sha256 is verified before download). An actual download requires `--yes`.
 
-| 参数 | 默认 | 说明 |
+| Flag | Default | Description |
 | --- | --- | --- |
-| `<owner/repo \| URL \| local-dir>` | **必填** | GitHub 仓库（`owner/repo`、https/ssh URL）或本地目录/`file://`（离线测试） |
-| `--name <n>` | 由地址推导 | 仓库登记名（`[A-Za-z0-9][A-Za-z0-9._-]*`，最长 64） |
-| `--branch <b>` | `main` | 仓库分支 |
-| `--dry-run` | 关 | 只拉取/校验 catalog 并输出计划，不写注册表/catalog/二进制 |
-| `--yes` | 关 | 确认下载插件二进制；缺 `--yes` 且非 `--dry-run`：打印计划后以退出码 `2` 拒绝 |
-| `--json` | 关 | 机器可读输出 |
+| `<owner/repo \| URL \| local-dir>` | **required** | GitHub repository (`owner/repo`, https/ssh URL) or local directory/`file://` (offline testing) |
+| `--name <n>` | derived from the address | Repository registration name (`[A-Za-z0-9][A-Za-z0-9._-]*`, max 64) |
+| `--branch <b>` | `main` | Repository branch |
+| `--dry-run` | off | Only fetch/validate the catalog and output the plan; do not write registry/catalog/binaries |
+| `--yes` | off | Confirm downloading plugin binaries; without `--yes` and not `--dry-run`: print the plan and then reject with exit code `2` |
+| `--json` | off | Machine-readable output |
 
 ### 5.3 `snc plugins update`
 
@@ -307,7 +309,7 @@ snc plugins add <owner/repo | URL | local-dir> [--name <n>] [--branch <b>] [--dr
 snc plugins update [name...] [--dry-run] [--yes] [--json]
 ```
 
-刷新已登记仓库的 catalog / manifest 并下载缺失/更新版本的插件二进制；不指定名称时更新全部已登记仓库。实际下载必须 `--yes`（缺省打印计划退出 `2`）；`--dry-run` 仅拉取/校验 catalog/manifest 并显示计划。
+Refresh the catalog / manifest of registered repositories and download missing/updated-version plugin binaries; when no names are given, update all registered repositories. An actual download requires `--yes` (without it, print the plan and exit `2`); `--dry-run` only fetches/validates catalog/manifest and shows the plan.
 
 ### 5.4 `snc plugins remove`
 
@@ -315,13 +317,13 @@ snc plugins update [name...] [--dry-run] [--yes] [--json]
 snc plugins remove <name> [--json]
 ```
 
-只删除注册表登记与 catalog 缓存，**不删除**已下载的插件二进制（由 `snc clean`（默认含插件）或 `snc clean --plugins` 清理）；仓库非注册名返回退出码 `1`。输出 `removed plugin repository <name> ...`；`--json` 输出 `{"schemaVersion":"1","removed":"<name>"}`。
+Only deletes the registry registration and catalog cache; **does not delete** downloaded plugin binaries (cleaned by `snc clean` (includes plugins by default) or `snc clean --plugins`); a non-registered repository name returns exit code `1`. Outputs `removed plugin repository <name> ...`; `--json` outputs `{"schemaVersion":"1","removed":"<name>"}`.
 
-### 5.5 输出与退出码
+### 5.5 Output and Exit Codes
 
-- 文本输出（add/update）：`repo <name>  <repo>  plugins=N downloaded=N updated=N skipped=N`，随后每个插件一行 `  plugin <name>`；无仓库时输出 `no plugin repositories registered`。
-- `--json`（add/update）：`{"schemaVersion":"1","results":[{"name","repo","plugins":[],"downloaded","updated","skipped","dryRun"?}]}`。
-- 退出码：`0` 成功；`1` 仓库不存在/重复登记/未知仓库；`2` 用法错误（含缺 `--yes`）、下载/校验失败、catalog 非法或协议/版本不兼容。`plugins list` 失败返回 `2`。
+- Text output (add/update): `repo <name>  <repo>  plugins=N downloaded=N updated=N skipped=N`, followed by one line per plugin `  plugin <name>`; when no repositories exist, output `no plugin repositories registered`.
+- `--json` (add/update): `{"schemaVersion":"1","results":[{"name","repo","plugins":[],"downloaded","updated","skipped","dryRun"?}]}`.
+- Exit codes: `0` success; `1` repository does not exist/duplicate registration/unknown repository; `2` usage error (including missing `--yes`), download/verification failure, invalid catalog, or protocol/version incompatibility. `plugins list` failure returns `2`.
 
 ## 6. `snc scenarios list`
 
@@ -329,14 +331,14 @@ snc plugins remove <name> [--json]
 snc scenarios list [--scenario-dir <dir>] [--json] [--remote] [--repo <url>]
 ```
 
-| 参数 | 默认 | 说明 |
+| Flag | Default | Description |
 | --- | --- | --- |
-| `--scenario-dir <dir>` | 见 §8 | 场景搜索目录 |
-| `--json` | 关 | 机器可读输出 |
-| `--remote` | 关 | 查询远端场景仓库的 `catalog.yaml`（需网络；可用 `--repo` 或 `SNC_SCENARIO_REPO` 指定仓库地址）【已确认内置】 |
-| `--repo <url>` | `SNC_SCENARIO_REPO` 或默认仓库 | 场景仓库地址 |
+| `--scenario-dir <dir>` | see §8 | Scenario search directory |
+| `--json` | off | Machine-readable output |
+| `--remote` | off | Query the remote scenario repository's `catalog.yaml` (requires network; repository address can be specified with `--repo` or `SNC_SCENARIO_REPO`) [built-in confirmed] |
+| `--repo <url>` | `SNC_SCENARIO_REPO` or default repository | Scenario repository address |
 
-输出本地场景（按 §8 解析顺序扫描）：`NAME · VERSION · SOURCE · DESCRIPTION`；同名场景按搜索优先级取先者，被遮蔽项标注 shadowed。`--remote` 时输出远端 catalog 条目（NAME · VERSION · DESCRIPTION · MIN_SNC · PATH）。
+Outputs local scenarios (scanned in §8 resolution order): `NAME · VERSION · SOURCE · DESCRIPTION`; for scenarios with the same name the first by search priority is used, and shadowed items are marked shadowed. With `--remote`, outputs remote catalog entries (NAME · VERSION · DESCRIPTION · MIN_SNC · PATH).
 
 ```json
 {
@@ -349,18 +351,18 @@ snc scenarios list [--scenario-dir <dir>] [--json] [--remote] [--repo <url>]
 }
 ```
 
-### 6.1 `snc scenarios pull` / `snc scenarios show`（已确认内置）
+### 6.1 `snc scenarios pull` / `snc scenarios show` (built-in confirmed)
 
-由于场景维护在**独立 GitHub 仓库**，`snc` 内置拉取与查看能力（也可直接 `git clone` 场景仓库后用 `--scenario-dir` 指向其 `scenarios/` 目录）：
+Because scenarios are maintained in a **separate GitHub repository**, `snc` has built-in pull and show capabilities (you can also `git clone` the scenario repository directly and point `--scenario-dir` at its `scenarios/` directory):
 
 ```
 snc scenarios pull [<name>...] [--repo <url>] [--scenario-dir <dir>] [--force]
 snc scenarios show <name> [--scenario-dir <dir>] [--json]
 ```
 
-- `pull`：从场景仓库下载 `catalog.yaml` 与所选场景目录（缺省 = 全部），写入本地场景目录（`--scenario-dir` 或默认 `~/.config/snc/scenarios`，原子替换；`--force` 覆盖本地修改）；`--json` 可选。
-- `show`：显示场景元数据、档位、启用的检查项 / 插件、默认时长、默认 criteria 位置；`--json` 输出场景原文结构化结果。
-- 退出码：`0` 成功；`1` 场景未找到 / 不满足 `minSncVersion`；`2` 网络 / 参数 / IO 错误。
+- `pull`: download `catalog.yaml` and the selected scenario directories (default = all) from the scenario repository, write them into the local scenario directory (`--scenario-dir` or default `~/.config/snc/scenarios`, atomic replacement; `--force` overwrites local modifications); `--json` optional.
+- `show`: display scenario metadata, profiles, enabled checks / plugins, default duration, and default criteria location; `--json` outputs the structured result of the scenario content.
+- Exit codes: `0` success; `1` scenario not found / `minSncVersion` not satisfied; `2` network / flag / IO error.
 
 ## 7. `snc version`
 
@@ -376,28 +378,30 @@ snc v0.1.0 (commit 1a2b3c4, built 2026-12-25T17:00:00Z, go1.27.1 linux/amd64)
 { "version": "v0.1.0", "commit": "1a2b3c4", "buildDate": "2026-12-25T17:00:00Z", "goVersion": "go1.27.1", "platform": "linux/amd64" }
 ```
 
-退出码：`0` 成功；`2` 内部错误。
+Exit codes: `0` success; `2` internal error.
 
-## 8. 场景仓库与场景解析
+## 8. Scenario Repository and Scenario Resolution
 
-### 8.1 独立场景仓库 `server-node-scenarios`（已确认，公开）
+### 8.1 Independent Scenario Repository `server-node-scenarios` (confirmed, public)
 
-- 场景（scenario 定义 + 默认 criteria + 文档）维护在**独立的 GitHub 仓库** `server-node-scenarios`（**公开**仓库），不随 `server-node-checker` 源码发布；`snc` 二进制不再内嵌场景。
-- 默认仓库地址：`https://github.com/taylor840326/server-node-scenarios`（可用 `SNC_SCENARIO_REPO` 或 `--repo` 覆盖）。
-- 仓库结构：
+- Scenarios (scenario definition + default criteria + docs) are maintained in an **independent GitHub repository** `server-node-scenarios` (a **public** repository) and are not released with the `server-node-checker` source; the `snc` binary no longer embeds scenarios.
+- Default repository address: `https://github.com/taylor840326/server-node-scenarios` (can be overridden with `SNC_SCENARIO_REPO` or `--repo`).
+- Repository structure:
 
 ```text
 server-node-scenarios/
-├── catalog.yaml                     # 场景索引
+├── catalog.yaml                     # scenario index
 ├── scenarios/
 │   └── example/
-│       ├── scenario.yaml            # 场景定义：档位、检查项、插件名、参数
-│       ├── criteria-default.yaml    # 该场景的默认评判规则
-│       └── README.md
-└── README.md
+│       ├── scenario.yaml            # scenario definition: profiles, checks, plugin names, parameters
+│       ├── criteria-default.yaml    # default judgement rules for this scenario
+│       ├── README.md
+│       └── README.zh-CN.md
+├── README.md
+└── README.zh-CN.md
 ```
 
-`catalog.yaml`：
+`catalog.yaml`:
 
 ```yaml
 apiVersion: snc/v1
@@ -410,7 +414,7 @@ scenarios:
     path: scenarios/example/scenario.yaml
 ```
 
-`scenarios/example/scenario.yaml`：
+`scenarios/example/scenario.yaml`:
 
 ```yaml
 apiVersion: snc/v1
@@ -427,10 +431,10 @@ spec:
     durable: { defaultDuration: 24h }
   checks:
     - name: connectivity
-      plugin: connectivity            # 框架预检，无外部依赖
+      plugin: connectivity            # framework preflight, no external dependencies
       enabled: true
     - name: cpu
-      plugin: cpu                     # 插件 cpu 声明依赖 stress-ng
+      plugin: cpu                     # plugin cpu declares dependency on stress-ng
       enabled: true
       profiles:
         fast:    { duration: 1h }
@@ -439,7 +443,7 @@ spec:
         method: all
         workers: 0
     - name: memory
-      plugin: memory                  # 插件 memory 声明依赖 stress-ng
+      plugin: memory                  # plugin memory declares dependency on stress-ng
       enabled: true
       profiles:
         fast:    { duration: 1h }
@@ -447,7 +451,7 @@ spec:
       options:
         targetPercent: 80
         workers: 16
-    # ---- 后续版本预留（v1 disabled）----
+    # ---- reserved for later versions (v1 disabled) ----
     - name: system-disk
       plugin: sysdisk
       enabled: false
@@ -460,143 +464,143 @@ spec:
       options: { tool: iperf2, port: 5001, mode: full-mesh-serial }
 ```
 
-### 8.2 场景名解析顺序（`--scenario <name>`）
+### 8.2 Scenario Name Resolution Order (`--scenario <name>`)
 
-1. 若 `<name>` 含 `/` 或以 `.yaml` / `.yml` 结尾 → 直接作为场景文件路径（必须存在）。
-2. `--scenario-dir <dir>`：`<dir>/<name>/scenario.yaml` 或 `<dir>/<name>.yaml`。
-3. `SNC_SCENARIO_DIR` 环境变量指向的目录（同上两种布局）。
-4. 当前目录下的 `./scenarios`（同上）。
-5. `$XDG_CONFIG_HOME/snc/scenarios`（默认 `~/.config/snc/scenarios`，即 `snc scenarios pull` 的默认目标目录）。
+1. If `<name>` contains `/` or ends with `.yaml` / `.yml` → use directly as scenario file path (must exist).
+2. `--scenario-dir <dir>`: `<dir>/<name>/scenario.yaml` or `<dir>/<name>.yaml`.
+3. The directory pointed to by the `SNC_SCENARIO_DIR` environment variable (same two layouts).
+4. `./scenarios` under the current directory (same as above).
+5. `$XDG_CONFIG_HOME/snc/scenarios` (default `~/.config/snc/scenarios`, i.e. the default target directory of `snc scenarios pull`).
 
-全部未找到 → 退出 `2`，报错中列出已搜索的路径，并提示 `snc scenarios pull <name>` 或克隆场景仓库后用 `--scenario-dir` 指向。场景 `minSncVersion` 高于当前二进制版本 → 退出 `2`，给出双方版本号。
+If none is found → exit `2`, the error lists the paths searched and hints `snc scenarios pull <name>` or cloning the scenario repository and pointing with `--scenario-dir`. If the scenario's `minSncVersion` is higher than the current binary version → exit `2`, giving both version numbers.
 
-### 8.3 criteria 合并优先级
+### 8.3 Criteria Merge Precedence
 
-插件内置默认规则 < 场景 `criteria-default.yaml` < 用户 `--criteria`（可多次，后者优先）；报告中记录每条规则的来源。
+Plugin built-in default rules < scenario `criteria-default.yaml` < user `--criteria` (may be given multiple times, later ones take precedence); the report records the source of each rule.
 
-## 9. 节点配置文件 `nodes.yaml`（`--config`）
+## 9. Node Configuration File `nodes.yaml` (`--config`)
 
 ```yaml
 apiVersion: snc/v1
 kind: NodeConfig
-ssh:                                  # 所有节点的 SSH 默认值
+ssh:                                  # SSH defaults for all nodes
   user: root
   port: 22
   key: ~/.ssh/id_ed25519
   timeout: 10s
   hostKeyPolicy: accept-new
 nodes:
-  - name: snc-01                      # 可选；默认取主机名或地址
+  - name: snc-01                      # optional; defaults to hostname or address
     address: 10.24.8.11
-    role: control                     # control（本地执行）| worker（默认）
-    user: root                        # 可选，覆盖全局 ssh.user
+    role: control                     # control (local execution) | worker (default)
+    user: root                        # optional, overrides global ssh.user
     port: 22
     key: ~/.ssh/id_ed25519
     labels: { rack: r1 }
-    rdmaDevices: [mlx5_0]             # 预留（v2 网络 / RDMA 插件）
+    rdmaDevices: [mlx5_0]             # reserved (v2 network / RDMA plugin)
   - name: snc-02
     address: 10.24.8.12
   - name: snc-03
     address: 10.24.8.13
 ```
 
-规则：
+Rules:
 
-- `address` 必填；`name` 缺省取地址（避免重复时用 `name` 区分）。
-- **控制节点**：清单中标记 `role: control` 的条目在本地执行（不走 SSH 回环）；若清单中没有任何 `role: control`，自动把本机以 `role: control` 加入节点集合（名称取本机 hostname）。
-- SSH 参数优先级：节点条目（`user@host` / 节点 `user`、`port`、`key`）> `--ssh-*` 参数 > 配置 `ssh:` > 默认值。
-- 未知字段报错（避免拼写错误静默生效）；`rdmaDevices` 在 v1 仅保存不校验。
+- `address` is required; `name` defaults to the address (use `name` to distinguish duplicates).
+- **Control node**: entries marked `role: control` in the inventory execute locally (no SSH loopback); if the inventory has no `role: control` entry, this machine is automatically added to the node set with `role: control` (named by the local hostname).
+- SSH parameter precedence: node entry (`user@host` / node `user`, `port`, `key`) > `--ssh-*` flags > config `ssh:` > defaults.
+- Unknown fields error (to avoid typos silently taking effect); `rdmaDevices` is only stored and not validated in v1.
 
-## 10. 环境变量
+## 10. Environment Variables
 
-| 变量 | 适用命令 | 说明 |
+| Variable | Applies to | Description |
 | --- | --- | --- |
-| `SNC_SCENARIO_DIR` | check / deps / scenarios | 默认场景搜索目录（`--scenario-dir` 优先） |
-| `SNC_SCENARIO_REPO` | scenarios pull / list --remote | 场景仓库地址（默认 `https://github.com/taylor840326/server-node-scenarios`） |
-| `SNC_WEB_PASSWORD` | check --web | Web Basic Auth 密码（`--web-password` 优先） |
-| `GITHUB_TOKEN` | deps install / scenarios pull / plugins add / plugins update | 可选；访问 GitHub API / 下载 Release 资产与私有插件仓库（限流或私有库） |
-| `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`（含小写） | deps / scenarios / check --install-deps | 下载走代理；调用远端 apt/dnf 时通过 `sudo env` 透传 |
-| `SSH_AUTH_SOCK` | check / deps | 无 `--ssh-key` 时使用 ssh-agent |
-| `NO_COLOR` | 全部 | 关闭彩色输出 |
-| `XDG_STATE_HOME` | check / deps / scenarios / clean | 生成物台账目录；台账为 `$XDG_STATE_HOME/snc/artifacts.json`（未设置时 `~/.local/state/snc/artifacts.json`） |
-| `XDG_CONFIG_HOME` | plugins / clean | 插件仓库注册表 `$XDG_CONFIG_HOME/snc/plugins/repos.yaml`（默认 `~/.config/snc/plugins/repos.yaml`） |
-| `XDG_DATA_HOME` | plugins / deps / check / clean | 插件 catalog、manifest 与二进制缓存 `$XDG_DATA_HOME/snc/plugins/<repo>/...`（默认 `~/.local/share/snc/plugins/`） |
+| `SNC_SCENARIO_DIR` | check / deps / scenarios | Default scenario search directory (`--scenario-dir` takes precedence) |
+| `SNC_SCENARIO_REPO` | scenarios pull / list --remote | Scenario repository address (default `https://github.com/taylor840326/server-node-scenarios`) |
+| `SNC_WEB_PASSWORD` | check --web | Web Basic Auth password (`--web-password` takes precedence) |
+| `GITHUB_TOKEN` | deps install / scenarios pull / plugins add / plugins update | Optional; access GitHub API / download Release assets and private plugin repositories (rate limits or private repos) |
+| `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` (including lowercase) | deps / scenarios / check --install-deps | Downloads go through the proxy; passed through via `sudo env` when calling remote apt/dnf |
+| `SSH_AUTH_SOCK` | check / deps | Use ssh-agent when no `--ssh-key` is given |
+| `NO_COLOR` | all | Disable colored output |
+| `XDG_STATE_HOME` | check / deps / scenarios / clean | Artifact ledger directory; ledger is `$XDG_STATE_HOME/snc/artifacts.json` (`~/.local/state/snc/artifacts.json` when unset) |
+| `XDG_CONFIG_HOME` | plugins / clean | Plugin repository registry `$XDG_CONFIG_HOME/snc/plugins/repos.yaml` (default `~/.config/snc/plugins/repos.yaml`) |
+| `XDG_DATA_HOME` | plugins / deps / check / clean | Plugin catalog, manifest, and binary cache `$XDG_DATA_HOME/snc/plugins/<repo>/...` (default `~/.local/share/snc/plugins/`) |
 
-## 11. 退出码汇总
+## 11. Exit Code Summary
 
-| 命令 | `0` | `1` | `2` |
+| Command | `0` | `1` | `2` |
 | --- | --- | --- | --- |
-| `check` | 全部检查 PASS（WARN 允许） | 存在 FAIL | 执行异常（参数 / 配置 / 场景 / 插件 / SSH / 依赖 / 节点失联 / 中断） |
-| `deps check` | 依赖全部满足 | 存在缺失 / 过旧 / 平台不支持 | 执行异常 |
-| `deps install` | 全部满足 | 部分安装失败 | 执行异常（含缺 `--yes`） |
-| `plugins list` / `scenarios list` / `version` | 成功 | — | 执行异常 |
-| `plugins add` / `plugins update` | 成功 | 仓库不存在 / 重复登记 | 用法错误（含缺 `--yes`）、网络/下载/校验失败、catalog 或 manifest 非法 |
-| `plugins remove` | 成功 | 仓库不存在 | 用法/执行异常 |
-| `scenarios show` / `pull` | 成功 | 场景不存在 / 版本不满足 | 执行异常 |
-| `clean` | 全部清理成功或无可清理项（`--dry-run` 无保留/错误时亦为 0） | 有产物被保留（修改/不安全路径/活跃等）或删除失败 | 用法或执行错误（缺 `--yes`、`--remote` 缺 `--config`、SSH/配置错误） |
+| `check` | All checks PASS (WARN allowed) | Any FAIL | Execution error (flags / config / scenario / plugin / SSH / dependencies / node unreachable / interrupted) |
+| `deps check` | All dependencies satisfied | Any missing / outdated / unsupported platform | Execution error |
+| `deps install` | All satisfied | Partial installation failure | Execution error (including missing `--yes`) |
+| `plugins list` / `scenarios list` / `version` | Success | — | Execution error |
+| `plugins add` / `plugins update` | Success | Repository does not exist / duplicate registration | Usage error (including missing `--yes`), network/download/verification failure, invalid catalog or manifest |
+| `plugins remove` | Success | Repository does not exist | Usage/execution error |
+| `scenarios show` / `pull` | Success | Scenario does not exist / version not satisfied | Execution error |
+| `clean` | All cleanups succeeded or nothing to clean (also 0 for `--dry-run` with no kept/errors) | Some artifacts kept (modified/unsafe path/active etc.) or deletion failed | Usage or execution error (missing `--yes`, `--remote` missing `--config`, SSH/config error) |
 
-## 12. 完整示例
+## 12. Complete Example
 
 ```bash
-# 1) 环境准备：拉取场景定义（或 git clone 场景仓库）
+# 1) Environment setup: pull scenario definitions (or git clone the scenario repository)
 snc scenarios pull example
 snc scenarios show example
 
-# 2) 查看/安装插件（外部插件来自插件仓库；首次使用先拉取官方仓库）
+# 2) View/install plugins (external plugins come from the plugin repository; pull the official repository first for first-time use)
 snc plugins list --deps
 snc plugins update --yes
 snc plugins list --json
 
-# 3) 检查节点依赖（只读）→ 需要时安装
+# 3) Check node dependencies (read-only) → install when needed
 snc deps check   --scenario example --config nodes.yaml
 snc deps install --scenario example --config nodes.yaml --yes
 
-# 4) 执行检查
+# 4) Run checks
 snc check --scenario example --config nodes.yaml --criteria custom.yaml \
   --profile fast --web --yes --output ./reports/
 
-# 5) 清理本工具生成的产物（先预览，再确认）
+# 5) Clean artifacts generated by this tool (preview first, then confirm)
 snc clean --dry-run
 snc clean --yes
 snc clean --tools --remote --config nodes.yaml --yes
 
-# 6) 版本
+# 6) Version
 snc version
 ```
 
-## 13. 本次变更点（相对需求分析 v0.1）
+## 13. Changes in This Revision (relative to Requirements Analysis v0.1)
 
-> **v1.3（2026-12-25）**：外部工具清单 `manifest.json` 迁入插件仓库（随 `plugins add/update` 拉取/缓存，缺失允许、非法失败；`plugins remove`/默认 `clean` 清理）；`deps` 按插件来源仓库解析工具规格（冲突报错）并支持 `paths`/`versionArgs`/`versionPattern` 与 `unknown` 状态、JSON `path` 字段；主仓库删除内嵌 `tools/manifest.json` 与工具发布工作流（D-59~D-65，详见 §17）。
-> **v1.2（2026-12-25）**：plugins 改为外部插件仓库（独立仓库 `server-node-checker-plugins`，插件预编译二进制在 `plugins-v*` Release 发布）；新增 `plugins add/update/remove`、`plugins list` 来源字段与 `--plugins` 清理类别（D-47~D-58，详见 §16）；新增 `XDG_CONFIG_HOME`、`XDG_DATA_HOME` 环境变量。
-> **v1.1（2026-12-25）**：新增 `snc clean` 清理命令（D-38~D-46，详见 §15），不改变既有命令；`XDG_STATE_HOME` 环境变量见 §10。
-> **v0.3（2026-12-25）**：并入用户确认——sudo 交互密码（D-26，见 §3.5）、内存 90% = 整机 MemTotal 90%、Web 默认 `127.0.0.1:8787` + `admin` + 随机密码仅打印一次、依赖缺失默认报错 + `--install-deps --yes`、24h 档只做缩短时长验证、文档中文；架构方案确认通过（D-31）。
+> **v1.3 (2026-12-25)**: The external tool manifest `manifest.json` moved into the plugin repository (fetched/cached with `plugins add/update`; missing allowed, invalid fails; cleaned by `plugins remove`/default `clean`); `deps` resolves tool specs from the plugin's source repository (conflicts error) and supports `paths`/`versionArgs`/`versionPattern`, the `unknown` state, and the JSON `path` field; the main repository removes the embedded `tools/manifest.json` and the tool release workflow (D-59~D-65, see §17 for details).
+> **v1.2 (2026-12-25)**: plugins changed to external plugin repositories (independent repository `server-node-checker-plugins`, precompiled plugin binaries released on `plugins-v*` Releases); added `plugins add/update/remove`, the `plugins list` source field, and the `--plugins` clean category (D-47~D-58, see §16 for details); added `XDG_CONFIG_HOME` and `XDG_DATA_HOME` environment variables.
+> **v1.1 (2026-12-25)**: Added the `snc clean` clean command (D-38~D-46, see §15 for details), without changing existing commands; see §10 for the `XDG_STATE_HOME` environment variable.
+> **v0.3 (2026-12-25)**: Merged user confirmations — interactive sudo password (D-26, see §3.5), memory 90% = 90% of whole-machine MemTotal, Web default `127.0.0.1:8787` + `admin` + random password printed only once, missing dependencies error by default + `--install-deps --yes`, 24h profile only validates with shortened duration, docs in Chinese; architecture plan confirmed (D-31).
 
 
-1. **场景独立仓库**：场景（含默认 criteria）改由独立 GitHub 仓库维护（建议 `server-node-scenarios`），`snc` 不再内嵌场景；`--scenario` 按 §8 的目录顺序解析；新增 `scenarios pull` / `show` / `list --remote` 提案。
-2. **`deps check|install` 增加 `--scenario <name>`**：由场景配置的启用检查项读取 `plugin` 字段得到插件名列表 → 插件元数据提供依赖清单 → 在目标节点探测 / 安装（§4.1）。
-3. **节点清单只通过 `--config <nodes.yaml>` 提供**（节点清单 + SSH 默认配置）；**已去掉 `-N/--nodes`**。
-4. 参数总表与分组见 §3~§7；默认值、退出码、环境变量、示例已补齐。
-5. **v1.0 定稿**：`--duration` 是唯一定长参数（不提供按项时长覆盖）；`scenarios pull/show/list --remote` 内置；`deps` 不带 `--profile`；`deps install` 必须 `--yes`；`check --install-deps` 保留。
+1. **Independent scenario repository**: Scenarios (including default criteria) are maintained in an independent GitHub repository (suggested `server-node-scenarios`), and `snc` no longer embeds scenarios; `--scenario` resolves in §8 directory order; added `scenarios pull` / `show` / `list --remote` proposals.
+2. **`deps check|install` adds `--scenario <name>`**: get the plugin name list from the `plugin` field of the enabled checks configured in the scenario → plugin metadata provides the dependency list → probe / install on target nodes (§4.1).
+3. **Node inventory is provided only via `--config <nodes.yaml>`** (node inventory + SSH defaults); **`-N/--nodes` removed**.
+4. Flag summary table and grouping are in §3~§7; defaults, exit codes, environment variables, and examples have been completed.
+5. **v1.0 finalized**: `--duration` is the only duration flag (no per-item duration overrides); `scenarios pull/show/list --remote` built in; `deps` has no `--profile`; `deps install` requires `--yes`; `check --install-deps` retained.
 
-## 14. 确认结果（2026-12-25，CLI 契约 v1.0）
+## 14. Confirmations (2026-12-25, CLI Contract v1.0)
 
-| # | 问题 | 结论 |
+| # | Question | Conclusion |
 | --- | --- | --- |
-| 1 | 场景仓库名与可见性 | **`server-node-scenarios`，公开仓库**（GitHub `taylor840326`） |
-| 2 | 是否内置场景拉取能力 | **内置** `scenarios list --remote`、`scenarios pull`、`scenarios show`（`git clone` + `--scenario-dir` 仍可用） |
-| 3 | `--config` 与 `-N` 同时出现 | **去掉 `-N/--nodes`**；节点清单只通过 `--config nodes.yaml` 提供 |
-| 4 | 未给节点来源时 | **默认只查控制节点（本地单节点）** |
-| 5 | 时长覆盖方式 | **统一只用 `--duration`**；不提供 `--cpu-duration`/`--memory-duration`，不支持按项覆盖时长 |
-| 6 | ♦ 建议项取舍 | 未逐项否决，按保留处理：`--skip-check`、`--only-check`、`--fail-fast`、`--node-concurrency`、`--no-tui`、`--no-report`、`--deps-source`、`--check-param`（非时长参数）、`completion` |
-| 7 | `deps` 是否需要 `--profile` | **不带**（依赖集合与档位无关） |
-| 8 | `deps install` 是否需要 `--yes` | **需要**（用户确认） |
-| 9 | 是否保留 `check --install-deps` | **保留**（用户确认） |
+| 1 | Scenario repository name and visibility | **`server-node-scenarios`, public repository** (GitHub `taylor840326`) |
+| 2 | Whether to build in scenario pull capability | **Built in**: `scenarios list --remote`, `scenarios pull`, `scenarios show` (`git clone` + `--scenario-dir` still works) |
+| 3 | `--config` and `-N` given together | **Remove `-N/--nodes`**; node inventory is provided only via `--config nodes.yaml` |
+| 4 | When no node source is given | **By default only check the control node (local single node)** |
+| 5 | How duration is overridden | **Use only `--duration`**; no `--cpu-duration`/`--memory-duration`, no per-item duration overrides |
+| 6 | Disposition of ♦ proposed items | Not individually rejected; retained: `--skip-check`, `--only-check`, `--fail-fast`, `--node-concurrency`, `--no-tui`, `--no-report`, `--deps-source`, `--check-param` (non-duration parameters), `completion` |
+| 7 | Does `deps` need `--profile` | **No** (dependency set is independent of profile) |
+| 8 | Does `deps install` need `--yes` | **Yes** (user confirmed) |
+| 9 | Retain `check --install-deps` | **Retain** (user confirmed) |
 
-按提案保留（用户未单独表态，可在实现前随时改）：Go module `github.com/taylor840326/server-node-checker`、Apache-2.0；工具 Release 资产与源码同仓库；CPU/内存命令与判定细节（P-02、P-03，内存 90% 口径已确认）。
+Retained per proposal (the user has not commented individually; may be changed at any time before implementation): Go module `github.com/taylor840326/server-node-checker`, Apache-2.0; tool Release assets in the same repository as the source; CPU/memory commands and judgement details (P-02, P-03, memory 90% definition confirmed).
 
 ---
 
-## 15. `snc clean`（v1.1 增量，2026-12-25 确认）
+## 15. `snc clean` (v1.1 increment, confirmed 2026-12-25)
 
 ```
 snc clean [--dry-run] [--yes] [--json] [--force]
@@ -606,124 +610,124 @@ snc clean [--dry-run] [--yes] [--json] [--force]
           [--ssh-timeout <dur>] [--ssh-host-key-policy accept-new|strict]
 ```
 
-清理 `snc` 自身生成的产物。基于本地生成物台账 `$XDG_STATE_HOME/snc/artifacts.json`（默认 `~/.local/state/snc/artifacts.json`），只删除登记且校验通过的条目；`snc clean` 本身不生成新文件。
+Clean artifacts generated by `snc` itself. Based on the local artifact ledger `$XDG_STATE_HOME/snc/artifacts.json` (default `~/.local/state/snc/artifacts.json`), only registered entries that pass validation are deleted; `snc clean` itself does not generate new files.
 
-### 15.1 类别与开关
+### 15.1 Categories and Switches
 
-| 参数 | 默认 | 说明 |
+| Flag | Default | Description |
 | --- | --- | --- |
-| `--reports` | 默认类别 | 清理 `snc check` 生成的 JSON 报告 |
-| `--logs` | 默认类别 | 清理 `--log-file` 写入的日志 |
-| `--scenarios` | 默认类别 | 清理 `snc scenarios pull` 拉取的场景（只删未改动文件） |
-| `--plugins` | 默认类别 | 清理 `snc plugins add/update` 下载的插件二进制、catalog 与 manifest（只删未改动且 sha256 一致的文件；v1.2 起默认清理包含） |
-| `--temp` | 默认类别 | 清理本地临时残留（旧 `.snc-report-*`、`snc-deps-*`、默认临时目录下 `/tmp/snc-*` 严格命名残留等） |
-| `--tools` | 关 | 清理 `snc` 通过 GitHub 资产新安装的工具二进制（仅原本不存在且 sha256 未变者） |
-| `--remote` | 关 | 连同远端节点清理：台账登记的 `/tmp/snc-<version>-<runId>` 残留目录、远端 `tool` 条目；**需要 `--config <nodes.yaml>`** |
-| `--config <file>` | — | 节点清单；仅在 `--remote` 时可用 |
-| `--scenario-dir <dir>` | `~/.config/snc/scenarios` | 旧产物扫描的默认场景目录 |
+| `--reports` | default category | Clean JSON reports generated by `snc check` |
+| `--logs` | default category | Clean logs written by `--log-file` |
+| `--scenarios` | default category | Clean scenarios pulled by `snc scenarios pull` (only unmodified files are deleted) |
+| `--plugins` | default category | Clean plugin binaries, catalogs, and manifests downloaded by `snc plugins add/update` (only unmodified files with matching sha256 are deleted; included in default cleanup since v1.2) |
+| `--temp` | default category | Clean local temporary leftovers (old `.snc-report-*`, `snc-deps-*`, strictly named `/tmp/snc-*` leftovers in the default temporary directory, etc.) |
+| `--tools` | off | Clean tool binaries newly installed by `snc` from GitHub assets (only those that did not exist before and whose sha256 is unchanged) |
+| `--remote` | off | Also clean remote nodes: ledger-registered `/tmp/snc-<version>-<runId>` leftover directories and remote `tool` entries; **requires `--config <nodes.yaml>`** |
+| `--config <file>` | — | Node inventory; only usable with `--remote` |
+| `--scenario-dir <dir>` | `~/.config/snc/scenarios` | Default scenario directory for old-artifact scanning |
 
-未给任何类别参数（`--reports/--logs/--scenarios/--plugins/--temp/--tools`）时，默认清理本地的报告、日志、场景、**插件**与临时残留（`--tools` 必须显式）；`--remote` 只决定是否连远端，不改变本地类别选择。插件仓库登记由 `snc plugins remove` 管理，`snc clean` 不删除注册表。
+When no category flags (`--reports/--logs/--scenarios/--plugins/--temp/--tools`) are given, the default is to clean local reports, logs, scenarios, **plugins**, and temporary leftovers (`--tools` must be explicit); `--remote` only decides whether to connect remotely and does not change local category selection. Plugin repository registrations are managed by `snc plugins remove`; `snc clean` does not delete the registry.
 
-### 15.2 确认与安全规则
+### 15.2 Confirmation and Safety Rules
 
-| 参数 | 说明 |
+| Flag | Description |
 | --- | --- |
-| `--dry-run` | 只预览将删除/保留/失败的条目，不删除；退出码按预览结果（有保留/错误为 1） |
-| `--yes` | 真正执行删除（必须）；缺 `--yes` 且非 `--dry-run`：打印计划并以退出码 `2` 拒绝，不做交互式确认 |
-| `--force` | 删除台账中已登记但创建后被修改过的文件（`existedBefore` 的文件仍永不删除） |
-| `--json` | 输出 `{schemaVersion:"1", dryRun, removed:[{type,path,node,reason}], kept:[...], errors:[{type,path,node,message}], summary:{removed,kept,errors}}` |
+| `--dry-run` | Only preview entries to be deleted/kept/failed; do not delete; exit code follows the preview result (1 if there are kept items/errors) |
+| `--yes` | Actually perform deletion (required); without `--yes` and not `--dry-run`: print the plan and reject with exit code `2`, with no interactive confirmation |
+| `--force` | Delete ledger-registered files that were modified after creation (`existedBefore` files are still never deleted) |
+| `--json` | Output `{schemaVersion:"1", dryRun, removed:[{type,path,node,reason}], kept:[...], errors:[{type,path,node,message}], summary:{removed,kept,errors}}` |
 
-- 删除前逐条校验（不通过则保留并报告，不删除）：路径安全（拒绝 `/`、家目录本身、`~/.ssh`、`~/.gnupg`、`/etc` `/usr` `/var` `/opt` `/boot` 等系统目录；不删符号链接；`os.TempDir()` 与家目录下的普通子路径允许）、内容 sha256 与台账一致、生成前已存在的文件（`existedBefore`）永不删除；
-- 场景只删未改动文件，并在目录变空时回收（最多回收到 `~/.config/snc`）；
-- 工具仅删台账记录为 `snc` 新装（`existedBefore=false`）且 sha256 未变化的二进制；本地先尝试普通 `rm`，失败才用 sudo；远端非 root 节点按需使用 sudo/交互密码（TTY）；apt/dnf 安装的系统包永不卸载；
-- 远端临时目录只接受台账登记且严格匹配 `/tmp/snc-<version>-<runId>` 的路径，并检查是否仍被进程占用；
-- `~/.ssh/known_hosts` 永不修改；
-- 旧产物（无台账）：接受台账 + 内容校验安全扫描（当前目录 `snc-*.json` 且 JSON 内 `tool.name=="server-node-checker"` 的报告；默认场景目录中 `catalog.yaml` 可解析且 name/version 匹配的场景；默认临时目录严格命名残留）；
-- 台账清空后删除台账文件及其空目录。
+- Validate each entry before deletion (if validation fails, keep and report, do not delete): path safety (reject `/`, the home directory itself, `~/.ssh`, `~/.gnupg`, `/etc` `/usr` `/var` `/opt` `/boot` and other system directories; do not delete symlinks; normal subpaths under `os.TempDir()` and the home directory are allowed), content sha256 matches the ledger, files that existed before generation (`existedBefore`) are never deleted;
+- Scenarios: only unmodified files are deleted, and directories are reclaimed when they become empty (reclaim up to `~/.config/snc` at most);
+- Tools: only delete binaries recorded in the ledger as newly installed by `snc` (`existedBefore=false`) whose sha256 is unchanged; locally try plain `rm` first and use sudo only on failure; remote non-root nodes use sudo/interactive password as needed (TTY); system packages installed via apt/dnf are never uninstalled;
+- Remote temporary directories: only accept ledger-registered paths strictly matching `/tmp/snc-<version>-<runId>`, and check whether they are still in use by processes;
+- `~/.ssh/known_hosts` is never modified;
+- Old artifacts (no ledger): accept ledger + content-validated safety scanning (reports in the current directory matching `snc-*.json` whose JSON has `tool.name=="server-node-checker"`; scenarios in the default scenario directory whose `catalog.yaml` parses and whose name/version match; strictly named leftovers in the default temporary directory);
+- After the ledger is emptied, delete the ledger file and its empty directory.
 
-### 15.3 退出码
+### 15.3 Exit Codes
 
 | `0` | `1` | `2` |
 | --- | --- | --- |
-| 全部清理成功或无可清理项（`--dry-run` 无保留/错误） | 存在保留（修改/不安全路径/活跃等）或删除失败 | 用法或执行错误（缺 `--yes`、`--remote` 缺 `--config`、SSH/配置错误等） |
+| All cleanups succeeded or nothing to clean (`--dry-run` with no kept items/errors) | Some items kept (modified/unsafe path/active etc.) or deletion failed | Usage or execution error (missing `--yes`, `--remote` missing `--config`, SSH/config error, etc.) |
 
-### 15.4 示例
+### 15.4 Examples
 
 ```bash
-snc clean --dry-run                 # 预览本地默认类别
-snc clean --yes                     # 清理本地默认类别
-snc clean --yes --reports --logs    # 只清理报告与日志
-snc clean --yes --tools             # 清理 snc 新装的工具二进制
-snc clean --yes --remote --config nodes.yaml   # 连同远端临时目录/工具
-snc clean --yes --force --json      # 允许清理已修改的登记文件，JSON 输出
+snc clean --dry-run                 # preview local default categories
+snc clean --yes                     # clean local default categories
+snc clean --yes --reports --logs    # clean only reports and logs
+snc clean --yes --tools             # clean tool binaries newly installed by snc
+snc clean --yes --remote --config nodes.yaml   # also remote temporary directories/tools
+snc clean --yes --force --json      # allow cleaning modified registered files, JSON output
 ```
 
 ---
 
-## 16. 外部插件仓库（v1.2 增量，2026-12-25 确认）
+## 16. External Plugin Repository (v1.2 increment, confirmed 2026-12-25)
 
-插件实现拆分为独立仓库 `github.com/taylor840326/server-node-checker-plugins`：
+Plugin implementations are split into the independent repository `github.com/taylor840326/server-node-checker-plugins`:
 
-- 仓库内容：`plugins/<name>/`（connectivity、cpu、memory、example 源码）、`cmd/snc-plugin-<name>/`（`pluginmain.Main` 入口）、`catalog.yaml`、`manifest.json`（v1.3 起）、`scripts/build-stress-ng.sh`、`.github/workflows/`（CI、`plugins-v<version>` Release 与手动工具发布 `tools-release.yml`）。
-- Release tag `plugins-v<version>`，资产包含全部插件的 `linux/amd64`、`linux/arm64` 静态二进制、`catalog.yaml`（或 manifest）与校验文件（sha256、`protocolVersion`、`minSncVersion`）。
-- catalog 要求：`apiVersion: snc/v1`、`kind: PluginCatalog`、`protocolVersion: 1`；每插件必须提供 `linux/amd64` 与 `linux/arm64` 资产且 sha256 为 64 位小写十六进制；支持 `minSncVersion`、`releaseTag`、默认 criteria 与依赖声明。
+- Repository contents: `plugins/<name>/` (connectivity, cpu, memory, example source), `cmd/snc-plugin-<name>/` (`pluginmain.Main` entry), `catalog.yaml`, `manifest.json` (since v1.3), `scripts/build-stress-ng.sh`, `.github/workflows/` (CI, `plugins-v<version>` Release, and manual tool release `tools-release.yml`).
+- Release tag `plugins-v<version>`; assets include `linux/amd64` and `linux/arm64` static binaries for all plugins, `catalog.yaml` (or manifest), and verification files (sha256, `protocolVersion`, `minSncVersion`).
+- Catalog requirements: `apiVersion: snc/v1`, `kind: PluginCatalog`, `protocolVersion: 1`; every plugin must provide `linux/amd64` and `linux/arm64` assets with sha256 as 64-character lowercase hex; supports `minSncVersion`, `releaseTag`, default criteria, and dependency declarations.
 
-本地路径与默认行为：
+Local paths and default behavior:
 
-- 默认注册表（文件不存在时）仅包含官方仓库：`name: official`、`repo: taylor840326/server-node-checker-plugins`、`branch: main`。
-- 注册表 `$XDG_CONFIG_HOME/snc/plugins/repos.yaml`；缓存/二进制 `$XDG_DATA_HOME/snc/plugins/<repo>/catalog.yaml`、`<repo>/manifest.json` 与 `<repo>/<plugin>/<version>/<platform>/<file>`；不再支持 `SNC_PLUGIN_PATH`。
-- 首次使用外部插件前需 `snc plugins update --yes`（或 `snc plugins add <repo> --yes`）；场景与 `deps` 引用的插件名必须在已下载 catalog 中，否则退出 `2` 并提示 `snc plugins update --yes` / `snc plugins list`。
-- 插件二进制在预检阶段按目标节点平台分发并校验 sha256（worker 分发到 `/tmp/snc-<version>-<runId>/plugins/<name>`，控制节点使用本地缓存路径），插件进程在目标节点本地执行；无对应平台资产 → 退出 `2`。
-- 同一本地用户的仓库/缓存共享（不按 SSH 目标用户区分），不同用户由各自 HOME/XDG 隔离。
+- The default registry (when the file does not exist) contains only the official repository: `name: official`, `repo: taylor840326/server-node-checker-plugins`, `branch: main`.
+- Registry `$XDG_CONFIG_HOME/snc/plugins/repos.yaml`; cache/binaries `$XDG_DATA_HOME/snc/plugins/<repo>/catalog.yaml`, `<repo>/manifest.json`, and `<repo>/<plugin>/<version>/<platform>/<file>`; `SNC_PLUGIN_PATH` is no longer supported.
+- Before first use of external plugins, run `snc plugins update --yes` (or `snc plugins add <repo> --yes`); plugin names referenced by scenarios and `deps` must be in the downloaded catalog, otherwise exit `2` and hint `snc plugins update --yes` / `snc plugins list`.
+- Plugin binaries are distributed in the preflight phase by target node platform with sha256 verification (workers receive `/tmp/snc-<version>-<runId>/plugins/<name>`, the control node uses the local cache path); the plugin process executes locally on the target node; no asset for the platform → exit `2`.
+- Repositories/cache are shared by the same local user (not distinguished by SSH target user); different users are isolated by their own HOME/XDG.
 
-安全与确认：
+Security and confirmation:
 
-- `plugins add` / `plugins update` 实际下载必须 `--yes`；`--dry-run` 预览；缺 `--yes` 打印计划并以退出码 `2` 拒绝（不做交互式确认）。
-- `plugins remove` 只删登记与 catalog/manifest 缓存，**不删除**已下载插件二进制/依赖；由 `snc clean` 统一清理（v1.2 起默认本地清理包含插件）。
-- 仓库不可达、catalog 非法、sha256 不匹配或下载失败：保留旧缓存退出 `2`，本次写入原子回滚；多仓库同名插件冲突报错退出 `2`。
-- 插件下载的 catalog、manifest 与二进制登记到生成物台账（`type=plugin`），清理时按 sha256 校验，修改过的文件默认保留、`--force` 才能删除。
+- Actual downloads by `plugins add` / `plugins update` require `--yes`; `--dry-run` previews; without `--yes`, print the plan and reject with exit code `2` (no interactive confirmation).
+- `plugins remove` only deletes the registration and catalog/manifest cache; it **does not delete** downloaded plugin binaries/dependencies; those are cleaned uniformly by `snc clean` (since v1.2, default local cleanup includes plugins).
+- Unreachable repository, invalid catalog, sha256 mismatch, or download failure: keep the old cache and exit `2`, with current writes rolled back atomically; a same-name plugin conflict across multiple repositories errors and exits `2`.
+- Catalogs, manifests, and binaries downloaded by plugins are registered in the artifact ledger (`type=plugin`), verified by sha256 on cleanup; modified files are kept by default and can only be deleted with `--force`.
 
-退出码：`0` 成功；`1` 仓库不存在/重复登记；`2` 用法错误（含缺 `--yes`）、下载/校验失败、catalog 非法或协议/版本不兼容。
+Exit codes: `0` success; `1` repository does not exist/duplicate registration; `2` usage error (including missing `--yes`), download/verification failure, invalid catalog, or protocol/version incompatibility.
 
-示例：
+Examples:
 
 ```bash
-# 首次拉取官方仓库插件并列出
+# Pull official repository plugins for the first time and list them
 snc plugins update --yes
 snc plugins list --deps
 snc plugins list --json
 
-# 添加定制/私有仓库（私有仓库可设 GITHUB_TOKEN）
+# Add a custom/private repository (private repositories can set GITHUB_TOKEN)
 snc plugins add taylor840326/server-node-checker-plugins --name official --yes
 snc plugins add my-org/my-plugins --name myplugins --dry-run
 snc plugins add my-org/my-plugins --name myplugins --yes --json
 
-# 更新指定/全部仓库
+# Update specified/all repositories
 snc plugins update myplugins --yes
 snc plugins update --yes
 
-# 删除仓库登记（已下载的插件二进制保留，交给 clean 清理）
+# Remove repository registration (downloaded plugin binaries kept, left to clean)
 snc plugins remove myplugins
-snc clean --dry-run           # 默认包含插件
+snc clean --dry-run           # includes plugins by default
 snc clean --yes --plugins
 ```
 
 ---
 
-## 17. 外部工具清单（v1.3 增量，2026-12-25 确认）
+## 17. External Tool Manifest (v1.3 increment, confirmed 2026-12-25)
 
-> 用户要求（m04713）：`tools-stress-ng-0.18.07` Release 与 `manifest.json` 迁到 `server-node-checker-plugins` 仓库；插件仓库引入时 manifest 随之一并引入，主仓库 `snc deps` 适配。方案确认见需求分析 §10.5（D-59~D-65）。
+> User requirement (m04713): move the `tools-stress-ng-0.18.07` Release and `manifest.json` to the `server-node-checker-plugins` repository; when the plugin repository was introduced, the manifest was introduced along with it, and main repository `snc deps` was adapted. See Requirements Analysis §10.5 for plan confirmation (D-59~D-65).
 
-### 17.1 来源与缓存
+### 17.1 Source and Cache
 
-- 插件仓库根目录 `manifest.json`（不再位于主仓库 `tools/manifest.json`，也不再内嵌进 `snc` 二进制）。
-- `snc plugins add <repo> --yes` / `snc plugins update [name...] --yes` 随 `catalog.yaml` 一并拉取并严格校验 manifest：
-  - 仓库没有 `manifest.json` → 允许，视为空工具清单（插件仅依赖 apt/dnf 的场景仍可用）；
-  - 有 `manifest.json` 但格式非法 → `add`/`update` 失败并回滚本次写入，退出 `2`；
-  - 缓存到 `$XDG_DATA_HOME/snc/plugins/<repo>/manifest.json`，登记生成物台账（`type=plugin`）；`--dry-run` 不写入。
-- `snc plugins remove <name>` 同时删除登记的 `catalog.yaml` 与 `manifest.json` 缓存（已下载插件二进制保留）；默认 `snc clean` / `snc clean --plugins` 清理 manifest。
+- The plugin repository root `manifest.json` (no longer at the main repository's `tools/manifest.json`, and no longer embedded in the `snc` binary).
+- `snc plugins add <repo> --yes` / `snc plugins update [name...] --yes` fetch and strictly validate the manifest alongside `catalog.yaml`:
+  - The repository has no `manifest.json` → allowed, treated as an empty tool manifest (scenarios where plugins rely only on apt/dnf still work);
+  - Has `manifest.json` but the format is invalid → `add`/`update` fails and rolls back this write, exit `2`;
+  - Cached at `$XDG_DATA_HOME/snc/plugins/<repo>/manifest.json`, registered in the artifact ledger (`type=plugin`); `--dry-run` does not write.
+- `snc plugins remove <name>` also deletes the registered `catalog.yaml` and `manifest.json` cache (downloaded plugin binaries are kept); default `snc clean` / `snc clean --plugins` cleans the manifest.
 
-### 17.2 manifest 结构与校验
+### 17.2 Manifest Structure and Validation
 
 ```json
 {
@@ -751,34 +755,34 @@ snc clean --yes --plugins
 }
 ```
 
-- 工具项字段：`minVersion`、`repo`、`releaseTag`、`assets`、`sha256`、`apt`、`dnf`、`epel`、可选 `paths`（绝对路径候选，按顺序探测后回退 PATH 按工具名查找）、`versionArgs`（默认 `--version`）、`versionPattern`（Go 正则，优先取捕获组 1）。
-- 校验：`schemaVersion == "1"`；资产名不含 `/`、`\`；sha256 为 64 位小写十六进制；每个资产平台收集自 `linux/amd64`、`linux/arm64`；`paths` 必须为绝对路径。
-- 工具资产仅支持 GitHub Release 下载：`https://github.com/<repo>/releases/download/<releaseTag>/<assets[platform]>`（`repo`/`releaseTag`/`assets`/`sha256` 齐全时）；本地插件仓库 fixture 只缓存 manifest，不提供 `file://` 工具下载；私有仓库沿用 `GITHUB_TOKEN` / `tokenEnv`。
+- Tool item fields: `minVersion`, `repo`, `releaseTag`, `assets`, `sha256`, `apt`, `dnf`, `epel`, optional `paths` (absolute path candidates, probed in order, then fall back to PATH lookup by tool name), `versionArgs` (default `--version`), `versionPattern` (Go regex, prefer capture group 1).
+- Validation: `schemaVersion == "1"`; asset names contain no `/`, `\`; sha256 is 64-character lowercase hex; asset platforms are collected from `linux/amd64`, `linux/arm64`; `paths` must be absolute paths.
+- Tool assets support GitHub Release downloads only: `https://github.com/<repo>/releases/download/<releaseTag>/<assets[platform]>` (when `repo`/`releaseTag`/`assets`/`sha256` are complete); local plugin repository fixtures only cache the manifest and do not provide `file://` tool downloads; private repositories use `GITHUB_TOKEN` / `tokenEnv`.
 
-### 17.3 依赖解析与探测
+### 17.3 Dependency Resolution and Probing
 
-- 工具规格按**声明该依赖的插件所属仓库**的 manifest 解析；多个来源插件仓库对同一工具给出不同定义 → `deps check|install` / `check --install-deps` 退出 `2` 并指明仓库；定义一致则合并；缺少条目仍回退 PATH 探测与 apt/dnf。
-- 探测顺序：`paths` 中绝对路径候选（依次执行 `versionArgs`）→ 工具名（由执行环境 PATH 查找）；`versionPattern` 指定时用其提取版本，否则匹配通用 `version <x.y>` 与首个点分版本号。
-- 可执行文件存在但版本无法解析且声明了 `minVersion` → 状态 `unknown`：`deps check` 计入 errors 退出 `2`；`deps install` 拒绝继续安装/覆盖并报错。
-- `deps check --json` 每个工具新增可选 `path`（命中可执行文件路径），其余 schemaVersion 保持 `"1"`。
+- Tool specs are resolved from the manifest of the **repository owning the plugin that declared the dependency**; if multiple source plugin repositories give different definitions for the same tool → `deps check|install` / `check --install-deps` exit `2` and name the repository; consistent definitions are merged; a missing entry still falls back to PATH probing and apt/dnf.
+- Probe order: absolute path candidates in `paths` (execute `versionArgs` in order) → tool name (looked up via the execution environment PATH); when `versionPattern` is specified it is used to extract the version, otherwise match the generic `version <x.y>` and the first dotted version number.
+- Executable exists but version cannot be parsed and `minVersion` is declared → state `unknown`: `deps check` counts it in errors and exits `2`; `deps install` refuses to continue installing/overwriting and errors.
+- `deps check --json` adds an optional `path` (hit executable path) per tool; otherwise schemaVersion stays `"1"`.
 
-### 17.4 发布与兼容
+### 17.4 Release and Compatibility
 
-- 主仓库删除 `tools/`（`manifest.json`、`embed.go`）、`.github/workflows/tools-release.yml` 与 `scripts/build-stress-ng.sh`；工具构建/发布工作流迁到插件仓库（手动 `workflow_dispatch`），在插件仓库发布 `tools-stress-ng-0.18.07` Release（资产 `stress-ng-linux-amd64`、`stress-ng-linux-arm64`、`SHA256SUMS`，sha256 与旧主仓库 Release 相同），并回填插件仓库 `manifest.json`。
-- 主仓库旧 `tools-stress-ng-0.18.07` Release 保留只读，用于兼容 v0.3.0 二进制（v0.3.0 内嵌旧 manifest）；v0.4.0 起 `snc` 只使用插件仓库 manifest。
-- 插件仓库 catalog 与插件二进制版本不变（`minSncVersion` 仍为 `v0.3.0`）；主仓库版本 `v0.4.0`。
+- The main repository removes `tools/` (`manifest.json`, `embed.go`), `.github/workflows/tools-release.yml`, and `scripts/build-stress-ng.sh`; the tool build/release workflow moves to the plugin repository (manual `workflow_dispatch`), publishing a `tools-stress-ng-0.18.07` Release in the plugin repository (assets `stress-ng-linux-amd64`, `stress-ng-linux-arm64`, `SHA256SUMS`, sha256 identical to the old main repository Release), and backfills the plugin repository `manifest.json`.
+- The old main repository `tools-stress-ng-0.18.07` Release is kept read-only for compatibility with v0.3.0 binaries (v0.3.0 embeds the old manifest); since v0.4.0 `snc` uses only the plugin repository manifest.
+- Plugin repository catalog and plugin binary versions are unchanged (`minSncVersion` remains `v0.3.0`); main repository version `v0.4.0`.
 
-### 17.5 示例
+### 17.5 Examples
 
 ```bash
-# 拉取/刷新插件仓库（同时缓存 catalog 与 manifest）
+# Fetch/refresh the plugin repository (caches catalog and manifest together)
 snc plugins update --yes
 ls ~/.local/share/snc/plugins/official/manifest.json
 
-# 依赖检查：工具规格来自 official 仓库 manifest
+# Dependency check: tool specs come from the official repository manifest
 snc deps check --scenario example --json
 
-# 删除仓库登记（manifest+catalog 缓存删除，二进制保留）
+# Remove repository registration (manifest+catalog cache deleted, binaries kept)
 snc plugins remove official
 snc clean --yes --plugins
 ```
