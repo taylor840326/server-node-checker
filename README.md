@@ -191,7 +191,7 @@ python3 -c 'import json,jsonschema; jsonschema.validate(json.load(open("/tmp/sta
 CI/CD (GitHub Actions):
 
 - [ci.yml](.github/workflows/ci.yml): gofmt, `go vet`, `go test -race`, static cross-compilation for linux amd64/arm64, status schema validation, embedded web asset checks.
-- [release.yml](.github/workflows/release.yml): builds and publishes `snc-linux-amd64`, `snc-linux-arm64`, and `SHA256SUMS` when a `v*` tag is pushed.
+- [release.yml](.github/workflows/release.yml): builds and publishes `snc-linux-amd64`, `snc-linux-arm64`, and `SHA256SUMS` when a `v*` tag is pushed. Every release must ship a changelog at `.github/release-notes/<tag>.md` (bilingual English / Chinese); the workflow fails when it is missing and updates the release notes for existing releases.
 - The plugin repository [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins) `.github/workflows/`: `ci.yml` (gofmt / vet / test / dual-arch build / catalog and manifest validation), `release.yml` (builds and publishes plugin binaries, catalog, and checksums on `plugins-v*` tags, and backfills catalog sha256), and `tools-release.yml` (manually triggered; builds static `stress-ng`, publishes the `tools-stress-ng-<ver>` Release, and backfills `manifest.json`).
 
 ## Repository layout

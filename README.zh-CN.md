@@ -191,7 +191,7 @@ python3 -c 'import json,jsonschema; jsonschema.validate(json.load(open("/tmp/sta
 CI/CD（GitHub Actions）：
 
 - [ci.yml](.github/workflows/ci.yml)：gofmt、`go vet`、`go test -race`、linux amd64/arm64 静态交叉编译、status schema 校验、内嵌 Web 资产检查。
-- [release.yml](.github/workflows/release.yml)：推送 `v*` 标签时构建并发布 `snc-linux-amd64`、`snc-linux-arm64` 与 `SHA256SUMS`。
+- [release.yml](.github/workflows/release.yml)：推送 `v*` 标签时构建并发布 `snc-linux-amd64`、`snc-linux-arm64` 与 `SHA256SUMS`。每次发布必须在 `.github/release-notes/<tag>.md` 提供中英文变更说明，缺少该文件时工作流直接失败；已存在的 Release 会同步更新说明。
 - 插件仓库 [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins) 的 `.github/workflows/`：`ci.yml`（gofmt / vet / test / 双架构构建 / catalog 与 manifest 校验）、`release.yml`（推送 `plugins-v*` tag 时构建并发布插件二进制、catalog 与 checksums，并回填 catalog sha256）与 `tools-release.yml`（手动触发，构建静态 `stress-ng`、发布 `tools-stress-ng-<ver>` Release 并回填 `manifest.json`）。
 
 ## 仓库结构

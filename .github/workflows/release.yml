@@ -68,7 +68,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "${GITHUB_REF_NAME}" \
-            dist/snc-linux-amd64 dist/snc-linux-arm64 dist/SHA256SUMS \
-            --title "snc ${GITHUB_REF_NAME}" \
-            --generate-notes
+          NOTES=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ ! -s "$NOTES" ]; then
+            echo "missing release notes: $NOTES (every release must include a changelog)" >&2
+            exit 1
+          fi
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" --clobber \
+              dist/snc-linux-amd64 dist/snc-linux-arm64 dist/SHA256SUMS
+            gh release edit "${GITHUB_REF_NAME}" --notes-file "$NOTES"
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              dist/snc-linux-amd64 dist/snc-linux-arm64 dist/SHA256SUMS \
+              --title "snc ${GITHUB_REF_NAME}" \
+              --notes-file "$NOTES"
+          fi
