@@ -4,10 +4,10 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.4.0（外部工具清单 `manifest.json` 与工具 Release 迁入插件仓库 + `snc deps` 按插件来源解析工具规格；含 v0.3.0 外部插件仓库、v0.2.0 `snc clean`；提交见 GitHub `taylor840326/server-node-checker`） |
-| 验证日期 | 2026-12-25 |
-| 结论 | **通过（附未验证项）**：v0.4.0 完成外部工具清单迁移——主仓库删除 `tools/` 与工具发布工作流，插件仓库 `server-node-checker-plugins` 新增 `manifest.json`/`scripts/build-stress-ng.sh`/`tools-release.yml` 并发布 `tools-stress-ng-0.18.07`（双架构资产与旧 Release 字节/校验和一致）；`snc` 单测与 `go vet`/`gofmt` 通过，本地容器 e2e（单节点 + 双节点）与真实官方插件仓库 manifest 拉取、`deps check|install` 安装 stress-ng 通过；真机与 24h 全时长未验证，列入下方清单 |
-| 环境 | macOS arm64（OrbStack），Go 1.27.1，Ubuntu 24.04 容器（arm64），stress-ng 0.18.07（源码静态构建），场景仓库 `taylor840326/server-node-scenarios` @ `e16620d`，插件仓库 `taylor840326/server-node-checker-plugins` @ `231340c` / Release `plugins-v0.1.0` + `tools-stress-ng-0.18.07`，生成物台账 `~/.local/state/snc/artifacts.json`（容器内） |
+| 版本 | v0.5.0（runner 集中式成对检查 + `iperf2` 全网状以太网插件、插件协议/SDK `server`/`client` 操作与成对计划/结果、节点 `nics` 地址、按检查项 `--check-param <check>.enabled`；含 v0.4.0 外部工具清单迁入插件仓库、v0.3.0 外部插件仓库、v0.2.0 `snc clean`；提交见 GitHub `taylor840326/server-node-checker`） |
+| 验证日期 | 2026-12-26 |
+| 结论 | **通过（附未验证项）**：v0.5.0 完成 runner 集中式成对检查框架与 `iperf2` 全网状以太网插件（插件仓库 `plugins-v0.1.3`、场景 `v1.0.1`）；`snc` 带 `-race` 单测、`go vet`/`gofmt`、插件仓库竞态测试及本地容器 e2e（单节点 + 双节点，含 iperf2 配置错误路径）通过；真实多节点物理网卡 iperf2 打流与 iperf/ethtool 的 apt/dnf 安装尚未验证，列于下方 |
+| 环境 | macOS arm64（OrbStack），Go 1.27.1，Ubuntu 24.04 容器（arm64），stress-ng 0.18.07（源码静态构建），场景仓库 `taylor840326/server-node-scenarios` @ `0f4c396` / Release `v1.0.1`（example 1.0.2），插件仓库 `taylor840326/server-node-checker-plugins` @ `0237239` / Release `plugins-v0.1.3`（iperf2 1.0.0），主仓库 `taylor840326/server-node-checker` @ `53fdac2` / Release `v0.5.0`，生成物台账 `~/.local/state/snc/artifacts.json`（容器内） |
 
 ## 1. 单元测试与覆盖率
 
@@ -19,25 +19,25 @@
 | `pkg/scenario` | PASS | 73.0% | 场景解析/校验、时长（d 单位）、查找顺序、本地/远端仓库拉取与错误 |
 | `pkg/state` | PASS | 100.0% | 初始化、总体进度、runID、日志裁剪、订阅/取消、JSON 结构 |
 | `pkg/report` | PASS | 81.2% | 退出码 0/1/2、总结论、Build、输出路径解析、原子写入、终端摘要 |
-| `pkg/node` | PASS | 47.8% | nodes.yaml 解析、SSH 覆盖优先级、sudo 封装（密码走 stdin、免密、root）、本地执行/流式/停止/复制、输出流排空 |
+| `pkg/node` | PASS | 48.2% | nodes.yaml 解析（含按网卡 `nics` 地址）、SSH 覆盖优先级、sudo 封装（密码走 stdin、免密、root）、本地执行/流式/停止/复制、输出流排空 |
 | `pkg/artifacts`（新增） | PASS | 81.8% | 台账路径（XDG）、哈希、记录/upsert/删除/并发、损坏台账、非法条目拒绝 |
 | `pkg/deps` | PASS | 48.5% | 版本比较、平台探测、`manifest.json` 解析/校验（asset 名、sha256、paths 绝对路径）、`CollectTools` 按插件来源仓库解析与冲突报错、`Probe` 的 paths/versionArgs/versionPattern 与 `unknown` 状态、资产 URL/校验和、安装优先级与失败路径（下载/回退单测）、版本无法解析时 `deps install` 拒绝覆盖 |
-| `pkg/plugin` | PASS | 88.2% | 判定等级排序/Worst、Base 默认 Analyze/Judge、注册表与重复注册 panic、协议 v1 编解码与版本校验、Provider 适配 |
-| `pkg/pluginrepo` | PASS | 60.7% | 仓库注册表（默认 official/增删/冲突/重复）、repo 地址解析、catalog 校验、manifest 可选拉取/校验/缓存/缺失或移除时清理与回滚、本地/HTTP 拉取、下载与 sha256 校验、update/remove、外部插件 Describe/Collect 事件解码、`LookupTool` 按插件来源仓库 |
+| `pkg/plugin` | PASS | 67.1% | 判定等级排序/Worst、Base 默认 Analyze/Judge、注册表与重复注册 panic、协议 v1 编解码（含 `server`/`client` 操作与 ready 事件）、Provider 适配、成对计划/结果类型、`BuildFullMeshPlan`（网卡/网卡列表校验、显式控制节点、地址、端口/流数/阈值）、ethtool 输出解析、成对 finding |
+| `pkg/pluginrepo` | PASS | 50.9% | 仓库注册表（默认 official/增删/冲突/重复）、repo 地址解析、catalog 校验（含 `pairwise`）、manifest 可选拉取/校验/缓存/缺失或移除时清理与回滚、本地/HTTP 拉取、下载与 sha256 校验、update/remove、外部插件 Describe/Collect 事件解码、`LookupTool` 按插件来源仓库、成对宿主（`PlanPairwise`、并发安全的 server 启停、client 运行与事件解析） |
 | `pkg/plugin/pluginmain`、`repotest` | 无单测（由插件仓库 conformance 与 e2e 覆盖） | — | — |
 | `pkg/api` | PASS | 73.1% | 鉴权 401/200、路由/方法、限流、安全头、SSE 事件、健康检查 |
 | `pkg/cli` | PASS | 79.7% | 子命令与参数、退出码、JSON 输出、dry-run 与错误提示、`clean` 参数/帮助 |
-| `pkg/app` | PASS | 48.0% | 场景/节点/评判加载与合并、计划构建、check-param 校验、过滤、摘要与 JSON、`clean` 规划/安全规则/JSON/扫描、`plugins add/update/remove` 与 `--yes` 规则、`deps check` JSON `path` |
-| `pkg/runner` | PASS | 51.2% | 预检、外部插件按节点平台分发与 sha256 校验、工具依赖从 provider 解析、依赖缺失失败、并发执行与聚合、fail-fast、清理、超时/取消、台账记录 |
-| 插件仓库测试（独立仓库） | PASS | — | `server-node-checker-plugins`：`go test -count=1 ./...` 通过；connectivity/cpu/memory 单元测试与四插件 Conformance（描述符、空数据 Analyze 无 finding、Judge 确定性/单调性） |
+| `pkg/app` | PASS | 48.6% | 场景/节点/评判加载与合并、计划构建、check-param 校验、过滤前应用 `--check-param <check>.enabled` 覆盖、摘要与 JSON、`clean` 规划/安全规则/JSON/扫描、`plugins add/update/remove` 与 `--yes` 规则、`deps check` JSON `path` |
+| `pkg/runner` | PASS | 59.3% | 预检、外部插件按节点平台分发与 sha256 校验、工具依赖从 provider 解析、依赖缺失失败、并发执行与聚合、fail-fast、清理、超时/取消、台账记录、集中式成对调度（全节点并行启动 server、节点对/方向串行 client、ethtool 基线探测、动态超时/进度、SKIP/FAIL 排序与状态 pairs） |
+| 插件仓库测试（独立仓库） | PASS | — | `server-node-checker-plugins`：`go test -race -count=1 ./...` 通过；connectivity/cpu/memory/iperf2 单元测试与五插件 Conformance（描述符、成对描述符标记、空数据 Analyze 无 finding、Judge 确定性/单调性） |
 | `pkg/tui` | 未自动测试 | 0% | 交互 TUI 依赖 PTY；见未验证项 |
 | `pkg/version`、`cmd/snc`、`pkg/web` | 无单测（`web` 资产由 API 测试加载；`version` 由 CLI 测试间接覆盖） | — | — |
 
-说明：应用层/执行器覆盖率偏低主要来自 SSH 远程路径、交互 sudo 提示与 TUI 渲染；`snc clean` 的本地规划/扫描/安全规则由单元测试覆盖，远端路径由双节点容器 e2e 覆盖；`pkg/pluginrepo` 的剩余分支主要是 GitHub API/令牌与下载失败路径。覆盖率数据为 `go test -cover` 在 v0.4.0 提交上的测量值。
+说明：应用层/执行器覆盖率偏低主要来自 SSH 远程路径、交互 sudo 提示与 TUI 渲染；`snc clean` 的本地规划/扫描/安全规则由单元测试覆盖，远端路径由双节点容器 e2e 覆盖；`pkg/pluginrepo` 的剩余分支主要是 GitHub API/令牌与下载失败路径。覆盖率数据为 `go test -cover` 在 v0.5.0 提交上的测量值。
 
 ## 2. 容器 e2e（OrbStack，Ubuntu 24.04 arm64）
 
-构建：`tests/e2e/run-local.sh arm64` 产出 `dist/e2e/snc-linux-arm64`；stress-ng 由插件仓库 `server-node-checker-plugins/scripts/build-stress-ng.sh 0.18.07` 静态编译（`stress-ng 0.18.07`，`--cpu`/`--vm` 冒烟通过）；e2e 同时用 `tests/e2e/build-plugin-repo.sh` 从嵌套的插件仓库源码构建 `dist/e2e/plugins-repo`（含 amd64+arm64 四个插件二进制与 `manifest.json`，并按实际产物重钉 catalog sha256）。`container-run.sh` 改为自包含（纯 bash `/dev/tcp` HTTP 请求，不依赖容器 apt/curl/外网），场景仓库与插件 fixture 从宿主挂载。
+构建：`tests/e2e/run-local.sh arm64` 产出 `dist/e2e/snc-linux-arm64`；stress-ng 由插件仓库 `server-node-checker-plugins/scripts/build-stress-ng.sh 0.18.07` 静态编译；e2e 同时用 `tests/e2e/build-plugin-repo.sh` 从嵌套的插件仓库源码构建 `dist/e2e/plugins-repo`（含 amd64+arm64 五个插件二进制（包括 iperf2）与 `manifest.json`，并按实际产物重钉 catalog sha256）。`container-run.sh` 改为自包含（纯 bash `/dev/tcp` HTTP 请求，不依赖容器 apt/curl/外网），场景仓库与插件 fixture 从宿主挂载。本地运行设置 `SNC_E2E_USE_LOCAL_SCENARIO=1`，避免把本地场景检出（含 iperf2 的 example 1.0.2）重置为远端分支。
 
 ### 2.1 单节点（`tests/e2e/container-run.sh`）
 
@@ -46,7 +46,7 @@
 | FAIL 路径（默认 Example 规则，`memory.targetPercent=20`） | `snc check --scenario example --yes --no-tui --duration 1m --check-param memory.targetPercent=20 --check-param memory.workers=2` | 退出码 **1**；`FAIL memory`，finding `peak_mem_percent = 62.5 (expected >= 90)`（规则语义：指标须满足 `>= 90` 才通过，故压测目标 20% 时按预期判失败）；`PASS cpu` |
 | PASS 路径（缩短判定 fixture `tests/e2e/example-short-criteria.yaml`，加 `--web`） | 同上 + `--criteria ... --web --web-addr 127.0.0.1:8787 --web-user admin --web-password secret` | 退出码 **0**；`connectivity/cpu/memory` 全 PASS；Web：`GET /api/v1/status` 无鉴权 **401**、带 Basic Auth **200**、`GET /` **200**（含 "Server Node Checker"）；最终状态 `passed`；`SIGINT` 后正常退出 |
 
-记录：`/tmp/snc-e2e-v040-local.log`（`e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified, clean verified, plugins verified`）。v0.4.0 追加断言：`snc deps check --scenario example --json` 从本地插件仓库 fixture 的 `manifest.json` 解析 stress-ng 并输出 `"name": "stress-ng"`/`"status": "ok"`；默认 `snc clean` 后 `manifest.json` 缓存被删除。报告 `dist/e2e/example-fail.json`、`dist/e2e/example-pass.json` 已人工核对字段与摘要。
+记录：`/tmp/snc-e2e-v050-local.log`（`e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified, clean verified, plugins verified`，exit 0）。v0.5.0 追加 iperf2 配置校验块（见 §2.6）；v0.4.0 断言保留：`snc deps check --scenario example --json` 从本地插件仓库 fixture 的 `manifest.json` 解析 stress-ng 并输出 `"name": "stress-ng"`/`"status": "ok"`；默认 `snc clean` 后 `manifest.json` 缓存被删除。报告 `dist/e2e/example-fail.json`、`dist/e2e/example-pass.json`、`dist/e2e/example-iperf2-error.json` 已登记台账并由 `snc clean` 清理。
 
 ### 2.2 双节点 SSH（`tests/e2e/run-multinode.sh`，提交后加入仓库）
 
@@ -57,9 +57,9 @@
 | 预检 | 控制节点 `local control node; root; binary sha256 verified`；worker `SSH key auth OK; root; snc binary dispatched, sha256 verified; stress-ng 0.18.07 (ok)` |
 | cpu | 2 节点并发，PASS（各节点 1m） |
 | memory | 2 节点并发，PASS（各节点 1m；规则 fixture 与单节点一致） |
-| 汇总 | 退出码 **0**，`nodes 2/2 online`，`compute errors 0`，总时长 2m0s；`multi-node e2e OK: [('5db70cae2c5f','online'), ('snc-w1','online')]` |
+| 汇总 | 退出码 **0**，`nodes 2/2 online`，`compute errors 0`，总时长 2m0s；`multi-node e2e OK: [('6cf0976f1758','online'), ('snc-w1','online')]`（iperf2 在 example 中默认禁用，未运行，见 §2.6） |
 
-记录：`/tmp/snc-e2e-v040-multi.log`（`multi-node e2e OK: [('31d346c9f3fa', 'online'), ('snc-w1', 'online')] {'connectivity': 'PASS', 'cpu': 'PASS', 'memory': 'PASS'}`）。此用例验证了 SSH 免密预检、二进制分发与 sha256 校验、远端 stress-ng 执行、多节点聚合与清理。
+记录：`/tmp/snc-e2e-v050-multi.log`（`multi-node e2e OK: [('6cf0976f1758', 'online'), ('snc-w1', 'online')] {'connectivity': 'PASS', 'cpu': 'PASS', 'memory': 'PASS'}`，exit 0）。此用例验证了 SSH 免密预检、二进制分发与 sha256 校验、远端 stress-ng 执行、多节点聚合与清理。iperf2 在本 fixture 中保持禁用。
 
 ### 2.3 `snc clean` 清理验证（v0.2.0 新增）
 
@@ -85,7 +85,7 @@
 
 | 检查 | 结果 |
 |---|---|
-| 插件仓库 fixture 安装 | 单节点 e2e 内 `snc plugins add /work/dist/e2e/plugins-repo --name ci --yes` 登记本地仓库并下载四个插件（connectivity/cpu/memory/example 的 amd64+arm64 二进制，sha256 按 fixture catalog 校验） |
+| 插件仓库 fixture 安装 | 单节点 e2e 内 `snc plugins add /work/dist/e2e/plugins-repo --name ci --yes` 登记本地仓库并下载五个插件（connectivity/cpu/memory/example/iperf2 的 amd64+arm64 二进制，sha256 按 fixture catalog 校验） |
 | 插件执行 | example 检查的 connectivity/cpu/memory 通过外部插件二进制执行（控制节点本地路径，插件 `collect` NDJSON 事件）；e2e 断言与内置时一致（FAIL/PASS 路径、报告与退出码） |
 | 来源展示 | `plugins list` 显示 `SOURCE`/`REPO` 列（`--json` 含 `source`、`repo`、`repoUrl`）；e2e 断言 list 显示仓库来源 |
 | `plugins remove` 不级联删除 | 删除仓库登记后已下载插件二进制仍存在（断言文件保留），`list` 不再列出该仓库插件 |
@@ -105,6 +105,15 @@
 | 安装后探测 | `snc deps check --scenario example --json` | 退出码 **0**，`stress-ng 0.18.0 → 0.18.07 OK`，`status: ok`、`path: stress-ng`；`stress-ng --version` 输出 `stress-ng, version 0.18.07` |
 
 宿主（darwin/arm64）另验证 `snc plugins update --yes` 下载 8 个插件并缓存 `manifest.json`；`snc plugins list --deps` 显示 `stress-ng >= 0.18.0`。
+
+### 2.6 iperf2 成对检查与框架（v0.5.0 新增）
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | `pkg/plugin` 成对计划/ethtool/协议测试、`pkg/runner` 成对调度测试（并行启动 server、串行节点对、SKIP/FAIL 排序、超时/进度）与插件仓库 `plugins/iperf2` 测试（server/client、阈值、SKIP/FAIL、ready/端口占用）在 `-race` 下通过 |
+| 单节点配置校验 | 容器 e2e 安装替身 `/usr/local/bin/iperf`（`iperf version 2.1.8`）与 `/usr/local/bin/ethtool`（`ethtool version 6.11`），执行 `snc check --scenario example --yes --no-tui --only-check iperf2 --check-param iperf2.enabled=true --duration 1m`；预检通过，检查退出码 **2**，输出 `ERROR iperf2 · iperf2 requires at least 2 nodes; got 1`（未启动 server 或打流） |
+| 默认禁用 | example 场景 1.0.2 的 iperf2 为 `enabled: false`；单节点 FAIL/PASS 与双节点 e2e 仅运行 connectivity/cpu/memory 并通过 |
+| 本环境未运行 | 真实 2+ 节点 iperf2 打流（显式可达 `role: control` 节点、按网卡 `nics` 地址、真实 `iperf >= 2.1.0`/`ethtool >= 1.0`）；见 §5 |
 
 ## 3. Schema 与构建产物检查
 
@@ -135,6 +144,12 @@
 | 插件仓库 CI（`6e43e5d`/`231340c`） | runs `51812521931`、`51813271472` | **success**：gofmt / vet / `go test -race` / 交叉编译 / catalog+manifest 校验 |
 | 插件仓库 Tools Release `tools-stress-ng-0.18.07` 首次 | run `51812529073` | **failure**：`scripts/build-stress-ng.sh` 在 `cd` 后按相对路径 `dist/...` 安装，产出落到临时构建目录，Smoke test 找不到二进制；修复（提交 `231340c` 将输出路径转绝对路径） |
 | 插件仓库 Tools Release `tools-stress-ng-0.18.07` | run `51813278731` | **success**：资产 `SHA256SUMS`（176 B）、`stress-ng-linux-amd64`（12,444,064 B）、`stress-ng-linux-arm64`（6,253,864 B），大小与 sha256 均与旧主仓库 Release 一致；manifest 已预钉扎无需再提交 |
+| CI（`53fdac2`，v0.5.0） | run `51971847751` | **success**：`test & cross-compile` + `e2e shortened check`（e2e 克隆插件仓库 main 含 iperf2 fixture，场景仓库 main `v1.0.1` example 1.0.2） |
+| Release `v0.5.0` | run `51971852431` | **success**：资产 `SHA256SUMS`（164 B，sha256 `2eb4e9a842748c68b6d884c52d230181a0a1698fc7637bcac3af8b757a2d40e7`）、`snc-linux-amd64`（12,136,632 B，sha256 `b5f9a2584a15252249ef3157130d7227e6da339486e7699dab7c8b134284d9a1`）、`snc-linux-arm64`（11,468,984 B，sha256 `d9ee2ce2c5a2b6c46c21bdc9fc7265ecdf602df65047f6a669b12b210b85133d`）；静态无动态依赖 |
+| 插件仓库 CI（`a953659`） | run `51971795257` | 首次推送运行与主仓库推送竞态（checkout main SDK 时 v0.5.0 Pairwise API 尚未就绪）；主仓库推送后 rerun 又发现 `TestServeReadyAndBusyPort` 的测试内数据竞争（`ready` bool 跨 goroutine 读写，`-race` 报错；`iperf2.go` 本身无此问题） |
+| 插件仓库 CI（`0237239`，测试竞争修复改用 `atomic.Bool`） | run `51972116516` | **success**：gofmt / vet / `go test -race -count=1` / 五插件双架构交叉编译 / catalog+manifest 校验 |
+| 插件 Release `plugins-v0.1.3` | run `51971859091` | **success**：`SHA256SUMS` 968 B；iperf2 资产 `snc-plugin-iperf2-linux-amd64`（3,584,184 B，sha256 `7856b2cb7e868f8c18296e582f9990cf553bbe133c62817b44b8836bd11405df`）、`snc-plugin-iperf2-linux-arm64`（3,473,592 B，sha256 `d51051d959fbf2f308e13a1fa20b71e668256f82666beb595625c6a0b729551d`）；catalog 已在提交 `02e0fbf` 钉扎（releaseTag `plugins-v0.1.3`） |
+| 场景仓库 Release `v1.0.1` | run `51971774895` | **success**：发布场景 `v1.0.1`，包含 example `1.0.2`（iperf2 默认禁用、fast 1m / durable 5m）与中英文变更说明 |
 
 发布产物复核：
 
@@ -142,7 +157,7 @@
 - 历史 v0.1.0 复核：从 `v0.1.0` Release 下载后分别在 `linux/arm64` 与 `linux/amd64` 容器中运行：`snc version --json` 输出 `commit 6a813b2d`、`platform linux/arm64|amd64`；`snc plugins list` 列出 `connectivity 1.0.0`、`cpu 1.0.0`、`memory 1.0.0`。
 - CI 发现并修复的缺陷：`pkg/node/local.go` 的 `Local.Start` 与 `pkg/node/ssh.go` 的 `SSH.Start` 用 `StdoutPipe`/`StderrPipe` 读取输出，而 `cmd.Wait()`/`sess.Wait()` 并发运行并在进程退出后关闭管道读端，快速退出的命令可能丢行（`TestLocalStartAndStop` 偶发 `lines = []`）。最终修复（`8a083dc`）改为 `lineCollector` 写入 `Stdout`/`Stderr`，由 `Wait` 排空 writer 后再关闭并发布结果；SSH 的 `__SNC_PID__` 拦截器在 `Start` 前安装以避免首行竞态。验证：`go test -race -count=30 ./pkg/node/ -run TestLocalStartAndStop`、`go test -race ./pkg/node/` 通过，后续 CI 全绿。
 
-> 注：以上以最后一次绿色 CI（`cdef9c0` / run `51795963867`）为准；仓库后续如仅有文档提交，代码路径不变。
+> 注：v0.5.0 最后一次绿色主仓库 CI 为 `53fdac2` / run `51971847751`（插件仓库 CI 为 `0237239` / run `51972116516`）；仓库后续如仅有文档提交，代码路径不变。
 
 ## 5. 未验证 / 已知限制
 
@@ -158,6 +173,9 @@
 10. **`snc clean` 对 v0.1.0 旧产物的内容扫描路径**（当前目录 `snc-*.json`、默认场景目录、临时目录严格命名残留）由单元测试覆盖（`TestCleanReportsScan`、`TestCleanScenariosScanAndPrune`、`TestCleanTempScan`、`TestCleanTempRunDirGuards`）；未在容器 e2e 中构造旧版无台账产物。
 11. **外部插件真实 Release 端到端节点执行**：容器 e2e 使用本地源码构建的插件 fixture（与 Release 相同构建参数，但二进制由本地 Go 1.27.1 产生）；已下载的真实 `plugins-v0.1.0` linux/arm64 插件二进制在容器中验证了 `describe` 与 `plugins list`，未在容器中跑一次完整 `check`（Release 二进制 e2e 等价路径由本地 fixture e2e 覆盖）；私有插件仓库与 `GITHUB_TOKEN` 鉴权未实测（单测覆盖令牌传递/失败路径）。
 12. **插件仓库删除后不级联删除文件**：e2e 已验证 `plugins remove` 后二进制仍在，`snc clean --plugins` 删除；跨仓库同名插件冲突由 `pkg/pluginrepo` 单测覆盖，未在容器 e2e 构造冲突仓库。
+13. **真实多节点 iperf2 打流未运行**：成对检查由带伪 iperf/ethtool 输出的单元测试、runner 成对测试与单节点容器配置错误路径验证；未在 ≥2 节点、显式可达 `role: control` 节点、按网卡 `nics` 地址与真实 `iperf >= 2.1.0`/`ethtool >= 1.0` 上做 e2e（真实网卡吞吐、`-R`、`-P 32`、ethtool Speed 基线与 90% 判定仍待在物理机/虚机验证）。
+14. **iperf2 的 apt/dnf 安装与多网卡未端到端验证**：manifest 声明了 iperf/ethtool 的 apt/dnf；容器 e2e 仅为配置校验使用替身二进制。多网卡全网状、N>2 串行时长与长时间运行仅由单元计划测试覆盖，未做真实打流。
+15. **Web/TUI 的 iperf2 视图**：使用 fixture 状态渲染并在浏览器/TUI 设计 mockup（`design/demo/iperf2/`，模拟数据）中检查；未做自动化 PTY/浏览器交互测试。
 
 ## 6. 发布后补验（工具资产与依赖安装）
 
@@ -169,4 +187,4 @@ v0.4.0 后工具钉扎清单来自插件仓库 `manifest.json`（原主仓库 `t
 | 安装 | `snc deps install --scenario example --yes` | 退出码 **0**；动作 `stress-ng github ok — install -m 0755 <downloaded:stress-ng> /usr/local/bin/stress-ng`；下载经 HTTPS 代理、sha256 与 manifest 一致后安装 |
 | 安装后探测 | `snc deps check --scenario example` | 退出码 **0**，`stress-ng 0.18.0 → 0.18.07 OK`；`stress-ng --version` 输出 `stress-ng, version 0.18.07 (gcc 13.3.0, aarch64 Linux ...)`；`--json` 输出 schemaVersion 1 的 deps 结构 |
 
-该验证同时覆盖：`snc scenarios pull --force` 从公开场景仓库拉取、`deps` 从 GitHub Release 下载静态资产并以 manifest sha256 校验、安装到 `/usr/local/bin`、重新探测；代理通过 `HTTPS_PROXY`/`HTTP_PROXY` 传递。
+v0.5.0 无需新增工具 Release：`iperf`/`ethtool` 为仅 apt/dnf 的 manifest 条目（`iperf >= 2.1.0`、`ethtool >= 1.0`），容器 e2e 仅用替身二进制探测（见 §2.6）。该验证同时覆盖：`snc scenarios pull --force` 从公开场景仓库拉取、`deps` 从 GitHub Release 下载静态资产并以 manifest sha256 校验、安装到 `/usr/local/bin`、重新探测；代理通过 `HTTPS_PROXY`/`HTTP_PROXY` 传递。

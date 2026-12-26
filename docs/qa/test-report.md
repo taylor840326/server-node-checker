@@ -4,10 +4,10 @@ English | [简体中文](test-report.zh-CN.md)
 
 | Item | Content |
 |---|---|
-| Version | v0.4.0 (external tool manifest `manifest.json` and tool Release migrated into the plugin repository + `snc deps` resolves tool specifications by plugin source; includes v0.3.0 external plugin repository, v0.2.0 `snc clean`; commits see GitHub `taylor840326/server-node-checker`) |
-| Verification date | 2026-12-25 |
-| Verdict | **Pass (with unverified items)**: v0.4.0 completed the external tool manifest migration—the main repository removed `tools/` and the tool release workflow; the plugin repository `server-node-checker-plugins` added `manifest.json`/`scripts/build-stress-ng.sh`/`tools-release.yml` and published `tools-stress-ng-0.18.07` (dual-arch assets identical in bytes/checksums to the old Release); `snc` unit tests and `go vet`/`gofmt` pass, local container e2e (single-node + multi-node) and real official plugin repository manifest fetch, `deps check|install` stress-ng installation pass; real machines and full 24h duration not verified, listed below |
-| Environment | macOS arm64 (OrbStack), Go 1.27.1, Ubuntu 24.04 container (arm64), stress-ng 0.18.07 (static build from source), scenario repo `taylor840326/server-node-scenarios` @ `e16620d`, plugin repo `taylor840326/server-node-checker-plugins` @ `231340c` / Release `plugins-v0.1.0` + `tools-stress-ng-0.18.07`, artifact ledger `~/.local/state/snc/artifacts.json` (inside container) |
+| Version | v0.5.0 (runner-orchestrated pairwise checks + `iperf2` full-mesh Ethernet plugin, plugin protocol/SDK `server`/`client` operations and pairwise plan/results, node `nics` addresses, per-check `--check-param <check>.enabled`; includes v0.4.0 tool manifest in the plugin repository, v0.3.0 external plugin repository, v0.2.0 `snc clean`; commits see GitHub `taylor840326/server-node-checker`) |
+| Verification date | 2026-12-26 |
+| Verdict | **Pass (with unverified items)**: v0.5.0 completed the runner-orchestrated pairwise check framework and the `iperf2` full-mesh Ethernet plugin (plugin repo `plugins-v0.1.3`, scenario `v1.0.1`); `snc` unit tests with `-race`, `go vet`/`gofmt`, plugin repository race tests and local container e2e (single-node + multi-node, including the iperf2 config error path) pass; real multi-node iperf2 traffic on physical NICs and apt/dnf installation of iperf/ethtool are not verified, listed below |
+| Environment | macOS arm64 (OrbStack), Go 1.27.1, Ubuntu 24.04 container (arm64), stress-ng 0.18.07 (static build from source), scenario repo `taylor840326/server-node-scenarios` @ `0f4c396` / Release `v1.0.1` (example 1.0.2), plugin repo `taylor840326/server-node-checker-plugins` @ `0237239` / Release `plugins-v0.1.3` (iperf2 1.0.0), main repo `taylor840326/server-node-checker` @ `53fdac2` / Release `v0.5.0`, artifact ledger `~/.local/state/snc/artifacts.json` (inside container) |
 
 ## 1. Unit Tests and Coverage
 
@@ -19,25 +19,25 @@ Command: `go test -race -count=1 ./...` (locally `go test ./...`; race run in CI
 | `pkg/scenario` | PASS | 73.0% | scenario parsing/validation, duration (d unit), lookup order, local/remote repository fetch and errors |
 | `pkg/state` | PASS | 100.0% | initialization, overall progress, runID, log trimming, subscribe/cancel, JSON structure |
 | `pkg/report` | PASS | 81.2% | exit codes 0/1/2, overall verdict, Build, output path resolution, atomic write, terminal summary |
-| `pkg/node` | PASS | 47.8% | nodes.yaml parsing, SSH override priority, sudo wrapping (password via stdin, passwordless, root), local execution/streaming/stop/copy, output stream draining |
+| `pkg/node` | PASS | 48.2% | nodes.yaml parsing including per-NIC `nics` addresses, SSH override priority, sudo wrapping (password via stdin, passwordless, root), local execution/streaming/stop/copy, output stream draining |
 | `pkg/artifacts` (new) | PASS | 81.8% | ledger path (XDG), hashing, record/upsert/delete/concurrency, corrupted ledger, rejecting invalid entries |
 | `pkg/deps` | PASS | 48.5% | version comparison, platform detection, `manifest.json` parsing/validation (asset names, sha256, absolute paths in paths), `CollectTools` resolving by plugin source repository and conflict errors, `Probe` paths/versionArgs/versionPattern and `unknown` status, asset URL/checksum, install priority and failure paths (download/fallback unit tests), `deps install` refuses to overwrite when version cannot be parsed |
-| `pkg/plugin` | PASS | 88.2% | verdict level ordering/Worst, Base default Analyze/Judge, registry and duplicate registration panic, protocol v1 encode/decode and version validation, Provider adaptation |
-| `pkg/pluginrepo` | PASS | 60.7% | repository registry (default official/add/remove/conflict/duplicate), repo address parsing, catalog validation, manifest optional fetch/validation/cache/cleanup and rollback on missing or removal, local/HTTP fetch, download and sha256 verification, update/remove, external plugin Describe/Collect event decoding, `LookupTool` by plugin source repository |
+| `pkg/plugin` | PASS | 67.1% | verdict level ordering/Worst, Base default Analyze/Judge, registry and duplicate registration panic, protocol v1 encode/decode with `server`/`client` operations and ready events, Provider adaptation, pairwise plan/result types, `BuildFullMeshPlan` (NIC/NIC-list validation, explicit control node, addresses, port/streams/threshold), ethtool output parsing, pair findings |
+| `pkg/pluginrepo` | PASS | 50.9% | repository registry (default official/add/remove/conflict/duplicate), repo address parsing, catalog validation including `pairwise`, manifest optional fetch/validation/cache/cleanup and rollback, local/HTTP fetch, download and sha256 verification, update/remove, external plugin Describe/Collect event decoding, `LookupTool` by plugin source repository, pairwise host (`PlanPairwise`, parallel-safe server start/stop, client run and event parsing) |
 | `pkg/plugin/pluginmain`, `repotest` | no unit tests (covered by plugin repo conformance and e2e) | — | — |
 | `pkg/api` | PASS | 73.1% | auth 401/200, routes/methods, rate limiting, security headers, SSE events, health check |
 | `pkg/cli` | PASS | 79.7% | subcommands and flags, exit codes, JSON output, dry-run and error messages, `clean` flags/help |
-| `pkg/app` | PASS | 48.0% | scenario/node/criteria loading and merging, plan building, check-param validation, filtering, summary and JSON, `clean` planning/safety rules/JSON/scan, `plugins add/update/remove` and `--yes` rules, `deps check` JSON `path` |
-| `pkg/runner` | PASS | 51.2% | preflight, external plugins dispatched by node platform and sha256 verification, tool dependencies resolved from provider, failure on missing dependency, concurrent execution and aggregation, fail-fast, cleanup, timeout/cancel, ledger recording |
-| plugin repository tests (separate repo) | PASS | — | `server-node-checker-plugins`: `go test -count=1 ./...` passes; connectivity/cpu/memory unit tests and four-plugin Conformance (descriptor, Analyze on empty data yields no findings, Judge determinism/monotonicity) |
+| `pkg/app` | PASS | 48.6% | scenario/node/criteria loading and merging, plan building, check-param validation, `--check-param <check>.enabled` override before filtering, summary and JSON, `clean` planning/safety rules/JSON/scan, `plugins add/update/remove` and `--yes` rules, `deps check` JSON `path` |
+| `pkg/runner` | PASS | 59.3% | preflight, external plugins dispatched by node platform and sha256 verification, tool dependencies resolved from provider, failure on missing dependency, concurrent execution and aggregation, fail-fast, cleanup, timeout/cancel, ledger recording, centralized pairwise scheduling (all-node parallel server start, serial node-pair/direction clients, ethtool baseline probe, dynamic timeout/progress, SKIP/FAIL sorting and state pairs) |
+| plugin repository tests (separate repo) | PASS | — | `server-node-checker-plugins`: `go test -race -count=1 ./...` passes; connectivity/cpu/memory/iperf2 unit tests and five-plugin Conformance (descriptor, pairwise descriptor flag, Analyze on empty data yields no findings, Judge determinism/monotonicity) |
 | `pkg/tui` | not automatically tested | 0% | interactive TUI depends on PTY; see unverified items |
 | `pkg/version`, `cmd/snc`, `pkg/web` | no unit tests (`web` assets loaded by API tests; `version` indirectly covered by CLI tests) | — | — |
 
-Note: The lower application/runner coverage mainly comes from SSH remote paths, interactive sudo prompts, and TUI rendering; `snc clean` local planning/scanning/safety rules are covered by unit tests, and remote paths by multi-node container e2e; the remaining `pkg/pluginrepo` branches are mainly GitHub API/token and download failure paths. Coverage data are measurements from `go test -cover` on the v0.4.0 commit.
+Note: The lower application/runner coverage mainly comes from SSH remote paths, interactive sudo prompts, and TUI rendering; `snc clean` local planning/scanning/safety rules are covered by unit tests, and remote paths by multi-node container e2e; the remaining `pkg/pluginrepo` branches are mainly GitHub API/token and download failure paths. Coverage data are measurements from `go test -cover` on the v0.5.0 commit.
 
 ## 2. Container e2e (OrbStack, Ubuntu 24.04 arm64)
 
-Build: `tests/e2e/run-local.sh arm64` produces `dist/e2e/snc-linux-arm64`; stress-ng is statically compiled by plugin repo `server-node-checker-plugins/scripts/build-stress-ng.sh 0.18.07` (`stress-ng 0.18.07`, `--cpu`/`--vm` smoke tests pass); e2e also uses `tests/e2e/build-plugin-repo.sh` to build `dist/e2e/plugins-repo` from the nested plugin repo source (contains amd64+arm64 four plugin binaries and `manifest.json`, and re-pins catalog sha256 based on actual artifacts). `container-run.sh` changed to be self-contained (pure bash `/dev/tcp` HTTP requests, no dependency on container apt/curl/external network); scenario repo and plugin fixture mounted from host.
+Build: `tests/e2e/run-local.sh arm64` produces `dist/e2e/snc-linux-arm64`; stress-ng is statically compiled by plugin repo `server-node-checker-plugins/scripts/build-stress-ng.sh 0.18.07`; e2e also uses `tests/e2e/build-plugin-repo.sh` to build `dist/e2e/plugins-repo` from the nested plugin repo source (contains amd64+arm64 five plugin binaries including iperf2, and `manifest.json`, and re-pins catalog sha256 based on actual artifacts). `container-run.sh` is self-contained (pure bash `/dev/tcp` HTTP requests, no dependency on container apt/curl/external network); scenario repo and plugin fixture mounted from host. Local runs use `SNC_E2E_USE_LOCAL_SCENARIO=1` so the local scenario checkout (example 1.0.2 with iperf2) is not reset to the remote branch.
 
 ### 2.1 Single-node (`tests/e2e/container-run.sh`)
 
@@ -46,7 +46,7 @@ Build: `tests/e2e/run-local.sh arm64` produces `dist/e2e/snc-linux-arm64`; stres
 | FAIL path (default Example rules, `memory.targetPercent=20`) | `snc check --scenario example --yes --no-tui --duration 1m --check-param memory.targetPercent=20 --check-param memory.workers=2` | exit code **1**; `FAIL memory`, finding `peak_mem_percent = 62.5 (expected >= 90)` (rule semantics: metric must satisfy `>= 90` to pass, so the 20% stress test target is expected to fail); `PASS cpu` |
 | PASS path (shortened verdict fixture `tests/e2e/example-short-criteria.yaml`, add `--web`) | same as above + `--criteria ... --web --web-addr 127.0.0.1:8787 --web-user admin --web-password secret` | exit code **0**; `connectivity/cpu/memory` all PASS; Web: `GET /api/v1/status` without auth **401**, with Basic Auth **200**, `GET /` **200** (contains "Server Node Checker"); final state `passed`; clean exit after `SIGINT` |
 
-Record: `/tmp/snc-e2e-v040-local.log` (`e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified, clean verified, plugins verified`). v0.4.0 added assertions: `snc deps check --scenario example --json` resolves stress-ng from the local plugin repo fixture's `manifest.json` and outputs `"name": "stress-ng"`/`"status": "ok"`; after default `snc clean`, the `manifest.json` cache is deleted. Reports `dist/e2e/example-fail.json`, `dist/e2e/example-pass.json` have been manually checked for fields and summary.
+Record: `/tmp/snc-e2e-v050-local.log` (`e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified, clean verified, plugins verified`, exit 0). v0.5.0 added the iperf2 config validation block (see §2.6); v0.4.0 assertions remain: `snc deps check --scenario example --json` resolves stress-ng from the local plugin repo fixture's `manifest.json` and outputs `"name": "stress-ng"`/`"status": "ok"`; after default `snc clean`, the `manifest.json` cache is deleted. Reports `dist/e2e/example-fail.json`, `dist/e2e/example-pass.json`, `dist/e2e/example-iperf2-error.json` are ledger-tracked and removed by `snc clean`.
 
 ### 2.2 Multi-node SSH (`tests/e2e/run-multinode.sh`, added to repo after commit)
 
@@ -57,9 +57,9 @@ Control container `snc` connects via SSH to worker container (root + key; `hostK
 | Preflight | control node `local control node; root; binary sha256 verified`; worker `SSH key auth OK; root; snc binary dispatched, sha256 verified; stress-ng 0.18.07 (ok)` |
 | cpu | 2 nodes concurrent, PASS (1m each node) |
 | memory | 2 nodes concurrent, PASS (1m each; rule fixture same as single-node) |
-| Summary | exit code **0**, `nodes 2/2 online`, `compute errors 0`, total duration 2m0s; `multi-node e2e OK: [('5db70cae2c5f','online'), ('snc-w1','online')]` |
+| Summary | exit code **0**, `nodes 2/2 online`, `compute errors 0`, total duration 2m0s; `multi-node e2e OK: [('6cf0976f1758','online'), ('snc-w1','online')]` (iperf2 is disabled by default in example and was not run; see §2.6) |
 
-Record: `/tmp/snc-e2e-v040-multi.log` (`multi-node e2e OK: [('31d346c9f3fa', 'online'), ('snc-w1', 'online')] {'connectivity': 'PASS', 'cpu': 'PASS', 'memory': 'PASS'}`). This case verifies SSH passwordless preflight, binary dispatch and sha256 verification, remote stress-ng execution, multi-node aggregation and cleanup.
+Record: `/tmp/snc-e2e-v050-multi.log` (`multi-node e2e OK: [('6cf0976f1758', 'online'), ('snc-w1', 'online')] {'connectivity': 'PASS', 'cpu': 'PASS', 'memory': 'PASS'}`, exit 0). This case verifies SSH passwordless preflight, binary dispatch and sha256 verification, remote stress-ng execution, multi-node aggregation and cleanup. The iperf2 check remains disabled in this fixture.
 
 ### 2.3 `snc clean` Cleanup Verification (new in v0.2.0)
 
@@ -85,7 +85,7 @@ Defect record: on first multi-node e2e run of `snc clean --remote`, remote in-us
 
 | Check | Result |
 |---|---|
-| Plugin repo fixture install | inside single-node e2e, `snc plugins add /work/dist/e2e/plugins-repo --name ci --yes` registers the local repo and downloads four plugins (amd64+arm64 binaries of connectivity/cpu/memory/example, sha256 verified against fixture catalog) |
+| Plugin repo fixture install | inside single-node e2e, `snc plugins add /work/dist/e2e/plugins-repo --name ci --yes` registers the local repo and downloads five plugins (amd64+arm64 binaries of connectivity/cpu/memory/example/iperf2, sha256 verified against fixture catalog) |
 | Plugin execution | example check's connectivity/cpu/memory executed via external plugin binaries (local path on control node, plugin `collect` NDJSON events); e2e assertions identical to built-in (FAIL/PASS paths, reports and exit codes) |
 | Source display | `plugins list` shows `SOURCE`/`REPO` columns (`--json` contains `source`, `repo`, `repoUrl`); e2e asserts list shows repository source |
 | `plugins remove` does not cascade-delete | after deleting repository registration, downloaded plugin binaries still exist (asserted files retained), `list` no longer lists that repo's plugins |
@@ -105,6 +105,15 @@ Verified in ubuntu:24.04 (arm64) container real official plugin repo manifest fe
 | Post-install probe | `snc deps check --scenario example --json` | exit code **0**, `stress-ng 0.18.0 → 0.18.07 OK`, `status: ok`, `path: stress-ng`; `stress-ng --version` outputs `stress-ng, version 0.18.07` |
 
 Host (darwin/arm64) additionally verified `snc plugins update --yes` downloads 8 plugins and caches `manifest.json`; `snc plugins list --deps` shows `stress-ng >= 0.18.0`.
+
+### 2.6 iperf2 Pairwise Check and Framework (new in v0.5.0)
+
+| Check | Result |
+|---|---|
+| Unit coverage | `pkg/plugin` pair plan/ethtool/protocol tests, `pkg/runner` pair scheduling tests (parallel server start, serial pairs, skip/fail sorting, timeout/progress) and plugin repo `plugins/iperf2` tests (server/client, threshold, SKIP/FAIL, ready/busy port) pass with `-race` |
+| Single-node config validation | container e2e installs stand-in `/usr/local/bin/iperf` (`iperf version 2.1.8`) and `/usr/local/bin/ethtool` (`ethtool version 6.11`), then runs `snc check --scenario example --yes --no-tui --only-check iperf2 --check-param iperf2.enabled=true --duration 1m`; preflight passes and the check exits **2** with `ERROR iperf2 · iperf2 requires at least 2 nodes; got 1` (no server or traffic started) |
+| Default disabled | example scenario 1.0.2 has iperf2 `enabled: false`; single-node FAIL/PASS and multi-node e2e run connectivity/cpu/memory only and pass |
+| Not run here | real two-or-more-node iperf2 traffic with explicit reachable `role: control` node, per-NIC `nics` addresses, real `iperf >= 2.1.0`/`ethtool >= 1.0`; see §5 |
 
 ## 3. Schema and Build Artifact Checks
 
@@ -135,6 +144,12 @@ Host (darwin/arm64) additionally verified `snc plugins update --yes` downloads 8
 | Plugin repo CI (`6e43e5d`/`231340c`) | runs `51812521931`, `51813271472` | **success**: gofmt / vet / `go test -race` / cross-compile / catalog+manifest validation |
 | Plugin repo Tools Release `tools-stress-ng-0.18.07` first | run `51812529073` | **failure**: `scripts/build-stress-ng.sh` installs by relative path `dist/...` after `cd`, output lands in temp build dir, Smoke test cannot find binary; fix (commit `231340c` converts output path to absolute) |
 | Plugin repo Tools Release `tools-stress-ng-0.18.07` | run `51813278731` | **success**: assets `SHA256SUMS` (176 B), `stress-ng-linux-amd64` (12,444,064 B), `stress-ng-linux-arm64` (6,253,864 B), sizes and sha256 both consistent with old main repo Release; manifest already pre-pinned, no further commit needed |
+| CI (`53fdac2`, v0.5.0) | run `51971847751` | **success**: `test & cross-compile` + `e2e shortened check` (e2e clones plugin repo main with iperf2 fixture and scenario repo main `v1.0.1` example 1.0.2) |
+| Release `v0.5.0` | run `51971852431` | **success**: assets `SHA256SUMS` (164 B, sha256 `2eb4e9a842748c68b6d884c52d230181a0a1698fc7637bcac3af8b757a2d40e7`), `snc-linux-amd64` (12,136,632 B, sha256 `b5f9a2584a15252249ef3157130d7227e6da339486e7699dab7c8b134284d9a1`), `snc-linux-arm64` (11,468,984 B, sha256 `d9ee2ce2c5a2b6c46c21bdc9fc7265ecdf602df65047f6a669b12b210b85133d`); static no dynamic deps |
+| Plugin repo CI (`a953659`) | run `51971795257` | first push run raced with the main repo push (checkout of main SDK before the v0.5.0 Pairwise APIs landed); after main push, the rerun failed on a test-only data race in `TestServeReadyAndBusyPort` (`ready` bool read/written across goroutines under `-race`; iperf2.go unaffected) |
+| Plugin repo CI (`0237239`, test race fix with `atomic.Bool`) | run `51972116516` | **success**: gofmt / vet / `go test -race -count=1` / five-plugin dual-arch cross-compile / catalog+manifest validation |
+| Plugin Release `plugins-v0.1.3` | run `51971859091` | **success**: `SHA256SUMS` 968 B; iperf2 assets `snc-plugin-iperf2-linux-amd64` (3,584,184 B, sha256 `7856b2cb7e868f8c18296e582f9990cf553bbe133c62817b44b8836bd11405df`), `snc-plugin-iperf2-linux-arm64` (3,473,592 B, sha256 `d51051d959fbf2f308e13a1fa20b71e668256f82666beb595625c6a0b729551d`); catalog pinned in commit `02e0fbf` (releaseTag `plugins-v0.1.3`) |
+| Scenario Release `v1.0.1` | run `51971774895` | **success**: publishes scenario `v1.0.1` with example `1.0.2` (iperf2 check disabled by default, fast 1m / durable 5m) and bilingual changelog |
 
 Release artifact review:
 
@@ -142,7 +157,7 @@ Release artifact review:
 - Historical v0.1.0 review: after downloading from `v0.1.0` Release, run in `linux/arm64` and `linux/amd64` containers respectively: `snc version --json` outputs `commit 6a813b2d`, `platform linux/arm64|amd64`; `snc plugins list` lists `connectivity 1.0.0`, `cpu 1.0.0`, `memory 1.0.0`.
 - Defect found and fixed by CI: `Local.Start` in `pkg/node/local.go` and `SSH.Start` in `pkg/node/ssh.go` use `StdoutPipe`/`StderrPipe` to read output, while `cmd.Wait()`/`sess.Wait()` run concurrently and close pipe read ends after process exit, so fast-exiting commands may lose lines (`TestLocalStartAndStop` flaky `lines = []`). Final fix (`8a083dc`) changed to `lineCollector` writing to `Stdout`/`Stderr`, with `Wait` draining writers before closing and publishing results; SSH's `__SNC_PID__` interceptor installed before `Start` to avoid first-line race. Verification: `go test -race -count=30 ./pkg/node/ -run TestLocalStartAndStop`, `go test -race ./pkg/node/` pass, subsequent CI all green.
 
-> Note: The above is based on the last green CI (`cdef9c0` / run `51795963867`); if the repository subsequently has only documentation commits, code paths are unchanged.
+> Note: For v0.5.0 the last green main CI is `53fdac2` / run `51971847751` (plus plugin CI `0237239` / run `51972116516`); if the repository subsequently has only documentation commits, code paths are unchanged.
 
 ## 5. Unverified / Known Limitations
 
@@ -158,6 +173,9 @@ Release artifact review:
 10. **`snc clean` content-scan paths for v0.1.0 old artifacts** (current dir `snc-*.json`, default scenario dir, strictly named temp dir residue) covered by unit tests (`TestCleanReportsScan`, `TestCleanScenariosScanAndPrune`, `TestCleanTempScan`, `TestCleanTempRunDirGuards`); old-artifact without ledger not constructed in container e2e.
 11. **External plugin real Release end-to-end node execution**: container e2e uses plugin fixture built from local source (same build params as Release, but binary produced by local Go 1.27.1); downloaded real `plugins-v0.1.0` linux/arm64 plugin binaries verified `describe` and `plugins list` in container, no full `check` run in container (Release binary e2e equivalent path covered by local fixture e2e); private plugin repository and `GITHUB_TOKEN` auth not tested (unit tests cover token passing/failure paths).
 12. **Plugin repo removal does not cascade-delete files**: e2e verified binaries still exist after `plugins remove`, deleted by `snc clean --plugins`; cross-repo same-name plugin conflict covered by `pkg/pluginrepo` unit tests, no conflict repo constructed in container e2e.
+13. **Real multi-node iperf2 traffic not run**: the pairwise check was verified by unit tests with fake iperf/ethtool output, runner pair tests and the single-node container config error path; no e2e run with ≥2 nodes, explicit reachable `role: control` node, per-NIC `nics` addresses and real `iperf >= 2.1.0`/`ethtool >= 1.0` was performed (real NIC throughput, `-R`, `-P 32`, ethtool Speed baseline and 90% verdict remain to be validated on physical/VM hosts).
+14. **iperf2 apt/dnf installation and multi-NIC** not end-to-end verified: manifest declares iperf/ethtool with apt/dnf; container e2e uses stand-in binaries only for config validation. Multi-NIC full-mesh, N>2 serial duration and long runs are covered by unit plan tests, not by a live traffic run.
+15. **Web/TUI iperf2 views**: rendered with fixture state and inspected in the browser/TUI design mockups (`design/demo/iperf2/`, simulated data); no automated PTY/browser interaction test.
 
 ## 6. Post-Release Supplementary Verification (Tool Assets and Dependency Installation)
 
@@ -169,4 +187,4 @@ After v0.4.0 the tool pinning manifest comes from plugin repo `manifest.json` (o
 | Install | `snc deps install --scenario example --yes` | exit code **0**; action `stress-ng github ok — install -m 0755 <downloaded:stress-ng> /usr/local/bin/stress-ng`; download via HTTPS proxy, sha256 matches manifest then installed |
 | Post-install probe | `snc deps check --scenario example` | exit code **0**, `stress-ng 0.18.0 → 0.18.07 OK`; `stress-ng --version` outputs `stress-ng, version 0.18.07 (gcc 13.3.0, aarch64 Linux ...)`; `--json` outputs schemaVersion 1 deps structure |
 
-This verification also covers: `snc scenarios pull --force` fetching from public scenario repo, `deps` downloading static assets from GitHub Release and verifying sha256 in manifest, installing to `/usr/local/bin`, re-probing; proxy passed via `HTTPS_PROXY`/`HTTP_PROXY`.
+For v0.5.0, no new tool Release was required: `iperf`/`ethtool` are apt/dnf-only manifest entries (`iperf >= 2.1.0`, `ethtool >= 1.0`) and the container e2e exercises only their probe with stand-in binaries (see §2.6). The v0.4.0 verification also covers: `snc scenarios pull --force` fetching from public scenario repo, `deps` downloading static assets from GitHub Release and verifying sha256 in manifest, installing to `/usr/local/bin`, re-probing; proxy passed via `HTTPS_PROXY`/`HTTP_PROXY`.
