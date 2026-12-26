@@ -278,3 +278,38 @@ func TestPluginsDownloadRequiresYes(t *testing.T) {
 		t.Fatalf("update with --yes exit = %d (err=%s)", code, errb.String())
 	}
 }
+
+func TestApplyEnabledCheckParams(t *testing.T) {
+	path := writeTempScenario(t)
+	sc, err := LoadScenario(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a scenario check that is disabled by default (e.g. iperf2).
+	disabled := false
+	sc.Spec.Checks[0].Enabled = &disabled
+	if len(sc.EnabledChecks()) != 0 {
+		t.Fatalf("expected no enabled checks, got %d", len(sc.EnabledChecks()))
+	}
+	params, err := ParseCheckParams([]string{"cpu.enabled=true"}, sc)
+	if err != nil {
+		t.Fatalf("ParseCheckParams: %v", err)
+	}
+	out, err := ApplyEnabledCheckParams(sc, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.EnabledChecks()) != 1 || out.EnabledChecks()[0].Name != "cpu" {
+		t.Errorf("enabled checks = %+v", out.EnabledChecks())
+	}
+	// The original scenario still has cpu disabled (copy-on-write).
+	if sc.Spec.Checks[0].Enabled == nil || *sc.Spec.Checks[0].Enabled {
+		t.Errorf("original scenario check was mutated: %+v", sc.Spec.Checks[0])
+	}
+	if _, ok := params["cpu"]["enabled"]; ok {
+		t.Errorf("enabled param was not consumed: %+v", params)
+	}
+	if _, err := ApplyEnabledCheckParams(sc, map[string]map[string]any{"cpu": {"enabled": "yes"}}); err == nil {
+		t.Error("non-boolean enabled should fail")
+	}
+}

@@ -346,6 +346,30 @@
   .finding .f-nums{font-family:var(--mono);font-size:10.5px;color:var(--text)}
   .finding .f-msg{color:var(--muted)}
   .finding em{font-style:normal;color:var(--dim);font-size:9.5px;letter-spacing:.06em;text-transform:uppercase}
+
+  .pill.skip{color:var(--amber);background:rgba(251,191,36,.1);box-shadow:inset 0 0 0 1px rgba(251,191,36,.28)}
+  .pill.error{color:var(--red);background:rgba(251,113,133,.14);box-shadow:inset 0 0 0 1px rgba(251,113,133,.36)}
+  .node-nics{font-size:10.5px;color:var(--muted);margin-top:2px;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pair-head{margin-top:12px;font-size:11px;color:var(--muted);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .pair-head .live{color:#7de8fa}
+  .pair-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:10.5px}
+  .pair-table th{font-size:9px;font-weight:800;letter-spacing:.12em;color:var(--dim);text-align:left;padding:0 7px 7px;white-space:nowrap}
+  .pair-table td{padding:8px 7px;border-top:1px solid rgba(130,155,190,.08);vertical-align:middle;color:var(--muted)}
+  .pair-table tr.pair-running td{background:linear-gradient(90deg,rgba(45,212,239,.09),transparent 70%)}
+  .pair-table tr.pair-running td:first-child{box-shadow:inset 2px 0 0 var(--cyan)}
+  .pair-table tr.pair-fail td{background:linear-gradient(90deg,rgba(251,113,133,.07),transparent 60%)}
+  .pair-table .p-nic{font-family:var(--mono);color:var(--text);white-space:nowrap}
+  .pair-table .p-traffic{color:var(--text);font-weight:600;white-space:nowrap}
+  .pair-table .p-traffic small{display:block;font-size:8.5px;letter-spacing:.08em;color:var(--dim);font-weight:700;margin-top:2px}
+  .pair-table .p-sum,.pair-table .p-base,.pair-table .p-util{font-family:var(--mono);white-space:nowrap}
+  .pair-table .p-note{color:var(--muted);line-height:1.4}
+  .pair-table tr.pair-fail .p-note{color:#ff9bac}
+  .util-cell{display:flex;align-items:center;gap:6px}
+  .util-cell i{display:block;width:34px;height:3px;border-radius:99px;background:rgba(130,155,190,.16);overflow:hidden}
+  .util-cell i b{display:block;height:100%;background:var(--cyan);border-radius:99px}
+  .pair-fail .util-cell i b{background:var(--red)}
+  .pair-pass .util-cell i b{background:var(--green)}
+  .pair-foot{margin-top:8px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:10px;color:var(--dim)}
 </style>
 <body>
 
@@ -519,7 +543,7 @@
   "use strict";
   var $ = function(id){ return document.getElementById(id); };
   var RING_C = 2 * Math.PI * 62;
-  var VC = { PASS:"pass", FAIL:"fail", WARN:"warn", ERROR:"error", RUNNING:"running", PENDING:"pending", SKIPPED:"pending" };
+  var VC = { PASS:"pass", FAIL:"fail", WARN:"warn", ERROR:"error", RUNNING:"running", PENDING:"pending", SKIPPED:"pending", SKIP:"skip" };
   var STATE_LABEL = { running:"RUNNING", passed:"PASSED", failed:"FAILED", error:"ERROR", interrupted:"INTERRUPTED" };
   var POLL_MS = 1000;
   var SNAP = null, chartFor = "", chartPts = [], timer = null;
@@ -683,6 +707,12 @@
       st = n.message || (n.checkState === "pending" ? "waiting for checks" : (n.state === "online" ? "ready" : "pending"));
       eta = "";
     }
+    var nicHtml = "";
+    var nics = n.nics || {};
+    var nicKeys = Object.keys(nics).sort();
+    if (nicKeys.length){
+      nicHtml = '<div class="node-nics">' + nicKeys.map(function(k){ return esc(k) + " " + esc(nics[k]); }).join(" · ") + '</div>';
+    }
     var extra = [];
     if (n.platform) extra.push(esc(n.platform));
     if (n.labels){ Object.keys(n.labels).forEach(function(k){ extra.push(esc(k) + "=" + esc(n.labels[k])); }); }
@@ -691,6 +721,7 @@
       '<div class="node-top"><span class="' + dot + '"></span><span class="node-name">' + esc(n.name) + '</span>' +
         '<span class="role' + (n.role === "control" ? " control" : "") + '">' + esc(String(n.role || "").toUpperCase()) + '</span></div>' +
       '<div class="node-addr">' + esc(n.address || "") + '</div>' +
+      nicHtml +
       '<div class="node-hw">' + (extra.join(" · ") || esc(n.state || "")) + '</div>' +
       bar +
       '<div class="node-row"><span class="st">' + esc(st) + '</span><span class="eta">' + esc(eta) + '</span></div>' +
@@ -716,7 +747,7 @@
       var passedNodes = names.filter(function(k){ return String(nv[k]).toUpperCase() === "PASS"; }).length;
       var nodeCell = names.length ? (passedNodes + "/" + names.length) : "—";
       var durCell = "";
-      if (c.durationSeconds) durCell = '<b>' + esc(titleCase(snap.profile)) + '</b> · ' + esc(fmtShort(c.durationSeconds));
+      if (c.durationSeconds) durCell = '<b>' + esc(titleCase(snap.profile)) + '</b> · ' + esc(fmtShort(c.durationSeconds)) + ((c.pairs && c.pairs.length) ? '/dir' : '');
       else durCell = '<span style="color:var(--dim)">—</span>';
       var method = c.method || (c.state === "done" || c.state === "running" ? "" : "ssh key auth · sudo · binary dispatch");
       return '<tr class="' + (c.state === "running" ? "row-running" : "") + '">' +
@@ -788,7 +819,8 @@
         '<div class="metric"><div class="k">Total duration</div><div class="v" style="font-size:17px">' + esc(total) + '</div><div class="s">elapsed run time</div></div>' +
         '<div class="metric"><div class="k">Nodes verified</div><div class="v">' + (sum.nodesOnline || 0) + '<small>/' + (sum.nodesTotal || 0) + '</small></div><div class="s">returned exit code 0</div></div>' +
       '</div>';
-      box.innerHTML = head + banner + '<div class="cur-body" style="grid-template-columns:1fr">' + metrics + '</div>' + renderFindings(c);
+      var pairDetail = (c.pairs && c.pairs.length) ? renderPairSummary(c, true) + renderPairs(c) : renderFindings(c);
+      box.innerHTML = head + banner + '<div class="cur-body" style="grid-template-columns:1fr">' + metrics + '</div>' + pairDetail;
       return;
     }
 
@@ -796,6 +828,19 @@
     var elapsed = c.elapsedSeconds || 0;
     var remaining = c.remainingSeconds != null ? c.remainingSeconds : Math.max(0, (c.durationSeconds || 0) - elapsed);
     var durTxt = c.durationSeconds ? fmtDur(c.durationSeconds) : "—";
+    if (c.pairs && c.pairs.length){
+      var pcmd = c.method || "";
+      box.innerHTML = head +
+        (pcmd ? '<div class="cmd">' + esc(pcmd) + '</div>' : '') +
+        '<div class="progress' + (c.state === "done" ? " done" : "") + '"><i style="width:' + p.toFixed(1) + '%"></i></div>' +
+        '<div class="cur-times"><span>elapsed <b class="mono">' + fmtDur(elapsed) + '</b></span>' +
+          '<span>remaining <b class="mono">' + fmtDur(remaining) + '</b></span>' +
+          '<span>duration <b class="mono">' + esc(durTxt) + '</b></span></div>' +
+        '<div class="cur-body" style="grid-template-columns:1fr"><div>' + renderPairSummary(c, c.state === "done") + '</div></div>' +
+        renderPairs(c) +
+        (c.error ? '<div class="demo-note" style="color:var(--red);margin-top:10px">' + esc(c.error) + '</div>' : '');
+      return;
+    }
     var ms = c.metrics || [];
     var showChart = false, chartLabel = "", chartVal = "", chartMode = "", chartPtsLocal = [];
     if (c.state === "running" && ms.length){
@@ -837,6 +882,92 @@
       '</div>' +
       (c.state === "done" ? renderFindings(c) : "") +
       (c.error ? '<div class="demo-note" style="color:var(--red);margin-top:10px">' + esc(c.error) + '</div>' : '');
+  }
+
+  function pairKey(p){
+    if (p.state === "running") return "RUNNING";
+    if (p.state === "pending" || !p.state) return "PENDING";
+    return String(p.verdict || "PENDING").toUpperCase();
+  }
+  var PAIR_RANK = { ERROR:0, FAIL:1, WARN:2, SKIP:3, PASS:4, RUNNING:5, PENDING:6 };
+  function pairClass(k){
+    switch (k){
+      case "PASS": return "pass";
+      case "FAIL": return "fail";
+      case "ERROR": return "error";
+      case "SKIP": return "skip";
+      case "RUNNING": return "running";
+      default: return "pending";
+    }
+  }
+  function fmtRate(mbps){
+    mbps = Number(mbps) || 0;
+    if (mbps <= 0) return "—";
+    if (mbps >= 1000){
+      var g = mbps / 1000;
+      var txt = (g % 1 === 0) ? String(g) : g.toFixed(2).replace(/0$/, "");
+      return txt + " Gbps";
+    }
+    return Math.round(mbps) + " Mbps";
+  }
+  function renderPairSummary(c, done){
+    var pairs = c.pairs || [];
+    var counts = { PASS:0, FAIL:0, SKIP:0, ERROR:0, PENDING:0, RUNNING:0 };
+    pairs.forEach(function(p){ var k = pairKey(p); if (counts[k] != null) counts[k]++; });
+    var nics = (c.nics || []).join(", ") || "eth0";
+    var thr = c.thresholdPercent || 90;
+    var completed = counts.PASS + counts.FAIL + counts.SKIP + counts.ERROR;
+    var res = counts.PASS + " PASS";
+    if (counts.FAIL) res += " · " + counts.FAIL + " FAIL";
+    if (counts.SKIP) res += " · " + counts.SKIP + " SKIP";
+    if (counts.ERROR) res += " · " + counts.ERROR + " ERROR";
+    return '<div class="metric-grid cols-4">' +
+      '<div class="metric"><div class="k">Threshold</div><div class="v">≥ ' + esc(thr) + '%</div><div class="s">of ethtool Speed baseline</div></div>' +
+      '<div class="metric"><div class="k">NICs</div><div class="v" style="font-size:16px">' + esc(String((c.nics || []).length || 1)) + ' · ' + esc(nics) + '</div><div class="s">serial, in order</div></div>' +
+      '<div class="metric"><div class="k">Pairs</div><div class="v">' + Math.floor(pairs.length / 2) + '<small> × 2 dirs</small></div><div class="s">' + pairs.length + ' directed tests</div></div>' +
+      (done
+        ? '<div class="metric"><div class="k">Results</div><div class="v" style="font-size:14px">' + esc(res) + '</div><div class="s">' + completed + ' / ' + pairs.length + ' completed</div></div>'
+        : '<div class="metric"><div class="k">Completed</div><div class="v">' + completed + '<small>/' + pairs.length + '</small></div><div class="s">' + counts.RUNNING + ' running · ' + counts.PENDING + ' pending</div></div>') +
+    '</div>';
+  }
+  function renderPairs(c){
+    var pairs = (c.pairs || []).slice();
+    if (!pairs.length) return "";
+    pairs.sort(function(a, b){
+      var ka = pairKey(a), kb = pairKey(b);
+      var ra = PAIR_RANK[ka] != null ? PAIR_RANK[ka] : 6;
+      var rb = PAIR_RANK[kb] != null ? PAIR_RANK[kb] : 6;
+      if (ra !== rb) return ra - rb;
+      return (Number(a.index) || 0) - (Number(b.index) || 0);
+    });
+    var rows = pairs.map(function(p){
+      var k = pairKey(p), cls = pairClass(k);
+      var dir = p.reverse ? "REVERSE · -R" : "FORWARD";
+      var sum = "—", base = "—", util = "—";
+      if (p.state === "running") sum = "measuring…";
+      if (p.state === "done" && p.sumMbps) sum = fmtRate(p.sumMbps);
+      if (p.baselineMbps) base = fmtRate(p.baselineMbps);
+      var utilHtml = "—";
+      if (p.state === "done" && p.utilizationPercent){
+        util = p.utilizationPercent.toFixed(1) + "%";
+        utilHtml = '<div class="util-cell"><span>' + esc(util) + '</span><i><b style="width:' + clamp(p.utilizationPercent, 0, 100).toFixed(1) + '%"></b></i></div>';
+      }
+      var note = p.note || (k === "PASS" ? "within target" : (k === "RUNNING" ? "live" : (k === "PENDING" ? "waiting" : "")));
+      return '<tr class="pair-' + cls + '">' +
+        '<td class="p-nic">' + esc(p.nic || "") + '</td>' +
+        '<td class="p-traffic">' + esc((p.from || "?") + " → " + (p.to || "?")) + '<small>' + dir + '</small></td>' +
+        '<td class="p-sum">' + esc(sum) + '</td>' +
+        '<td class="p-base">' + esc(base) + '</td>' +
+        '<td class="p-util">' + utilHtml + '</td>' +
+        '<td>' + pill(k, cls) + '</td>' +
+        '<td class="p-note">' + esc(note) + '</td>' +
+      '</tr>';
+    }).join("");
+    var head = c.message ? '<div class="pair-head"><span class="live">' + esc(c.message) + '</span></div>' : "";
+    return head + '<table class="pair-table">' +
+      '<thead><tr><th>NIC</th><th>TRAFFIC</th><th>SUM</th><th>BASELINE</th><th>UTIL</th><th>VERDICT</th><th>NOTE</th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table>' +
+      '<div class="pair-foot"><span>sorted: failures &amp; low bandwidth first</span><span>threshold ' + esc(c.thresholdPercent || 90) + '% · ethtool Speed baseline</span></div>';
   }
 
   function renderSide(snap){

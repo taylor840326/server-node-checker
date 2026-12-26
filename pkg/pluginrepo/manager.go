@@ -195,6 +195,9 @@ func (p *ExternalPlugin) Collect(ctx context.Context, env *plugin.Env) (plugin.D
 
 // Analyze implements plugin.Plugin using the SDK default rule evaluation.
 func (p *ExternalPlugin) Analyze(ctx context.Context, data plugin.Data, c criteria.Criteria) ([]plugin.Finding, error) {
+	if len(data.Pairs) > 0 {
+		return plugin.FindingsFromPairs(data.Pairs), nil
+	}
 	b := plugin.Base{Desc: p.desc}
 	return b.Analyze(ctx, data, c)
 }
@@ -310,6 +313,7 @@ func (m *Manager) buildPlugin(repo Repo, cat *Catalog, e PluginEntry) *ExternalP
 		Requirements: e.Requirements,
 		Defaults:     map[plugin.Profile]plugin.ProfileSpec{},
 		Order:        e.Order,
+		Pairwise:     e.Pairwise,
 	}
 	for k, v := range e.Defaults {
 		desc.Defaults[plugin.Profile(k)] = v

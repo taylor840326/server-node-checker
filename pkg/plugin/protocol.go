@@ -21,6 +21,10 @@ type Request struct {
 	Options         map[string]any `json:"options,omitempty"`
 	RunID           string         `json:"runId,omitempty"`
 	IsControl       bool           `json:"isControl,omitempty"`
+	// Operation selects the pairwise plugin mode: "" / collect (default),
+	// server or client. Pair carries the directed test for client mode.
+	Operation string    `json:"operation,omitempty"`
+	Pair      *PairTest `json:"pair,omitempty"`
 }
 
 // EventType names the NDJSON events a plugin process writes to stdout.
@@ -33,6 +37,7 @@ const (
 	EventLog      EventType = "log"
 	EventResult   EventType = "result"
 	EventError    EventType = "error"
+	EventReady    EventType = "ready"
 )
 
 // Event is one line of the plugin process stdout stream.

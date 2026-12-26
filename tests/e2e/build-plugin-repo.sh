@@ -22,7 +22,7 @@ cp -R "$PLUGIN_REPO/plugins" "$PLUGIN_REPO/cmd" "$SRC/"
 # The catalog declares both linux/amd64 and linux/arm64 assets; install the
 # repository copies every declared platform, so build the full asset set.
 for arch in amd64 arm64; do
-  for name in connectivity cpu memory example; do
+  for name in connectivity cpu memory example iperf2; do
     (cd "$SRC" && GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
       go build -trimpath -ldflags "-s -w" \
       -o "$OUT/snc-plugin-${name}-linux-${arch}" "./cmd/snc-plugin-${name}")

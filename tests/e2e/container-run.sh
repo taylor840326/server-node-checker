@@ -46,6 +46,33 @@ snc deps check --scenario example --json > /tmp/deps-check.json
 grep -q '"name": "stress-ng"' /tmp/deps-check.json
 grep -q '"status": "ok"' /tmp/deps-check.json
 
+echo "==> iperf2 config validation (single node must fail before traffic)"
+# Install minimal stand-ins so the dependency preflight passes and the
+# pairwise plan validation (the path under test) is reached. No traffic runs:
+# with fewer than 2 nodes the plan is rejected before any iperf server starts.
+cat > /usr/local/bin/iperf <<'SH'
+#!/bin/sh
+echo "iperf version 2.1.8"
+SH
+cat > /usr/local/bin/ethtool <<'SH'
+#!/bin/sh
+echo "ethtool version 6.11"
+SH
+chmod 0755 /usr/local/bin/iperf /usr/local/bin/ethtool
+set +e
+snc check --scenario example --yes --no-tui --only-check iperf2 \
+  --check-param iperf2.enabled=true --duration 1m \
+  --output /work/dist/e2e/example-iperf2-error.json > /tmp/iperf2-error.log 2>&1
+IPERF_EXIT=$?
+set -e
+if [ "$IPERF_EXIT" -ne 2 ]; then
+  echo "expected exit 2 for iperf2 on a single node (no explicit control node / NIC addresses), got $IPERF_EXIT"
+  cat /tmp/iperf2-error.log
+  exit 1
+fi
+grep -q 'iperf2 requires at least 2 nodes' /tmp/iperf2-error.log
+grep -q 'iperf 2.1.8 (ok)' /tmp/iperf2-error.log
+
 echo "==> FAIL path (memory target 20% violates default >=80% rule)"
 set +e
 snc check --scenario example --yes --no-tui --duration 1m \
@@ -126,6 +153,7 @@ LEDGER=/root/.local/state/snc/artifacts.json
 [ -f "$LEDGER" ]
 grep -q '/work/dist/e2e/example-fail.json' "$LEDGER"
 grep -q '/work/dist/e2e/example-pass.json' "$LEDGER"
+grep -q '/work/dist/e2e/example-iperf2-error.json' "$LEDGER"
 grep -q 'scenarios/catalog.yaml' "$LEDGER"
 grep -q 'scenarios/example/scenario.yaml' "$LEDGER"
 grep -q '"type": "plugin"' "$LEDGER"
@@ -153,6 +181,7 @@ grep -q '"kept": 0' /tmp/clean.json
 grep -q '"errors": 0' /tmp/clean.json
 [ ! -e /work/dist/e2e/example-pass.json ]
 [ ! -e /work/dist/e2e/example-fail.json ]
+[ ! -e /work/dist/e2e/example-iperf2-error.json ]
 [ ! -e /root/.config/snc/scenarios ]
 [ ! -e /root/.local/share/snc/plugins/local/catalog.yaml ]
 [ ! -e /root/.local/share/snc/plugins/local/manifest.json ]

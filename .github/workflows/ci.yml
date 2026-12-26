@@ -125,7 +125,7 @@ jobs:
           cp /tmp/plugin-repo-src/manifest.json /tmp/plugin-repo/manifest.json
           (cd /tmp/plugin-repo-src && go mod edit -replace=github.com/taylor840326/server-node-checker="$MAIN")
           for arch in amd64 arm64; do
-            for name in connectivity cpu memory example; do
+            for name in connectivity cpu memory example iperf2; do
               (cd /tmp/plugin-repo-src && GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
                 go build -trimpath -ldflags "-s -w" \
                 -o "/tmp/plugin-repo/snc-plugin-${name}-linux-${arch}" "./cmd/snc-plugin-${name}")

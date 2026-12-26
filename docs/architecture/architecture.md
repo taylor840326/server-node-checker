@@ -4,11 +4,11 @@ English | [简体中文](architecture.zh-CN.md)
 
 | Item | Content |
 |---|---|
-| Document version | v0.9 (G0–G5 complete + v0.2.0 `snc clean` increment + v0.3.0 external plugin repository increment + v0.4.0 external tool manifest moved into plugin repository increment + v0.1.2 memory default 80% adjustment) |
-| Date | 2026-12-25 |
-| Status | **G0 requirements, G1 architecture, and G2 CLI contract confirmed and frozen** (increment v1.1: `snc clean`; v1.2: external plugin repository; v1.3: tool manifest moved into plugin repository); G3 implementation complete, G4 verification records in `docs/qa/test-report.md`, G5 release process in `.github/workflows/` (repositories `taylor840326/server-node-checker` and standalone plugin repository `taylor840326/server-node-checker-plugins`) |
-| Input | `docs/product/requirements-analysis.md` v0.8 |
-| CLI contract reference | `docs/architecture/cli-reference.md` (**v1.3 frozen**: v1.0 + `snc clean` + external plugin repository increment + tool manifest moved into plugin repository increment) |
+| Document version | v1.0 (G0–G5 complete + v0.2.0 `snc clean` increment + v0.3.0 external plugin repository increment + v0.4.0 external tool manifest moved into plugin repository increment + v0.5.0 Ethernet iperf2 full-mesh check increment + v0.1.2 memory default 80% adjustment) |
+| Date | 2026-12-26 |
+| Status | **G0 requirements, G1 architecture, and G2 CLI contract confirmed and frozen** (increment v1.1: `snc clean`; v1.2: external plugin repository; v1.3: tool manifest moved into plugin repository; v1.4: Ethernet iperf2 full-mesh check); G3 implementation complete, G4 verification records in `docs/qa/test-report.md`, G5 release process in `.github/workflows/` (repositories `taylor840326/server-node-checker` and standalone plugin repository `taylor840326/server-node-checker-plugins`) |
+| Input | `docs/product/requirements-analysis.md` v0.9 |
+| CLI contract reference | `docs/architecture/cli-reference.md` (**v1.4 frozen**: v1.0 + `snc clean` + external plugin repository increment + tool manifest moved into plugin repository increment + Ethernet iperf2 check increment) |
 | Visual baseline | `design/demo/index.html` (review-approved; the runtime console `pkg/web/index.html` follows the same visual design) |
 
 ---
@@ -95,7 +95,7 @@ server-node-checker/
 ```
 
 > `internal/` is no longer used; all internal implementations live under `pkg/`.
-> **Plugin implementations (connectivity/cpu/memory/example) have been maintained since v0.3.0 in the standalone GitHub repository `server-node-checker-plugins`** (ADR-014): `plugins/<name>/` source + `cmd/snc-plugin-<name>/` entry (`pluginmain.Main`) + `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/` (CI + `plugins-v*` Release + manual tool release `tools-release.yml`); this repository keeps the plugin SDK/protocol/host (`pkg/plugin`, `pkg/pluginrepo`) and the main flow. The main repository no longer compiles any built-in inspection plugins, nor embeds a tool manifest.
+> **Plugin implementations (connectivity/cpu/memory/example, and iperf2 since v0.5.0) have been maintained since v0.3.0 in the standalone GitHub repository `server-node-checker-plugins`** (ADR-014): `plugins/<name>/` source + `cmd/snc-plugin-<name>/` entry (`pluginmain.Main`) + `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/` (CI + `plugins-v*` Release + manual tool release `tools-release.yml`); this repository keeps the plugin SDK/protocol/host (`pkg/plugin`, `pkg/pluginrepo`) and the main flow. The main repository no longer compiles any built-in inspection plugins, nor embeds a tool manifest. The v0.5.0 `iperf2` plugin is declared `pairwise: true` in the catalog and its binary supports the `server`/`client` subcommands.
 > **Scenarios (scenario + default criteria) are maintained in the standalone GitHub repository `server-node-scenarios`** (D-22 / P-17), not placed in this repository and not embedded in the binary; this repository only keeps test samples under `tests/fixtures/scenarios/`.
 
 ---
@@ -136,6 +136,7 @@ type Data struct {            // Collect output
     Metrics  map[string]float64 // e.g. cpu_busy_percent, compute_errors, cpu_cores
     Labels   map[string]string  // e.g. cpu_model, stress_ng_version
     Evidence []Evidence         // command, exit code, output summary, sampling series
+    Pairs    []PairResult       // pairwise checks (iperf2 since v0.5.0)
 }
 
 type Finding struct {         // Analyze output (single rule hit)
@@ -165,10 +166,10 @@ type Plugin interface {
 }
 ```
 
-- `Descriptor` contains: `Name`, `Category` (dmi/cpu/memory/sysdisk/datadisk/ethernet/rdma…), `Version`, `Description`, `Requirements`, `Defaults map[Profile]ProfileSpec` (default duration, default options, default rules), `Order` (check order).
+- `Descriptor` contains: `Name`, `Category` (dmi/cpu/memory/sysdisk/datadisk/ethernet/rdma/network…), `Version`, `Description`, `Requirements`, `Defaults map[Profile]ProfileSpec` (default duration, default options, default rules), `Order` (check order), and since v0.5.0 `Pairwise bool` (declares that the plugin is orchestrated as a runner-scheduled pairwise check).
 - Registration: in v0.1/v0.2, `cmd/snc/main.go` blank-imported `plugins/*` and registered via `plugin.Register`; since v0.3.0 plugin implementations moved to the standalone repository, the main repository registers no built-in plugins, and instead `plugin.Provider` resolves downloaded external plugins from `pkg/pluginrepo.Manager` (plugin names referenced by a scenario must be in the catalog of a registered plugin repository).
 - Common implementation: `plugin.Base` provides default `Analyze`/`Judge` based on `criteria.Rules`; plugins may implement only `Collect`; plugins needing special logic may override `Analyze`/`Judge`.
-- External plugins: `plugin.Provider` (`Get`/`List`) and `plugin.BinaryProvider` (`Binary(platform) (Binary, bool)`) are implemented by `pluginrepo.Manager`; `cmd/snc-plugin-<name>` exposes `describe`/`collect` subcommands via `pluginmain.Main(New)` and communicates with `snc` over the stdio NDJSON protocol v1 (§4.3).
+- External plugins: `plugin.Provider` (`Get`/`List`) and `plugin.BinaryProvider` (`Binary(platform) (Binary, bool)`) are implemented by `pluginrepo.Manager`; `cmd/snc-plugin-<name>` exposes `describe`/`collect` subcommands via `pluginmain.Main(New)` and communicates with `snc` over the stdio NDJSON protocol v1 (§4.3); since v0.5.0 plugin binaries also accept `server`/`client` subcommands for runner-scheduled pairwise checks (§6.4).
 - Verdict aggregation rule: `Judge` returns the check verdict; recommendation priority is `ERROR > FAIL > WARN > PASS` (SKIP is used only when there is no valid data and an explicit skip).
 - Conformance tests: `pkg/plugin/plugintest` provides `Conformance(t, plugin)`, verifying Descriptor completeness, that Collect returns within the timeout, that Analyze/Judge behave correctly on empty data/missing metrics, and that they do not panic.
 
@@ -217,6 +218,17 @@ runner aggregates into CheckResult (node-level + check-level), writes to state
 - Events: the plugin writes `plugin.Event` NDJSON line by line to stdout (`metric`/`label`/`evidence`/`log`/`result`/`error`); `snc` strictly parses the protocol version (mismatch → error exit 2); plugin crash or invalid output → that check is ERROR (exit 2).
 - Node-local: during preflight the runner selects the plugin binary for each node's target platform (`Binary(platform)`) and verifies the local cache sha256; worker nodes receive it via `node.Executor.Copy` to `/tmp/snc-<version>-<runId>/plugins/<name>` and verify sha256 again; the control node uses the local cache path directly. The plugin process runs locally on the target node (the plugin uses `node.NewLocal` to execute stress commands/read local files), not proxied through control-node RPC; if a node lacks the platform asset or the binary is unavailable → preflight fails, exit 2.
 - Remote plugin files are cleaned up with the `/tmp/snc-<version>-<runId>` directory at run end/interruption; local artifacts (catalog/binaries) are registered as `artifacts.KindPlugin`, and default `snc clean` removes unmodified files with matching hashes (modified files are kept; only `--force` deletes them).
+
+### 4.4 Pairwise Check Protocol (v0.5.0, iperf2)
+
+- Additive protocol extension; existing `describe`/`collect` behaviour is unchanged. `Request` gains `operation` (`collect` default, `server`, `client`) and `pair *PairTest`; events gain `ready` (the server process has bound its port and is listening).
+- SDK types (`pkg/plugin/pair.go`): `PairNode{Name, Address, Role, Nics}`, `PairTest{Index, Total, NIC, Client, Server, ClientAddress, ServerAddress, Reverse, Port, Streams, DurationSec, BaselineMbps, BaselineNote, Command}` (with `Source()`/`Target()`/`Direction()` helpers), `PairResult{NIC, From, To, Reverse, Client, Server, SumMbps, BaselineMbps, UtilizationPercent, ThresholdPercent, Verdict, Note}`, `PairPlan{NICs, Tests, ThresholdPercent, Port, Streams, DurationSec}`, `PairServerHandle{WaitReady(ctx) error; Stop() error}`.
+- Plugin-side interfaces: `PairwiseExecutor{PlanPairwise(nodes, options, duration) (PairPlan, error); StartPairServer(ctx, env) (PairServerHandle, error); RunPairClient(ctx, env, test) (Data, error)}`; `PairServerPlugin{Base; Serve(ctx, env) error}` and `PairClientPlugin{Base; Client(ctx, env, test) (PairResult, error)}`; `pluginmain` uses these for the `server`/`client` subcommands.
+- `plugin.BuildFullMeshPlan(nodes, options, duration)` validates and builds the plan: defaults `nic=eth0`, `port=5001`, `streams=32`, `thresholdPercent=90`, `mode=full-mesh-serial`; supports `nic` (string) or `nics` (list, mutually exclusive); rejects duplicate/empty NIC, invalid port/streams/threshold, fewer than 2 nodes, a missing/loopback NIC address (with a dedicated message for the auto-added control node `127.0.0.1`), and missing addresses for tested NICs. For each NIC it generates, in `nodes.yaml` order, `i < j` forward then reverse tests with `iperf -c <serverAddr> -B <clientAddr> -i 1 -t <sec> -P <streams> -p <port> -f m` plus `-R` for reverse. `DurationSec` is the check duration rounded up to at least 1 second.
+- `plugin.FindingsFromPairs` converts non-PASS pair results into findings (`metric: iperf2_pair`, expected `>= <threshold>% of negotiated link speed`, verdict/note preserved); metrics `pairs_total/passed/failed/skipped/error` are reported by the runner.
+- `plugin.ParseEthtoolSpeed` parses `Speed:` lines (`Mb/s`, `Gb/s`); missing/`Unknown!`/invalid values return a note and cause the runner to SKIP that test with a retest note rather than launch iperf.
+- External plugin host (`pkg/pluginrepo/pair.go`): `ExternalPlugin.PlanPairwise` requires `Descriptor.Pairwise`; otherwise returns `plugin.ErrNotPairwise` (the runner falls back to normal per-node collection). It starts the plugin binary with `server` (request `operation=server`), waits for the `ready` event, stops by killing the process; each client test starts the binary with `client` and the encoded `PairTest`, parses NDJSON metrics/pairs/evidence and returns `Data`.
+
 
 ---
 
@@ -318,6 +330,7 @@ Node×Check: pending ─► running ─► passed | failed | warn | error | skip
 }
 ```
 
+- v0.5.0 additions (schema `status.schema.json`): `nodes[].nics` (map NIC→address); `checks[].thresholdPercent`, `checks[].nics`, `checks[].pairs[]` (`PairInfo`: index, nic, from, to, reverse, client, server, state, sumMbps, baselineMbps, utilizationPercent, verdict, note, command); pairwise checks report progress per NIC → node pair → direction and list all pair rows (ERROR → FAIL → WARN → SKIP → PASS ordering, failures/low bandwidth first) with node verdicts reflecting participation health.
 - The full schema (field types, required fields, enums) was frozen in G2 at `docs/architecture/schemas/status.schema.json`.
 - State update frequency: progress updates every ≤1s; sampled metrics every 2s (configurable); events carry a monotonically increasing `seq`.
 
@@ -347,7 +360,8 @@ data: {"seq":17,"type":"check.progress","check":"cpu","node":"snc-02","progress"
 - The node list is **provided only via `--config nodes.yaml`** (D-32: `-N` was removed); entries are IPs or hostnames, optionally in `user@host` form (P-15), with `name` defaulting to the address.
 - Without `--config`: control node only (local single node, D-32).
 - The control node is automatically added to the list (`role: control`): entries marked `role: control` in the list execute locally (LocalExecutor); if none is marked, the local machine is automatically added by `hostname` and deduplicated.
-- Validation: empty list, duplicate node, invalid address → argument error (exit code 2).
+- v0.5.0 adds per-NIC addresses: each node entry may define `nics: {eth0: 10.0.0.11, eth1: 10.1.0.11}`; NIC names must be non-empty and values valid IP addresses. When `iperf2` is enabled, the control node must be explicitly configured with a reachable address (an auto-added control node at `127.0.0.1` is rejected by the pairwise plan).
+- Validation: empty list, duplicate node, invalid address, invalid NIC name/address → argument error (exit code 2).
 
 ### 6.2 Executor Abstraction
 
@@ -394,8 +408,9 @@ type Result struct {
       e. Dependency check: missing and installation not permitted → fail and prompt `snc deps check/install`
 5. For each enabled check (scenario order, serial):
       a. state: check running (nodes running)
-      b. All nodes concurrently: plugin.Collect → Analyze → Judge (progress/metrics/evidence written to state in real time)
-      c. Aggregate node results → check status; state: check finished
+      b. If the plugin implements PairwiseExecutor (iperf2): build PairPlan; start pair servers on all nodes in parallel; wait ready; probe initiator ethtool speed; run directed client tests serially (nodes.yaml order, forward + reverse, per NIC); emit per-pair progress/metrics; stop all servers; aggregate pair findings → check verdict
+      c. Otherwise (CPU/memory/connectivity): all nodes concurrently plugin.Collect → Analyze → Judge (progress/metrics/evidence written to state in real time)
+      d. Aggregate node results → check status; state: check finished
 6. Summary: all PASS/WARN → exit code 0; any FAIL → 1; any ERROR/interruption → 2
 7. Generate JSON report, terminal summary; keep Web up (until Ctrl-C, proposal P-05); exit
 ```
@@ -404,11 +419,13 @@ type Result struct {
 - During stress tests, `--web` and TUI read snapshots concurrently and safely.
 - Exit code mapping is implemented in one place in `pkg/report`; the TUI/Web "verdict" and the process exit code come from the same RunResult.
 
-### 6.4 Reserved: Network/RDMA Scheduling Model (v2)
+### 6.4 Pairwise Network Scheduling Model (v0.5.0 iperf2; RDMA reserved)
 
-- Scenarios declare `ethernet` / `rdma` checks and parameters (ports, NICs, per-node RDMA device list).
-- The scheduler generates ordered node pairs for full-mesh `[(i,j) for i in nodes for j in nodes, i != j]` and executes them **serially**: server starts → client sends traffic → collect → stop; other nodes are idle.
-- The state model is expressed with `nodes.<name>` and the `pairs` dimension; criteria are matrix-based.
+- **Runner-central orchestration (scheme B, D-67)**: the runner owns the pairwise schedule. When an iperf2 check starts it starts `iperf -i1 -s` servers on **all nodes in parallel** via the plugin `server` operation, waits for each server's `ready` event (bounded), probes the initiator's `ethtool <nic>` negotiated speed, then runs the plan's directed tests **serially** (one client at a time, globally): for each NIC in order, for each `i < j` in nodes.yaml order, forward (`i → j`) then reverse (`-R`, same client/server direction reversed). All servers stay alive across the whole check and are stopped at the end (also on error/interrupt). No coordination port is used; the iperf port must be free on each node or server startup fails with an error.
+- **Participants and control node**: all nodes, including the control node, participate. Because the auto-added control node uses `127.0.0.1`, an explicit `role: control` node with a reachable address is required when iperf2 is enabled; every tested node needs `nics.<nic>` addresses. Fewer than 2 nodes is a configuration error (exit 2).
+- **Timeout and progress**: check timeout is extended to `sum(directed tests) × per-direction duration + startup/cleanup buffer (~3 min per NIC)`; progress is reported as NIC → node pair → direction (done/total), with elapsed/remaining and current command/baseline. `--duration`/profile duration sets the per-direction duration; no separate duration flag.
+- **NIC/baseline/verdict**: the initiator's negotiated speed is the baseline (Mb/s; Gb/s converted); utilization = iperf SUM bandwidth / baseline × 100; exactly `thresholdPercent` (default 90) passes; below → FAIL (all remaining tests still run), invalid/missing ethtool Speed → SKIP with retest note, command/timeout/server error → ERROR. Results are sorted ERROR → FAIL → WARN → SKIP → PASS (failures/low bandwidth first); node verdicts reflect participation health and remain PASS for completed nodes even if a pair fails.
+- **State/report/UI**: `checks[].pairs[]`, `thresholdPercent`, `nics`, and `nodes[].nics` carry the matrix to the JSON report, Web console and TUI (`IPERF2 RESULTS` table). RDMA remains reserved for a future version with the same pairwise framework.
 
 ---
 
@@ -454,12 +471,18 @@ spec:
     - name: data-disk
       plugin: datadisk
       enabled: false
-    - name: ethernet
-      plugin: ethernet
+    # iperf2 (v0.5.0): disabled by default; enable with --check-param iperf2.enabled=true
+    - name: iperf2
+      plugin: iperf2
       enabled: false
+      profiles:
+        fast:    { duration: 1m }
+        durable: { duration: 5m }
       options:
-        tool: iperf2
+        nic: eth0
         port: 5001
+        streams: 32
+        thresholdPercent: 90
         mode: full-mesh-serial
     # rdma reserved: options.devices: {node-a: [mlx5_0], ...}
 ```
@@ -525,6 +548,7 @@ spec:
 | connectivity | SSH key authentication + sudo (passwordless `sudo -n` or interactive password `sudo -S -v`) + distribution verification (per node) | Any node failure → FAIL (run aborts) |
 | cpu | Per node: `stress-ng --cpu 0 --cpu-method all --metrics-brief --timeout <dur>`; sample `/proc/stat`; parse failure counts from exit code/output | `exit_code == 0`; `compute_errors == 0`; `cpu_busy_percent >= 95` (WARN); `duration_sec == expected` |
 | memory | Per node: `stress-ng --vm <workers> --vm-bytes <targetBytes> --vm-keep --vm-method all --metrics-brief --timeout <dur>`; `targetBytes = targetPercent% × MemTotal`, passed as the **sum across all workers** (stress-ng 0.18.x internally does `vm_bytes /= num_instances` to split evenly among workers); default `targetPercent=80` (lowered from 90 in v0.1.2 to avoid OOM); sample `/proc/meminfo` and stress-ng process RSS | `exit_code == 0`; `compute_errors == 0`; `peak_mem_percent >= 80` (default FAIL threshold); `oom_events == 0` |
+| iperf2 (v0.5.0) | All nodes run `iperf -i1 -s` servers (plugin `server` op); serial per-NIC/per-pair clients `iperf -c <serverAddr> -B <clientAddr> -i 1 -t <dur> -P <streams> -p <port> -f m` with `-R` for reverse; initiator `ethtool <nic>` negotiated speed baseline; parse iperf SUM bandwidth | PASS if SUM/baseline ≥ `thresholdPercent` (default 90; exactly 90 passes); FAIL below (all remaining tests continue); SKIP when ethtool Speed invalid/missing (retest note); ERROR on command/server/timeout failure; metrics pairs_total/passed/failed/skipped/error |
 
 > Note: `stress-ng`'s percentage semantics, error-count output format, and exit codes differ across versions; G3 first performs version detection and command calibration (expected 0.17/0.18 series), and writes the calibration results into plugin default criteria and documentation.
 
@@ -574,7 +598,7 @@ spec:
 ### 9.1 Dependency Manifest
 
 - Plugins declare tools via `Descriptor.Requirements` (name/minimum version/platform); concrete installation specs come from the `manifest.json` of the repository the plugin belongs to (since v0.4.0, ADR-015): tool name, version, `repo`, `releaseTag`, GitHub Release asset names for `linux/amd64`/`linux/arm64`, sha256, apt/dnf package names, EPEL requirement, plus optional `paths`/`versionArgs`/`versionPattern`. The main repository no longer embeds `tools/manifest.json`.
-- **Dependency set source (D-23)**: `--scenario <name>` → scenario YAML → items with `enabled: true` in `checks[]` → `plugin` field yields the plugin name list → catalog of a registered plugin repository (default official repository `official`) → merge dependencies declared by each plugin (for same-named tools take the highest minimum version) → probe on target nodes. Unknown plugin or unknown scenario → exit 2 and prompt `snc plugins update --yes` and `snc plugins list`. Dependencies are independent of `--profile`; `deps` does not offer `--profile`; the `connectivity` preflight plugin has no external dependencies.
+- **Dependency set source (D-23)**: `--scenario <name>` → scenario YAML → items with `enabled: true` in `checks[]` → `plugin` field yields the plugin name list → catalog of a registered plugin repository (default official repository `official`) → merge dependencies declared by each plugin (for same-named tools take the highest minimum version) → probe on target nodes. The v0.5.0 `iperf2` plugin contributes `iperf >= 2.1.0` and `ethtool`; the example scenario leaves iperf2 disabled, so `deps` includes them only when it is enabled. Unknown plugin or unknown scenario → exit 2 and prompt `snc plugins update --yes` and `snc plugins list`. Dependencies are independent of `--profile`; `deps` does not offer `--profile`; the `connectivity` preflight plugin has no external dependencies.
 - **Tool spec resolution (D-60)**: for each tool dependency, `deps check|install` and `check --install-deps` obtains the spec from the cached manifest of the repository of the plugin that declares it (`deps.ToolResolver` implemented by `pluginrepo.Manager`); if two source plugin repositories give different definitions for the same tool, exit 2 and name the repositories (identical definitions are merged); with no manifest entry, it can still probe PATH and fall back to apt/dnf.
 - Probing (D-62): probe absolute paths in `paths` order (`versionArgs`, default `--version`; `versionPattern` regex extracts version, capture group 1 preferred); if not found, look up PATH by tool name; if the executable exists but its version cannot be parsed and `minVersion` is declared, status is `unknown`, `deps install` refuses to install and reports an error (does not overwrite the existing executable), `deps check` counts it as errors and exits 2; cache per-node probe results; `--json` outputs structured results (including `path`).
 - Commands (node scope same as `snc check`: `--config nodes.yaml` / control node auto-added and deduplicated; without `--config`, control node only; `deps` has no `--profile`, `install` requires `--yes` — D-32, D-35):
@@ -602,8 +626,8 @@ spec:
 
 - Repository `server-node-checker` (GitHub account `taylor840326`):
   - `ci.yml`: `golangci-lint`, `go test ./... -race`, `go build` (linux/amd64, linux/arm64, `CGO_ENABLED=0`), schema validation, frontend asset build check.
-  - `release.yml`: triggered by `v*` tags, builds `snc-linux-amd64`, `snc-linux-arm64`, generates `SHA256SUMS`, creates a GitHub Release.
-  - `tools-release.yml` has moved to the plugin repository `server-node-checker-plugins` (manually triggered): builds static tools (e.g., stress-ng, `scripts/build-stress-ng.sh`) on GitHub-hosted runners (`ubuntu-latest`, `ubuntu-24.04-arm`), publishes a `tools-stress-ng-<ver>` Release (assets `stress-ng-linux-{amd64,arm64}` + `SHA256SUMS`) and backfills `releaseTag`/sha256 in `manifest.json` at that repository's root; the old `tools-stress-ng-0.18.07` Release in the main repository is kept read-only for compatibility with v0.3.0 binaries (D-61).
+  - `release.yml`: triggered by `v*` tags, builds `snc-linux-amd64`, `snc-linux-arm64`, generates `SHA256SUMS`, creates a GitHub Release with bilingual release notes.
+  - `tools-release.yml` has moved to the plugin repository `server-node-checker-plugins` (manually triggered): builds static tools (e.g., stress-ng, `scripts/build-stress-ng.sh`) on GitHub-hosted runners (`ubuntu-latest`, `ubuntu-24.04-arm`), publishes a `tools-stress-ng-<ver>` Release (assets `stress-ng-linux-{amd64,arm64}` + `SHA256SUMS`) and backfills `releaseTag`/sha256 in `manifest.json` at that repository's root; `iperf` and `ethtool` are manifest entries with apt/dnf package names and version probes (no static assets required); the old `tools-stress-ng-0.18.07` Release in the main repository is kept read-only for compatibility with v0.3.0 binaries (D-61).
 - arm64 runner: availability of GitHub-hosted `ubuntu-24.04-arm` is verified before G2; if unavailable, cross-compile with `ubuntu-latest` (QEMU verification if needed).
 - stress-ng static build risk: requires static linking in a container (musl or glibc-static), trimming optional libraries one by one; if constrained, tool releases only provide x86_64 static packages, with arm64 going through apt/dnf (Ubuntu arm64 official sources include stress-ng). This risk is registered in §13.
 
@@ -624,6 +648,8 @@ spec:
 | Cleanup (FR-16) | Only deletes this tool's own artifacts registered in the ledger and verified (including plugin binaries/catalog); path blacklist/home-directory sensitive-directory protection, never deletes symlinks; modified files are kept (deleted only with `--force`), files that existed before generation are never auto-deleted; system packages and `known_hosts` are never cleaned; deletion requires `--yes` (without it, print plan and exit 2) |
 | Supply chain | Tool assets pinned by sha256; GitHub Release assets are the sole source; CI permissions minimized (explicit `permissions`); plugin downloads and node distribution are both sha256-verified, catalog strictly validates protocol/min version/platform/hash; private repository tokens are used only during download and not passed to plugins |
 | Plugins (v0.3.0) | Plugin binaries are Release assets of the standalone repository; `plugins add/update` require `--yes`; `plugins remove` deletes only registry and catalog, not downloaded binaries; plugins run as local static binaries on target nodes, receiving requests via `SNC_REQUEST_B64` and returning events via stdout NDJSON; SSH keys/sudo passwords/tokens are not exposed to plugins; plugin output is strictly validated (invalid output/crash → ERROR, exit 2) |
+
+- v0.5.0 pairwise execution: iperf/ethtool commands are passed as argv (no shell interpolation); `ethtool` runs with sudo when needed and only reads speed; iperf servers bind the configured port only during the check and are stopped on completion/error/interrupt; explicit control node/NIC address validation prevents accidental loopback traffic; no coordination port or new daemon is introduced.
 
 ### 10.1 Artifact Ledger and `snc clean` (v0.2.0 increment, ADR-013)
 
@@ -669,6 +695,7 @@ spec:
 | Release verification | Download Release assets, sha256 verification, `file` static-linking check | Dual architecture |
 | Cleanup verification | Unit tests + OrbStack e2e | Ledger read/write/corruption/lock, path protection, modified file retention and `--force`, `existedBefore` never deleted, legacy artifact scan, JSON/exit codes; local report/log/scenario/plugin/tool cleanup and two-node remote directory cleanup |
 | Plugin repository verification | Unit tests + standalone plugin repository CI + OrbStack e2e (local plugin repository fixture) | Registry defaults/add/remove, catalog validation (protocol/platform/sha256), `plugins add/update/remove/list`, `--yes` confirmation, multi-repository conflicts, node-local distribution and sha256 verification, external connectivity/cpu/memory execution on single/multiple nodes, `clean` cleaning plugins by default |
+| iperf2 verification (v0.5.0) | Unit tests (`pkg/plugin/pair_test.go`, `pkg/runner/pair_test.go`, node NIC config, app enabled override) + plugin tests (`server-node-checker-plugins/plugins/iperf2/iperf2_test.go`) + container e2e config-error check + demo UI screenshots | Full-mesh plan order/directions/multi-NIC/validation, ethtool speed parsing, threshold 90% boundary, FAIL/SKIP/ERROR aggregation, pair sorting/findings/metrics, server start/serial clients/stop orchestration, 1m/5m example profiles, disabled-by-default + `--check-param iperf2.enabled=true` |
 
 - Test doubles: fake `node.Executor` (injectable delay, output, failure, ctx cancellation) for framework/plugin unit tests; stress-ng is verified with the real tool in e2e.
 - Coverage target: core packages ≥ 70% (proposal P-12).
@@ -710,6 +737,7 @@ spec:
 | Increment v0.2.0 (`snc clean`) | Requirements/architecture/CLI increment confirmation (D-38~D-46), `pkg/artifacts` ledger, `snc clean` implementation and unit tests, local + two-node e2e, CI/Release | **Completed** (G2 increment contract = cli-reference v1.1) |
 | Increment v0.3.0 (external plugin repository) | Requirements/architecture/CLI increment confirmation (D-47~D-58), main-repository plugin split and SDK protocol v1, `pkg/pluginrepo`, `snc plugins add/update/remove/list`, standalone repository `server-node-checker-plugins` + `plugins-v*` Release, clean includes plugins by default, unit tests and local + two-node e2e, CI/Release | **Completed** (G2 increment contract = cli-reference v1.2) |
 | Increment v0.4.0 (tool manifest moved into plugin repository) | Requirements/architecture/CLI increment confirmation (D-59~D-65), `plugins add/update` fetch/validate/cache manifest, `pkg/deps` resolves tools by owning plugin repository and adds `paths`/`versionArgs`/`versionPattern`/`unknown`, remove main-repository `tools/` and tool release workflow, plugin repository adds `manifest.json` + `tools-release.yml` + `tools-stress-ng-0.18.07` Release, unit tests and e2e, CI/Release | **Completed** (G2 increment contract = cli-reference v1.3) |
+| Increment v0.5.0 (Ethernet iperf2 full-mesh check) | Requirements/architecture/CLI increment confirmation (D-67~D-70), plugin protocol/SDK pairwise extension, runner-central orchestration (servers, serial pairs, progress, timeout), `pkg/plugin/ethtool.go`/`pair.go`, node `nics` config, Web/TUI pair result views, plugin repository `iperf2` plugin + `plugins-v0.1.3` Release, scenario repository example 1.0.2 (`iperf2` disabled by default) + v1.0.1 Release, unit tests and e2e, CI/Release | **Completed** (G2 increment contract = cli-reference v1.4) |
 
 > Key decision records (ADR summary; numbers and full text were completed before G2):
 > - ADR-001: `pkg/` replaces `internal/` (user requirement D-01).
@@ -726,7 +754,9 @@ spec:
 > - ADR-012: the node list is provided only via `--config nodes.yaml` (`-N` removed, D-32); duration is uniformly specified only with `--duration` (D-34); the scenario repository is public and includes built-in pull/show (D-33).
 > - ADR-013: add a local artifact ledger (`pkg/artifacts`) and `snc clean`; delete only this tool's own artifacts that are traceable and verified (sha256 + path safety + `existedBefore`); system packages/`known_hosts` are never cleaned; satisfies "clean any file generated by this tool without damaging the system environment" (D-38~D-46).
 > - ADR-015: the external tool manifest (`manifest.json`) is distributed and cached with the plugin repository; tool resolution follows the repository of the declaring plugin (conflicts error); the main repository removes the embedded manifest and tool release workflow, keeping only the old Release for v0.3.0 compatibility; probing supports `paths`/`versionArgs`/`versionPattern` and the `unknown` status (D-59~D-65).
-> - ADR-014: the `plugins` implementation is split into the standalone repository `server-node-checker-plugins`; plugins are released to its `plugins-v*` Release as precompiled static binaries + protocol v1 (stdio NDJSON, `SNC_REQUEST_B64`); `snc plugins add/update/remove/list` manage plugin repositories (default official repository `official`, registry `~/.config/snc/plugins/repos.yaml`, cache `~/.local/share/snc/plugins/`); plugins are distributed and executed locally on target nodes with double sha256 verification; `remove` does not cascade-delete binaries (cleaned by `snc clean` by default); download/update require `--yes` (D-47~D-58).
+> - ADR-016: pairwise network checks are scheduled centrally by the runner (scheme B) rather than by a plugin-side coordinator: the runner starts servers on all nodes in parallel, runs directed client tests serially in `nodes.yaml` order (forward then reverse, per NIC), and stops servers; the plugin binary exposes `server`/`client` operations and reports readiness via the `ready` event; no coordination port is introduced. This keeps scheduling/progress/timeout/state in one place and allows the same framework to host future pairwise checks.
+- ADR-017: the v0.5.0 Ethernet check is named `iperf2`; defaults are `nic=eth0` (or `nics`), port 5001, `-P 32`, TCP only, `thresholdPercent=90` using the initiator's ethtool negotiated speed baseline; invalid/missing speed SKIP with retest note, below threshold FAIL while all tests continue, results sorted failures/low bandwidth first; the control node must be explicitly configured with a reachable address and each node must supply `nics` addresses; tool dependencies are `iperf >= 2.1.0` and `ethtool`.
+- ADR-014: the `plugins` implementation is split into the standalone repository `server-node-checker-plugins`; plugins are released to its `plugins-v*` Release as precompiled static binaries + protocol v1 (stdio NDJSON, `SNC_REQUEST_B64`); `snc plugins add/update/remove/list` manage plugin repositories (default official repository `official`, registry `~/.config/snc/plugins/repos.yaml`, cache `~/.local/share/snc/plugins/`); plugins are distributed and executed locally on target nodes with double sha256 verification; `remove` does not cascade-delete binaries (cleaned by `snc clean` by default); download/update require `--yes` (D-47~D-58).
 
 ---
 
@@ -758,7 +788,7 @@ spec:
 14. Accept the ledger + content verification security scan to handle legacy artifacts; modified files are kept by default, `--force` can delete registered entries; tools only delete binaries newly installed by snc and unchanged; pulled scenarios only delete unmodified files (D-40~D-43).
 15. Deletion requires `--yes`; without `--yes`, print the plan and exit 2; ledger at `$XDG_STATE_HOME/snc/artifacts.json`, deleted when empty; exit codes 0/1/2 (D-44~D-46).
 
-> CLI contract frozen version: `cli-reference.md` **v1.3** (v1.0 + `snc clean` increment + external plugin repository increment + tool manifest moved into plugin repository increment).
+> CLI contract frozen version: `cli-reference.md` **v1.4** (v1.0 + `snc clean` increment + external plugin repository increment + tool manifest moved into plugin repository increment + Ethernet iperf2 check increment).
 
 **Fourth increment confirmation (external plugin repository, 2026-12-25, see requirements analysis §10.4)**:
 
@@ -770,3 +800,7 @@ spec:
 **Fifth increment confirmation (external tool manifest moved into plugin repository, 2026-12-25, see requirements analysis §10.5)**:
 
 20. `manifest.json` is placed at the plugin repository root and fetched/cached with `plugins add/update` (missing allowed, invalid fails); tools are resolved by the repository of the declaring plugin, conflicts error; the main repository removes `tools/` and the tool release workflow, keeping the old Release for v0.3.0 compatibility; probing adds `paths`/`versionArgs`/`versionPattern` and the `unknown` status; `plugins remove`/default `clean` clean the manifest cache (D-59~D-65).
+
+**Seventh increment confirmation (v0.5.0 Ethernet iperf2 full-mesh check, 2026-12-26, see requirements analysis §10.7)**:
+
+21. Checks run between all node pairs including the control node; nodes.yaml order and global serial execution; servers started on all nodes and kept alive through the check; scheme B (runner-central scheduling, no coordination port); forward + `-R`; TCP only; port 5001, `-P 32`; per-direction duration = existing check duration; default `eth0`, `nic`/`nics` + node `nics` maps; initiator ethtool negotiated speed baseline; exactly 90% PASS, below 90% continue then FAIL/report low pairs, invalid speed SKIP with retest note; explicit reachable control node and NIC addresses; timeout auto-extension and per-NIC/pair/direction progress; all pair details listed failures first; `iperf >= 2.1.0` + `ethtool` via plugin manifest apt/dnf; example `iperf2` disabled by default (D-67~D-70).

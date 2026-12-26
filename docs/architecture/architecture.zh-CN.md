@@ -4,11 +4,11 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v0.9（G0–G5 完成 + v0.2.0 `snc clean` 增量 + v0.3.0 外部插件仓库增量 + v0.4.0 外部工具清单迁入插件仓库增量 + v0.1.2 内存默认 80% 调整） |
-| 日期 | 2026-12-25 |
-| 状态 | **G0 需求、G1 架构、G2 CLI 契约已确认并冻结**（增量 v1.1：`snc clean`；v1.2：外部插件仓库；v1.3：工具清单迁入插件仓库）；G3 实现完成，G4 验证记录见 `docs/qa/test-report.md`，G5 发布流程见 `.github/workflows/`（仓库 `taylor840326/server-node-checker` 与独立插件仓库 `taylor840326/server-node-checker-plugins`） |
-| 输入 | `docs/product/requirements-analysis.zh-CN.md` v0.8 |
-| CLI 契约参考 | `docs/architecture/cli-reference.zh-CN.md`（**v1.3 冻结**：v1.0 + `snc clean` + 外部插件仓库增量 + 工具清单迁入插件仓库增量） |
+| 文档版本 | v1.0（G0–G5 完成 + v0.2.0 `snc clean` 增量 + v0.3.0 外部插件仓库增量 + v0.4.0 外部工具清单迁入插件仓库增量 + v0.5.0 以太网 iperf2 全互连检查增量 + v0.1.2 内存默认 80% 调整） |
+| 日期 | 2026-12-26 |
+| 状态 | **G0 需求、G1 架构、G2 CLI 契约已确认并冻结**（增量 v1.1：`snc clean`；v1.2：外部插件仓库；v1.3：工具清单迁入插件仓库；v1.4：以太网 iperf2 全互连检查）；G3 实现完成，G4 验证记录见 `docs/qa/test-report.md`，G5 发布流程见 `.github/workflows/`（仓库 `taylor840326/server-node-checker` 与独立插件仓库 `taylor840326/server-node-checker-plugins`） |
+| 输入 | `docs/product/requirements-analysis.zh-CN.md` v0.9 |
+| CLI 契约参考 | `docs/architecture/cli-reference.zh-CN.md`（**v1.4 冻结**：v1.0 + `snc clean` + 外部插件仓库增量 + 工具清单迁入插件仓库增量 + 以太网 iperf2 检查增量） |
 | 视觉基线 | `design/demo/index.html`（评审通过；运行时控制台 `pkg/web/index.html` 沿用同一视觉） |
 
 ---
@@ -95,7 +95,7 @@ server-node-checker/
 ```
 
 > `internal/` 不再使用；所有内部实现位于 `pkg/`。
-> **插件实现（connectivity/cpu/memory/example）自 v0.3.0 起维护在独立 GitHub 仓库 `server-node-checker-plugins`**（ADR-014）：`plugins/<name>/` 源码 + `cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）+ `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/`（CI + `plugins-v*` Release + 手动工具发布 `tools-release.yml`）；本仓库保留插件 SDK/协议/宿主（`pkg/plugin`、`pkg/pluginrepo`）与主流程。主仓库不再编译任何内置检查插件，也不再内嵌工具清单。
+> **插件实现（connectivity/cpu/memory/example，v0.5.0 起新增 iperf2）自 v0.3.0 起维护在独立 GitHub 仓库 `server-node-checker-plugins`**（ADR-014）：`plugins/<name>/` 源码 + `cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）+ `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/`（CI + `plugins-v*` Release + 手动工具发布 `tools-release.yml`）；本仓库保留插件 SDK/协议/宿主（`pkg/plugin`、`pkg/pluginrepo`）与主流程。主仓库不再编译任何内置检查插件，也不再内嵌工具清单。v0.5.0 的 `iperf2` 插件在 catalog 中声明 `pairwise: true`，其二进制支持 `server`/`client` 子命令。
 > **场景（scenario + 默认 criteria）维护在独立 GitHub 仓库 `server-node-scenarios`**（D-22 / P-17），不放入本仓库、不内嵌进二进制；本仓库仅在 `tests/fixtures/scenarios/` 放测试用样例。
 
 ---
@@ -136,6 +136,7 @@ type Data struct {            // Collect 输出
     Metrics  map[string]float64 // 如 cpu_busy_percent, compute_errors, cpu_cores
     Labels   map[string]string  // 如 cpu_model, stress_ng_version
     Evidence []Evidence         // 命令、退出码、输出摘要、采样序列
+    Pairs    []PairResult       // 成对检查（v0.5.0 起为 iperf2）
 }
 
 type Finding struct {         // Analyze 输出（单条规则命中）
@@ -165,10 +166,10 @@ type Plugin interface {
 }
 ```
 
-- `Descriptor` 包含：`Name`、`Category`（dmi/cpu/memory/sysdisk/datadisk/ethernet/rdma…）、`Version`、`Description`、`Requirements`、`Defaults map[Profile]ProfileSpec`（默认时长、默认选项、默认规则）、`Order`（检查顺序）。
+- `Descriptor` 包含：`Name`、`Category`（dmi/cpu/memory/sysdisk/datadisk/ethernet/rdma/network…）、`Version`、`Description`、`Requirements`、`Defaults map[Profile]ProfileSpec`（默认时长、默认选项、默认规则）、`Order`（检查顺序），以及自 v0.5.0 起的 `Pairwise bool`（声明该插件作为 runner 调度的成对检查来编排）。
 - 注册：v0.1/v0.2 由 `cmd/snc/main.go` 空导入 `plugins/*` 经 `plugin.Register` 注册；v0.3.0 起插件实现迁至独立仓库，主仓库不注册任何内置插件，改由 `plugin.Provider` 从 `pkg/pluginrepo.Manager` 解析已下载的外部插件（场景引用的插件名必须在已登记插件仓库的 catalog 中）。
 - 通用实现：`plugin.Base` 提供基于 `criteria.Rules` 的默认 `Analyze`/`Judge`，插件可只实现 `Collect`；需要特殊逻辑的插件可覆写 `Analyze`/`Judge`。
-- 外部插件：`plugin.Provider`（`Get`/`List`）与 `plugin.BinaryProvider`（`Binary(platform) (Binary, bool)`）由 `pluginrepo.Manager` 实现；`cmd/snc-plugin-<name>` 通过 `pluginmain.Main(New)` 暴露 `describe`/`collect` 子命令，经 stdio NDJSON 协议 v1 与 `snc` 通信（§4.3）。
+- 外部插件：`plugin.Provider`（`Get`/`List`）与 `plugin.BinaryProvider`（`Binary(platform) (Binary, bool)`）由 `pluginrepo.Manager` 实现；`cmd/snc-plugin-<name>` 通过 `pluginmain.Main(New)` 暴露 `describe`/`collect` 子命令，经 stdio NDJSON 协议 v1 与 `snc` 通信（§4.3）；自 v0.5.0 起插件二进制还接受 `server`/`client` 子命令，用于 runner 调度的成对检查（§6.4）。
 - 判定汇总规则：`Judge` 返回检查项结论；建议优先级 `ERROR > FAIL > WARN > PASS`（SKIP 仅在无有效数据且显式跳过时使用）。
 - 一致性测试：`pkg/plugin/plugintest` 提供 `Conformance(t, plugin)`，验证 Descriptor 完整、Collect 可在超时内返回、Analyze/Judge 对空数据/缺指标行为正确、不 panic。
 
@@ -217,6 +218,16 @@ runner 汇总为 CheckResult（节点级 + 检查项级），写入 state
 - 事件：插件 stdout 逐行输出 NDJSON `plugin.Event`（`metric`/`label`/`evidence`/`log`/`result`/`error`）；`snc` 严格解析协议版本（不匹配报错退出 2），插件崩溃或输出非法 → 该检查项 ERROR（退出 2）。
 - 节点本地：预检阶段 runner 按每个节点的目标平台选择对应的插件二进制（`Binary(platform)`），校验本地缓存 sha256；worker 节点经 `node.Executor.Copy` 分发到 `/tmp/snc-<version>-<runId>/plugins/<name>` 并再次校验 sha256；控制节点直接用本地缓存路径。插件进程在目标节点本地执行（插件内使用 `node.NewLocal` 执行压测命令/读取本地文件），不通过控制节点 RPC 代理远端执行；节点没有对应平台资产或二进制不可用 → 预检失败退出 2。
 - 远端插件文件随 `/tmp/snc-<version>-<runId>` 目录在运行结束/中断时清理；本地产物（catalog/二进制）登记为 `artifacts.KindPlugin`，默认 `snc clean` 清理未修改且哈希一致的文件（修改过的保留，`--force` 才删）。
+
+### 4.4 成对检查协议（v0.5.0，iperf2）
+
+- 增量式协议扩展；现有 `describe`/`collect` 行为不变。`Request` 新增 `operation`（默认 `collect`，另有 `server`、`client`）与 `pair *PairTest`；事件新增 `ready`（服务端进程已绑定端口并开始监听）。
+- SDK 类型（`pkg/plugin/pair.go`）：`PairNode{Name, Address, Role, Nics}`、`PairTest{Index, Total, NIC, Client, Server, ClientAddress, ServerAddress, Reverse, Port, Streams, DurationSec, BaselineMbps, BaselineNote, Command}`（含 `Source()`/`Target()`/`Direction()` 辅助方法）、`PairResult{NIC, From, To, Reverse, Client, Server, SumMbps, BaselineMbps, UtilizationPercent, ThresholdPercent, Verdict, Note}`、`PairPlan{NICs, Tests, ThresholdPercent, Port, Streams, DurationSec}`、`PairServerHandle{WaitReady(ctx) error; Stop() error}`。
+- 插件侧接口：`PairwiseExecutor{PlanPairwise(nodes, options, duration) (PairPlan, error); StartPairServer(ctx, env) (PairServerHandle, error); RunPairClient(ctx, env, test) (Data, error)}`；`PairServerPlugin{Base; Serve(ctx, env) error}` 与 `PairClientPlugin{Base; Client(ctx, env, test) (PairResult, error)}`；`pluginmain` 基于这些接口实现 `server`/`client` 子命令。
+- `plugin.BuildFullMeshPlan(nodes, options, duration)` 校验并构建计划：默认 `nic=eth0`、`port=5001`、`streams=32`、`thresholdPercent=90`、`mode=full-mesh-serial`；支持 `nic`（字符串）或 `nics`（列表，二者互斥）；拒绝重复/空 NIC、非法端口/流数/阈值、少于 2 个节点、缺失/回环 NIC 地址（对自动加入的控制节点 `127.0.0.1` 有专门提示），以及被测 NIC 缺少地址。对每个 NIC，按 `nodes.yaml` 顺序为 `i < j` 生成正向再反向测试：`iperf -c <serverAddr> -B <clientAddr> -i 1 -t <sec> -P <streams> -p <port> -f m`，反向再加 `-R`。`DurationSec` 为检查时长向上取整到至少 1 秒。
+- `plugin.FindingsFromPairs` 将非 PASS 的成对结果转换为 findings（`metric: iperf2_pair`，expected 为 `>= <threshold>% of negotiated link speed`，保留 verdict/note）；指标 `pairs_total/passed/failed/skipped/error` 由 runner 上报。
+- `plugin.ParseEthtoolSpeed` 解析 `Speed:` 行（`Mb/s`、`Gb/s`）；缺失/`Unknown!`/非法值返回说明，并令 runner 以「待复测」备注 SKIP 该测试，而不是启动 iperf。
+- 外部插件宿主（`pkg/pluginrepo/pair.go`）：`ExternalPlugin.PlanPairwise` 要求 `Descriptor.Pairwise`，否则返回 `plugin.ErrNotPairwise`（runner 回退为常规逐节点采集）。以 `server`（请求 `operation=server`）启动插件二进制，等待 `ready` 事件，通过结束进程停止；每个客户端测试以 `client` 与编码后的 `PairTest` 启动二进制，解析 NDJSON 的 metrics/pairs/evidence 并返回 `Data`。
 
 ---
 
@@ -318,6 +329,7 @@ Node×Check: pending ─► running ─► passed | failed | warn | error | skip
 }
 ```
 
+- v0.5.0 新增（schema `status.schema.json`）：`nodes[].nics`（NIC→地址映射）；`checks[].thresholdPercent`、`checks[].nics`、`checks[].pairs[]`（`PairInfo`：index、nic、from、to、reverse、client、server、state、sumMbps、baselineMbps、utilizationPercent、verdict、note、command）；成对检查按 NIC → 节点对 → 方向上报进度并列出全部配对行（排序 ERROR → FAIL → WARN → SKIP → PASS，失败/低带宽优先），节点结论反映参与健康度。
 - 完整 schema（字段类型、必填项、枚举）在 G2 以 `docs/architecture/schemas/status.schema.json` 冻结。
 - 状态更新频率：进度每 ≤1s 更新；采样指标每 2s（可配）；事件带 `seq` 单调递增。
 
@@ -347,7 +359,8 @@ data: {"seq":17,"type":"check.progress","check":"cpu","node":"snc-02","progress"
 - 节点清单**只通过 `--config nodes.yaml` 提供**（D-32：`-N` 已去掉）；条目为 IP 或主机名，可选 `user@host` 形式（P-15），`name` 缺省取地址。
 - 未给 `--config` 时：仅控制节点（本地单节点，D-32）。
 - 控制节点自动加入清单（`role: control`）：清单中标记 `role: control` 的条目本地执行（LocalExecutor），未标记时自动把本机以 `hostname` 加入并去重。
-- 校验：空清单、重复节点、非法地址 → 参数错误（退出码 2）。
+- v0.5.0 新增按 NIC 地址：每个节点条目可定义 `nics: {eth0: 10.0.0.11, eth1: 10.1.0.11}`；NIC 名必须非空，值必须为合法 IP 地址。启用 `iperf2` 时，控制节点必须显式配置可达地址（自动加入的 `127.0.0.1` 控制节点会被成对计划拒绝）。
+- 校验：空清单、重复节点、非法地址、非法 NIC 名/地址 → 参数错误（退出码 2）。
 
 ### 6.2 Executor 抽象
 
@@ -394,8 +407,9 @@ type Result struct {
       e. 依赖检测：缺失且未允许安装 → 失败并提示 `snc deps check/install`
 5. 对每个启用的检查项（按场景顺序，串行）:
       a. state: check running（各节点 running）
-      b. 所有节点并发: plugin.Collect → Analyze → Judge（进度/指标/证据实时写入 state）
-      c. 汇总节点结果 → 检查项状态；state: check finished
+      b. 若插件实现 PairwiseExecutor（iperf2）：构建 PairPlan；在所有节点并行启动成对服务端；等待 ready；探测发起端 ethtool 速率；按序串行运行有向客户端测试（nodes.yaml 顺序、正向+反向、按 NIC）；上报每对进度/指标；停止全部服务端；汇总成对 findings → 检查项结论
+      c. 否则（CPU/内存/connectivity）：所有节点并发 plugin.Collect → Analyze → Judge（进度/指标/证据实时写入 state）
+      d. 汇总节点结果 → 检查项状态；state: check finished
 6. 汇总：全部 PASS/WARN → 退出码 0；存在 FAIL → 1；存在 ERROR/中断 → 2
 7. 生成 JSON 报告、终端摘要；Web 保持（直到 Ctrl-C，提案 P-05）；退出
 ```
@@ -404,11 +418,13 @@ type Result struct {
 - 压测期间 `--web` 与 TUI 并发安全读取快照。
 - 退出码映射在 `pkg/report` 单点实现，TUI/Web 的「结论」与进程退出码来自同一 RunResult。
 
-### 6.4 预留：网络/RDMA 调度模型（v2）
+### 6.4 成对网络调度模型（v0.5.0 iperf2；RDMA 预留）
 
-- 场景中声明 `ethernet` / `rdma` 检查项与参数（端口、网卡、每节点 RDMA 设备列表）。
-- 调度器为全互连生成有序节点对 `[(i,j) for i in nodes for j in nodes, i != j]`，**串行**执行：服务端启动 → 客户端打流 → 收集 → 停止；其他节点空闲。
-- 状态模型以 `nodes.<name>` 与 `pairs` 维度表达；评判矩阵化。
+- **runner 中心化编排（方案 B，D-67）**：runner 掌握成对调度。iperf2 检查开始时，通过插件 `server` 操作在**所有节点并行**启动 `iperf -i1 -s` 服务端，等待各服务端 `ready` 事件（有界），探测发起端的 `ethtool <nic>` 协商速率，然后**串行**运行计划中的有向测试（全局同一时刻仅一个客户端）：按 NIC 顺序，对 `nodes.yaml` 顺序中的每个 `i < j`，先正向（`i → j`）再反向（`-R`，客户端/服务端方向互换）。所有服务端在整项检查期间保持存活，结束时停止（出错/中断时同样停止）。不使用协调端口；每个节点的 iperf 端口必须空闲，否则服务端启动失败并报错。
+- **参与者与控制节点**：所有节点（含控制节点）均参与。由于自动加入的控制节点使用 `127.0.0.1`，启用 iperf2 时必须显式配置一个具有可达地址的 `role: control` 节点；每个被测节点都需要 `nics.<nic>` 地址。节点少于 2 个属于配置错误（退出 2）。
+- **超时与进度**：检查超时延长为 `sum(directed tests) × 每方向时长 + 启动/清理缓冲（每 NIC 约 3 分钟）`；进度按 NIC → 节点对 → 方向（done/total）上报，并显示已用/剩余时间与当前命令/基线。`--duration`/profile 时长即每方向时长；不设单独的时长参数。
+- **NIC/基线/结论**：发起端协商速率为基线（Mb/s；Gb/s 自动换算）；利用率 = iperf SUM 带宽 / 基线 × 100；恰好等于 `thresholdPercent`（默认 90）通过；低于则 FAIL（其余测试仍全部执行）；`ethtool` Speed 非法/缺失 → SKIP 并附待复测备注；命令/超时/服务端错误 → ERROR。结果排序 ERROR → FAIL → WARN → SKIP → PASS（失败/低带宽优先）；节点结论反映参与健康度，已完成参与的节点即使某个配对失败仍为 PASS。
+- **状态/报告/UI**：`checks[].pairs[]`、`thresholdPercent`、`nics` 与 `nodes[].nics` 将矩阵带到 JSON 报告、Web 控制台与 TUI（`IPERF2 RESULTS` 表）。RDMA 仍在未来版本中以同一成对框架预留。
 
 ---
 
@@ -421,9 +437,9 @@ apiVersion: snc/v1
 kind: Scenario
 metadata:
   name: example
-  version: 1.0.0
+  version: 1.0.2
   description: Example storage node pre-deployment hardware check
-  minSncVersion: v0.1.0
+  minSncVersion: v0.5.0
 spec:
   defaultProfile: fast
   profiles:
@@ -454,12 +470,18 @@ spec:
     - name: data-disk
       plugin: datadisk
       enabled: false
-    - name: ethernet
-      plugin: ethernet
+    # iperf2（v0.5.0）：默认禁用；用 --check-param iperf2.enabled=true 启用
+    - name: iperf2
+      plugin: iperf2
       enabled: false
+      profiles:
+        fast:    { duration: 1m }
+        durable: { duration: 5m }
       options:
-        tool: iperf2
+        nic: eth0
         port: 5001
+        streams: 32
+        thresholdPercent: 90
         mode: full-mesh-serial
     # rdma reserved: options.devices: {node-a: [mlx5_0], ...}
 ```
@@ -525,6 +547,7 @@ spec:
 | connectivity | SSH 密钥认证 + sudo（免密 `sudo -n` 或交互密码 `sudo -S -v`）+ 分发校验（每节点） | 任一节点失败 → FAIL（运行终止） |
 | cpu | 每节点：`stress-ng --cpu 0 --cpu-method all --metrics-brief --timeout <dur>`；采样 `/proc/stat`；解析退出码/输出中的失败计数 | `exit_code == 0`；`compute_errors == 0`；`cpu_busy_percent >= 95`（WARN）；`duration_sec == expected` |
 | memory | 每节点：`stress-ng --vm <workers> --vm-bytes <targetBytes> --vm-keep --vm-method all --metrics-brief --timeout <dur>`；`targetBytes = targetPercent% × MemTotal`，作为**所有 worker 的合计**传入（stress-ng 0.18.x 内部执行 `vm_bytes /= num_instances` 均分到各 worker）；默认 `targetPercent=80`（v0.1.2 由 90 下调，避免 OOM）；采样 `/proc/meminfo` 与 stress-ng 进程 RSS | `exit_code == 0`；`compute_errors == 0`；`peak_mem_percent >= 80`（默认 FAIL 阈值）；`oom_events == 0` |
+| iperf2（v0.5.0） | 所有节点运行 `iperf -i1 -s` 服务端（插件 `server` 操作）；按 NIC/节点对串行运行客户端 `iperf -c <serverAddr> -B <clientAddr> -i 1 -t <dur> -P <streams> -p <port> -f m`，反向加 `-R`；发起端以 `ethtool <nic>` 协商速率作基线；解析 iperf SUM 带宽 | SUM/基线 ≥ `thresholdPercent`（默认 90；恰好 90 通过）为 PASS；低于则 FAIL（其余测试继续）；`ethtool` Speed 非法/缺失时 SKIP（待复测备注）；命令/服务端/超时失败为 ERROR；指标 pairs_total/passed/failed/skipped/error |
 
 > 说明：`stress-ng` 的百分比语义、错误计数输出格式与退出码在不同版本间有差异，G3 先做版本探测与命令校准（预计 0.17/0.18 系列），并将校准结果写入插件默认 criteria 与文档。
 
@@ -574,7 +597,7 @@ spec:
 ### 9.1 依赖清单
 
 - 插件通过 `Descriptor.Requirements` 声明工具（名称/最低版本/平台）；具体安装规格由插件所属仓库的 `manifest.json` 提供（v0.4.0 起，ADR-015）：工具名、版本、`repo`、`releaseTag`、`linux/amd64`/`linux/arm64` 的 GitHub Release 资产名、sha256、apt/dnf 包名、EPEL 要求，以及可选 `paths`/`versionArgs`/`versionPattern`。主仓库不再内嵌 `tools/manifest.json`。
-- **依赖集合来源（D-23）**：`--scenario <name>` → 场景 YAML → `checks[]` 中 `enabled: true` 的项 → `plugin` 字段得到插件名列表 → 已登记插件仓库 catalog（默认官方仓库 `official`）→ 合并各插件声明的依赖（同名工具取最高最低版本）→ 在目标节点探测。未知插件或未知场景 → 退出 2 并提示 `snc plugins update --yes` 与 `snc plugins list`。依赖与 `--profile` 无关，`deps` 不提供 `--profile`；`connectivity` 预检插件无外部依赖。
+- **依赖集合来源（D-23）**：`--scenario <name>` → 场景 YAML → `checks[]` 中 `enabled: true` 的项 → `plugin` 字段得到插件名列表 → 已登记插件仓库 catalog（默认官方仓库 `official`）→ 合并各插件声明的依赖（同名工具取最高最低版本）→ 在目标节点探测。未知插件或未知场景 → 退出 2 并提示 `snc plugins update --yes` 与 `snc plugins list`。v0.5.0 的 `iperf2` 插件贡献 `iperf >= 2.1.0` 与 `ethtool`；示例场景默认禁用 iperf2，因此仅启用时才纳入 `deps`。依赖与 `--profile` 无关，`deps` 不提供 `--profile`；`connectivity` 预检插件无外部依赖。
 - **工具规格解析（D-60）**：`deps check|install` 与 `check --install-deps` 对每个工具依赖，从声明它的插件所属仓库的缓存 manifest 取规格（`deps.ToolResolver` 由 `pluginrepo.Manager` 实现）；若两个来源插件仓库对同一工具给出不同定义则退出 2 并指明仓库（一致则合并）；无 manifest 条目时仍可按 PATH 探测并回退 apt/dnf。
 - 探测（D-62）：按 `paths` 顺序探测绝对路径（`versionArgs`，默认 `--version`；`versionPattern` 正则取版本，优先捕获组 1），未命中再按工具名查 PATH；可执行文件存在但版本无法解析且声明 `minVersion` 时状态 `unknown`，`deps install` 拒绝安装并报错（不覆盖已有可执行文件），`deps check` 计入 errors 退出 2；缓存每节点探测结果；`--json` 输出结构化结果（含 `path`）。
 - 命令（节点范围同 `snc check`：`--config nodes.yaml` / 控制节点自动加入并去重；未给 `--config` 时仅控制节点；`deps` 不带 `--profile`，`install` 必须 `--yes`——D-32、D-35）：
@@ -602,8 +625,8 @@ spec:
 
 - 仓库 `server-node-checker`（GitHub 账号 `taylor840326`）：
   - `ci.yml`：`golangci-lint`、`go test ./... -race`、`go build`（linux/amd64、linux/arm64，`CGO_ENABLED=0`）、schema 校验、前端资源构建检查。
-  - `release.yml`：tag `v*` 触发，构建 `snc-linux-amd64`、`snc-linux-arm64`，生成 `SHA256SUMS`，创建 GitHub Release。
-  - `tools-release.yml` 已迁至插件仓库 `server-node-checker-plugins`（手动触发）：在 GitHub 托管 runner（`ubuntu-latest`、`ubuntu-24.04-arm`）上构建静态工具（如 stress-ng，`scripts/build-stress-ng.sh`），发布 `tools-stress-ng-<ver>` Release（资产 `stress-ng-linux-{amd64,arm64}` + `SHA256SUMS`）并回填该仓库根目录 `manifest.json` 的 `releaseTag`/sha256；主仓库旧 `tools-stress-ng-0.18.07` Release 保留只读用于兼容 v0.3.0 二进制（D-61）。
+  - `release.yml`：tag `v*` 触发，构建 `snc-linux-amd64`、`snc-linux-arm64`，生成 `SHA256SUMS`，创建带双语发布说明的 GitHub Release。
+  - `tools-release.yml` 已迁至插件仓库 `server-node-checker-plugins`（手动触发）：在 GitHub 托管 runner（`ubuntu-latest`、`ubuntu-24.04-arm`）上构建静态工具（如 stress-ng，`scripts/build-stress-ng.sh`），发布 `tools-stress-ng-<ver>` Release（资产 `stress-ng-linux-{amd64,arm64}` + `SHA256SUMS`）并回填该仓库根目录 `manifest.json` 的 `releaseTag`/sha256；`iperf` 与 `ethtool` 为 manifest 条目，声明 apt/dnf 包名与版本探测（无需静态资产）；主仓库旧 `tools-stress-ng-0.18.07` Release 保留只读用于兼容 v0.3.0 二进制（D-61）。
 - arm64 runner：GitHub 托管 `ubuntu-24.04-arm` 可用性在 G2 前验证；若不可用，用 `ubuntu-latest` 交叉编译（必要时 QEMU 验证）。
 - stress-ng 静态构建风险：需在容器内静态链接（musl 或 glibc-static），逐项裁剪可选库；若受限，则工具发布仅提供 x86_64 静态包，arm64 走 apt/dnf（Ubuntu arm64 官方源有 stress-ng）。该风险登记见 §13。
 
@@ -624,6 +647,8 @@ spec:
 | 清理（FR-16） | 仅删除台账登记且校验通过的本工具产物（含插件二进制/catalog）；路径黑名单/家目录敏感目录防护、不删符号链接；修改过的文件保留（`--force` 才删）、生成前已存在文件永不自动删；系统包与 `known_hosts` 永不清理；删除需 `--yes`（缺省打印计划退出 2） |
 | 供应链 | 工具资产 sha256 固定；GitHub Release 资产来源唯一；CI 权限最小化（`permissions` 显式）；插件下载与节点分发双重 sha256 校验，catalog 严格校验协议/最低版本/平台/哈希；私有仓库 token 仅下载时使用、不传给插件 |
 | 插件（v0.3.0） | 插件二进制为独立仓库 Release 资产，`plugins add/update` 必须 `--yes`；`plugins remove` 只删登记与 catalog，不删已下载二进制；插件在目标节点以本地静态二进制运行，经 `SNC_REQUEST_B64` 传请求、stdout NDJSON 回传事件；不向插件暴露 SSH 密钥/sudo 密码/令牌；插件输出严格校验（非法输出/崩溃 → ERROR 退出 2） |
+
+- v0.5.0 成对执行：iperf/ethtool 命令以 argv 传递（不拼接 shell）；`ethtool` 需要时经 sudo 运行且只读取速率；iperf 服务端仅在检查期间绑定配置端口，结束/出错/中断时停止；显式控制节点/NIC 地址校验可防止误走回环流量；不引入协调端口或新守护进程。
 
 ### 10.1 生成物台账与 `snc clean`（v0.2.0 增量，ADR-013）
 
@@ -669,6 +694,7 @@ spec:
 | 发布验证 | 下载 Release 资产、sha256 校验、`file` 检查静态链接 | 双架构 |
 | 清理验证 | 单元测试 + OrbStack e2e | 台账读写/损坏/锁、路径防护、修改文件保留与 `--force`、`existedBefore` 永不删、旧产物扫描、JSON/退出码；本地报告/日志/场景/插件/工具清理与双节点远端目录清理 |
 | 插件仓库验证 | 单元测试 + 独立插件仓库 CI + OrbStack e2e（本地插件仓库 fixture） | 注册表默认/增删、catalog 校验（协议/平台/sha256）、`plugins add/update/remove/list`、`--yes` 确认、多仓库冲突、节点本地分发与 sha256 校验、外部 connectivity/cpu/memory 在单/多节点执行、`clean` 默认清理插件 |
+| iperf2 验证（v0.5.0） | 单元测试（`pkg/plugin/pair_test.go`、`pkg/runner/pair_test.go`、节点 NIC 配置、app 启用覆盖）+ 插件测试（`server-node-checker-plugins/plugins/iperf2/iperf2_test.go`）+ 容器 e2e 配置错误校验 + Demo UI 截图 | 全互连计划顺序/方向/多 NIC/校验、ethtool 速率解析、90% 阈值边界、FAIL/SKIP/ERROR 汇总、配对排序/findings/指标、服务端启动/串行客户端/停止编排、1m/5m 示例档位、默认禁用 + `--check-param iperf2.enabled=true` |
 
 - 测试替身：`node.Executor` 的 fake（可注入延时、输出、失败、ctx 取消）用于框架/插件单测；stress-ng 通过真实工具在 e2e 验证。
 - 覆盖率目标：核心包 ≥ 70%（提案 P-12）。
@@ -710,6 +736,7 @@ spec:
 | 增量 v0.2.0（`snc clean`） | 需求/架构/CLI 增量确认（D-38~D-46）、`pkg/artifacts` 台账、`snc clean` 实现与单测、本地+双节点 e2e、CI/Release | **已完成**（G2 增量契约 = cli-reference v1.1） |
 | 增量 v0.3.0（外部插件仓库） | 需求/架构/CLI 增量确认（D-47~D-58）、主仓库插件拆分与 SDK 协议 v1、`pkg/pluginrepo`、`snc plugins add/update/remove/list`、独立仓库 `server-node-checker-plugins` + `plugins-v*` Release、clean 默认含插件、单测与本地+双节点 e2e、CI/Release | **已完成**（G2 增量契约 = cli-reference v1.2） |
 | 增量 v0.4.0（工具清单迁入插件仓库） | 需求/架构/CLI 增量确认（D-59~D-65）、`plugins add/update` 拉取/校验/缓存 manifest、`pkg/deps` 改为按插件来源仓库解析工具并扩展 `paths`/`versionArgs`/`versionPattern`/`unknown`、删除主仓库 `tools/` 与工具发布工作流、插件仓库新增 `manifest.json` + `tools-release.yml` + `tools-stress-ng-0.18.07` Release、单测与 e2e、CI/Release | **已完成**（G2 增量契约 = cli-reference v1.3） |
+| 增量 v0.5.0（以太网 iperf2 全互连检查） | 需求/架构/CLI 增量确认（D-67~D-70）、插件协议/SDK 成对扩展、runner 中心化编排（服务端、串行配对、进度、超时）、`pkg/plugin/ethtool.go`/`pair.go`、节点 `nics` 配置、Web/TUI 配对结果视图、插件仓库 `iperf2` 插件 + `plugins-v0.1.3` Release、场景仓库示例 1.0.2（`iperf2` 默认禁用）+ v1.0.1 Release、单测与 e2e、CI/Release | **已完成**（G2 增量契约 = cli-reference v1.4） |
 
 > 关键决策记录（ADR 摘要，G2 前补全编号与正文）：
 > - ADR-001：`pkg/` 替代 `internal/`（用户要求 D-01）。
@@ -726,6 +753,8 @@ spec:
 > - ADR-012：节点清单只通过 `--config nodes.yaml` 提供（去掉 `-N`，D-32）；时长统一只用 `--duration`（D-34）；场景仓库公开并内置 pull/show（D-33）。
 > - ADR-013：新增本地生成物台账（`pkg/artifacts`）与 `snc clean`；只删可追溯且校验通过的本工具产物（sha256 + 路径安全 + `existedBefore`），系统包/`known_hosts` 永不清理；满足「清理本工具生成的任何文件且不破坏系统环境」（D-38~D-46）。
 > - ADR-015：外部工具清单（`manifest.json`）随插件仓库分发与缓存，工具解析按声明插件所属仓库（冲突报错），主仓库删除内嵌清单与工具发布工作流，仅保留旧 Release 兼容 v0.3.0；探测支持 `paths`/`versionArgs`/`versionPattern` 与 `unknown` 状态（D-59~D-65）。
+> - ADR-016：成对网络检查由 runner 集中调度（方案 B），而非插件侧协调器：runner 在所有节点并行启动服务端，按 `nodes.yaml` 顺序串行运行有向客户端测试（每个 NIC 先正向再反向），最后停止服务端；插件二进制暴露 `server`/`client` 操作并通过 `ready` 事件报告就绪；不引入协调端口。这样调度/进度/超时/状态集中在一处，同一框架也可承载未来的成对检查。
+> - ADR-017：v0.5.0 以太网检查命名为 `iperf2`；默认 `nic=eth0`（或 `nics`）、端口 5001、`-P 32`、仅 TCP、`thresholdPercent=90`，以发起端 ethtool 协商速率为基线；速率非法/缺失 SKIP 并附待复测备注，低于阈值 FAIL 且全部测试继续，结果失败/低带宽优先排序；控制节点必须显式配置可达地址，且每个节点必须提供 `nics` 地址；工具依赖为 `iperf >= 2.1.0` 与 `ethtool`。
 > - ADR-014：`plugins` 实现拆分为独立仓库 `server-node-checker-plugins`，插件以预编译静态二进制 + 协议 v1（stdio NDJSON，`SNC_REQUEST_B64`）发布到其 `plugins-v*` Release；`snc plugins add/update/remove/list` 管理插件仓库（默认官方仓库 `official`，注册表 `~/.config/snc/plugins/repos.yaml`，缓存 `~/.local/share/snc/plugins/`），插件在目标节点本地分发执行并双重校验 sha256；`remove` 不级联删除二进制（由 `snc clean` 默认清理），下载/更新需 `--yes`（D-47~D-58）。
 
 ---
@@ -758,7 +787,7 @@ spec:
 14. 接受台账 + 内容校验安全扫描处理旧产物；修改过的文件默认保留、`--force` 可删已登记条目；工具仅删 snc 新装且未变二进制；拉取场景只删未改动文件（D-40~D-43）。
 15. 删除需 `--yes`，缺 `--yes` 打印计划退出 2；台账位于 `$XDG_STATE_HOME/snc/artifacts.json`，空则删；退出码 0/1/2（D-44~D-46）。
 
-> CLI 契约冻结版本：`cli-reference.zh-CN.md` **v1.3**（v1.0 + `snc clean` 增量 + 外部插件仓库增量 + 工具清单迁入插件仓库增量）。
+> CLI 契约冻结版本：`cli-reference.zh-CN.md` **v1.4**（v1.0 + `snc clean` 增量 + 外部插件仓库增量 + 工具清单迁入插件仓库增量 + 以太网 iperf2 检查增量）。
 
 **第四轮增量确认（外部插件仓库，2026-12-25，详见需求分析 §10.4）**：
 
@@ -770,3 +799,7 @@ spec:
 **第五轮增量确认（外部工具清单迁入插件仓库，2026-12-25，详见需求分析 §10.5）**：
 
 20. `manifest.json` 放插件仓库根目录并随 `plugins add/update` 拉取/缓存（缺失允许、非法失败）；工具按声明插件所属仓库解析、冲突报错；主仓库删除 `tools/` 与工具发布工作流、旧 Release 保留兼容 v0.3.0；探测新增 `paths`/`versionArgs`/`versionPattern` 与 `unknown` 状态；`plugins remove`/默认 `clean` 清理 manifest 缓存（D-59~D-65）。
+
+**第七轮增量确认（v0.5.0 以太网 iperf2 全互连检查，2026-12-26，详见需求分析 §10.7）**：
+
+21. 检查在所有节点对之间运行（含控制节点）；按 nodes.yaml 顺序全局串行执行；所有节点启动服务端并在整个检查期间保持存活；方案 B（runner 集中调度，无协调端口）；正向 + `-R`；仅 TCP；端口 5001、`-P 32`；每方向时长 = 现有检查时长；默认 `eth0`、`nic`/`nics` + 节点 `nics` 映射；以发起端 ethtool 协商速率为基线；恰好 90% 通过，低于 90% 继续执行再 FAIL/报告低带宽配对，速率非法 SKIP 并附待复测备注；显式可达控制节点与 NIC 地址；超时自动延长与按 NIC/配对/方向进度；全部配对明细失败优先列出；`iperf >= 2.1.0` + `ethtool` 经插件 manifest apt/dnf 安装；示例 `iperf2` 默认禁用（D-67~D-70）。

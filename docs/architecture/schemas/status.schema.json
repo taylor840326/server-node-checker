@@ -53,7 +53,8 @@
         "verdict": { "$ref": "#/$defs/verdict" },
         "message": { "type": "string" },
         "platform": { "type": "string" },
-        "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+        "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+        "nics": { "type": "object", "additionalProperties": { "type": "string" } }
       }
     },
     "check": {
@@ -79,7 +80,30 @@
         "metrics": { "type": "array", "items": { "$ref": "#/$defs/metric" } },
         "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
         "nodeVerdicts": { "type": "object", "additionalProperties": { "$ref": "#/$defs/verdict" } },
-        "nodeMessages": { "type": "object", "additionalProperties": { "type": "string" } }
+        "nodeMessages": { "type": "object", "additionalProperties": { "type": "string" } },
+        "thresholdPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "nics": { "type": "array", "items": { "type": "string" } },
+        "pairs": { "type": "array", "items": { "$ref": "#/$defs/pair" } }
+      }
+    },
+    "pair": {
+      "type": "object",
+      "required": ["index", "nic", "from", "to", "reverse", "state"],
+      "properties": {
+        "index": { "type": "integer", "minimum": 1 },
+        "nic": { "type": "string" },
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "reverse": { "type": "boolean" },
+        "client": { "type": "string" },
+        "server": { "type": "string" },
+        "state": { "type": "string", "enum": ["pending", "running", "done"] },
+        "sumMbps": { "type": "number" },
+        "baselineMbps": { "type": "number" },
+        "utilizationPercent": { "type": "number" },
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "note": { "type": "string" },
+        "command": { "type": "string" }
       }
     },
     "metric": {

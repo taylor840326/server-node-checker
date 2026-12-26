@@ -3,6 +3,7 @@ package node
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -32,6 +33,7 @@ type Entry struct {
 	Key     string            `yaml:"key"`
 	Labels  map[string]string `yaml:"labels"`
 	RDMA    []string          `yaml:"rdmaDevices"`
+	Nics    map[string]string `yaml:"nics"`
 }
 
 // Config is the parsed nodes.yaml document.
@@ -99,6 +101,14 @@ func ParseConfig(data []byte, path string) (*Config, error) {
 		}
 		if e.Port != 0 && (e.Port < 1 || e.Port > 65535) {
 			return nil, fmt.Errorf("node config %s: nodes[%d]: port %d out of range", path, i, e.Port)
+		}
+		for nic, addr := range e.Nics {
+			if strings.TrimSpace(nic) == "" {
+				return nil, fmt.Errorf("node config %s: nodes[%d]: nics: NIC name must not be empty", path, i)
+			}
+			if net.ParseIP(addr) == nil {
+				return nil, fmt.Errorf("node config %s: nodes[%d]: nics[%s]: address %q is not a valid IP", path, i, nic, addr)
+			}
 		}
 	}
 	if c.SSH.Port != 0 && (c.SSH.Port < 1 || c.SSH.Port > 65535) {
@@ -240,7 +250,7 @@ func Resolve(cfg *Config, flags FlagOverrides, hostname string) ([]Node, []DialC
 		if role == RoleControl {
 			hasControl = true
 		}
-		n := Node{Name: name, Address: e.Address, Role: role, User: u, Port: p, Key: k, Labels: e.Labels, RDMA: e.RDMA}
+		n := Node{Name: name, Address: e.Address, Role: role, User: u, Port: p, Key: k, Labels: e.Labels, RDMA: e.RDMA, Nics: e.Nics}
 		nodes = append(nodes, n)
 		dials = append(dials, DialConfig{
 			Host: e.Address, Port: p, User: u,

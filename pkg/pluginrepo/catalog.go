@@ -38,6 +38,7 @@ type PluginEntry struct {
 	Description     string                        `yaml:"description" json:"description"`
 	Checks          []string                      `yaml:"checks" json:"checks"`
 	Order           int                           `yaml:"order,omitempty" json:"order,omitempty"`
+	Pairwise        bool                          `yaml:"pairwise,omitempty" json:"pairwise,omitempty"`
 	Defaults        map[string]plugin.ProfileSpec `yaml:"defaults,omitempty" json:"defaults,omitempty"`
 	Requirements    []plugin.Requirement          `yaml:"requirements,omitempty" json:"requirements,omitempty"`
 	Platforms       []string                      `yaml:"platforms" json:"platforms"`

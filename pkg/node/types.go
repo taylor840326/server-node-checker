@@ -27,6 +27,7 @@ type Node struct {
 	Key     string            `json:"-"`
 	Labels  map[string]string `json:"labels,omitempty"`
 	RDMA    []string          `json:"rdmaDevices,omitempty"`
+	Nics    map[string]string `json:"nics,omitempty"`
 }
 
 // RunOptions controls one command execution.

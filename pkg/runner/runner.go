@@ -149,6 +149,8 @@ func checkDisplayName(id string) string {
 		return "CPU Stress"
 	case "memory":
 		return "Memory Stress"
+	case "iperf2":
+		return "Network Throughput"
 	case "example":
 		return "Example Check"
 	}
@@ -171,7 +173,7 @@ func (r *run) initState() {
 		for _, n := range r.opts.Nodes {
 			s.Nodes = append(s.Nodes, state.NodeInfo{
 				Name: n.Name, Address: n.Address, Role: string(n.Role),
-				State: "unknown", Labels: n.Labels,
+				State: "unknown", Labels: n.Labels, Nics: n.Nics,
 			})
 		}
 		s.Checks = s.Checks[:0]
@@ -708,6 +710,22 @@ func (r *run) runCheck(ctx context.Context, c scenario.CheckSpec) plugin.Verdict
 	}
 	d := pInst.Descriptor()
 	checkCriteria := r.criteriaFor(c.Name, d.Name)
+
+	// Pairwise checks (e.g. iperf2) are orchestrated centrally by the runner:
+	// start servers on every node, run client tests serially along the plan,
+	// stop servers. Non-pairwise plugins keep the per-node collect path.
+	if px, ok := pInst.(plugin.PairwiseExecutor); ok {
+		plan, err := px.PlanPairwise(r.pairNodes(), optsMap, dur)
+		if err == nil {
+			return r.runPairCheck(ctx, idx, c, pInst, px, plan, dur, optsMap, checkCriteria, start)
+		}
+		if !errors.Is(err, plugin.ErrNotPairwise) {
+			r.emit("ERROR %s · %s", c.Name, err.Error())
+			r.log("ERROR", "%s %s · %s", c.Name, checkDisplayName(c.Name), err.Error())
+			r.markCheckError(idx, start, err)
+			return plugin.Error
+		}
+	}
 
 	r.emit("RUN %s · %s · duration=%s · nodes=%d", c.Name, checkDisplayName(c.Name), scenario.FormatDuration(dur), len(r.rts))
 	r.log("RUN", "%s started on %d nodes · duration %s", c.Name, len(r.rts), scenario.FormatDuration(dur))
@@ -1249,6 +1267,8 @@ func formatMetric(k string, v float64) string {
 	case strings.HasSuffix(k, "percent"):
 		return fmt.Sprintf("%.1f%%", v)
 	case k == "exit_code", k == "workers", k == "compute_errors", k == "oom_events":
+		return fmt.Sprintf("%d", int(v))
+	case strings.HasPrefix(k, "pairs_"):
 		return fmt.Sprintf("%d", int(v))
 	case k == "duration_sec":
 		return fmt.Sprintf("%.1fs", v)

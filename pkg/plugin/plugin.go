@@ -79,6 +79,9 @@ type Descriptor struct {
 	Requirements []Requirement           `json:"requirements,omitempty"`
 	Defaults     map[Profile]ProfileSpec `json:"-"`
 	Order        int                     `json:"-"`
+	// Pairwise marks checks orchestrated centrally by the runner (for
+	// example iperf2) rather than collected independently per node.
+	Pairwise bool `json:"pairwise,omitempty"`
 }
 
 // Env is what the framework hands to a plugin for one node and one check.
@@ -99,6 +102,9 @@ type Env struct {
 	PluginBinary string
 	RunID        string
 	IsControl    bool
+	// Ready is set for pairwise server plugins; calling it signals that the
+	// server is listening and the runner may start client tests.
+	Ready func()
 }
 
 // Data is what a plugin's Collect returns.
@@ -106,6 +112,9 @@ type Data struct {
 	Metrics  map[string]float64 `json:"metrics"`
 	Labels   map[string]string  `json:"labels,omitempty"`
 	Evidence string             `json:"evidence,omitempty"`
+	// Pairs carries per-direction results for runner-orchestrated pairwise
+	// checks such as iperf2.
+	Pairs []PairResult `json:"pairs,omitempty"`
 }
 
 // Finding is one rule outcome reported to the user.

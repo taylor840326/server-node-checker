@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>snc · iperf2 TUI demo</title>
+<style>
+  :root{
+    --bg:#05070f;
+    --term:#0a101b;
+    --term-line:rgba(130,155,190,.12);
+    --text:#d8e2f4;
+    --muted:#8a9bb5;
+    --dim:#5f7089;
+    --cyan:#2dd4ef;
+    --green:#34d399;
+    --red:#fb7185;
+    --amber:#fbbf24;
+    --purple:#c4a7ff;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Monaco,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:var(--mono);
+    color:var(--text);
+    background:
+      radial-gradient(900px 520px at 14% 0%, rgba(45,212,239,.12), transparent 60%),
+      radial-gradient(900px 520px at 90% 100%, rgba(139,92,246,.12), transparent 60%),
+      var(--bg);
+    min-height:100vh;
+    padding:26px;
+    display:flex;
+    align-items:flex-start;
+    justify-content:center;
+    -webkit-font-smoothing:antialiased;
+  }
+  .terminal{
+    width:100%;
+    max-width:1380px;
+    border-radius:14px;
+    overflow:hidden;
+    border:1px solid rgba(130,155,190,.24);
+    background:var(--term);
+    box-shadow:0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(0,0,0,.4);
+  }
+  .titlebar{
+    height:38px;display:flex;align-items:center;gap:10px;padding:0 15px;
+    background:linear-gradient(180deg,#182133,#111827);
+    border-bottom:1px solid rgba(130,155,190,.15);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;
+    font-size:11.5px;color:var(--muted);
+  }
+  .lights{display:flex;gap:6px;margin-right:6px}
+  .lights span{width:10px;height:10px;border-radius:50%;display:block;opacity:.85}
+  .lights .r{background:#ff5f57}.lights .y{background:#febc2e}.lights .g{background:#28c840}
+  .title{flex:1;text-align:center;letter-spacing:.02em}
+  .title b{color:var(--text);font-weight:600}
+  .badge{font-size:8.5px;letter-spacing:.12em;font-weight:800;color:#0b1120;background:linear-gradient(90deg,var(--cyan),#8b5cf6);padding:2px 7px;border-radius:5px}
+  .term{
+    padding:18px 24px 20px;
+    font-size:13px;
+    line-height:1.62;
+    letter-spacing:.01em;
+  }
+  .line{white-space:pre;min-height:1.62em}
+  .dim{color:var(--dim)} .muted{color:var(--muted)} .bold{color:var(--text);font-weight:700}
+  .cyan{color:var(--cyan)} .green{color:var(--green)} .red{color:var(--red)} .amber{color:var(--amber)} .purple{color:var(--purple)} .white{color:var(--text)}
+  .boldc{font-weight:700}
+  .spacer{height:.82em}
+  .bar{letter-spacing:0}
+  .bar .on{color:var(--cyan)} .bar .off{color:rgba(130,155,190,.22)}
+  .bar.red .on{color:var(--red)}
+  .section{color:var(--text);font-weight:700;letter-spacing:.06em}
+  .hint{color:var(--dim);letter-spacing:.04em}
+  .grid{display:grid;align-items:baseline}
+  .chk{grid-template-columns:6ch 27ch minmax(0,1fr);column-gap:1ch}
+  .node{grid-template-columns:2ch 10ch 9ch 17ch 9ch minmax(0,1fr);column-gap:1ch}
+  .results{margin-top:0}
+  .rhead,.rrow{
+    display:grid;
+    grid-template-columns:5ch 20ch 10ch 12ch 10ch 9ch 9ch minmax(0,1fr);
+    column-gap:1.6ch;
+    white-space:nowrap;
+  }
+  .rhead{color:var(--dim);font-size:10.5px;letter-spacing:.1em;border-bottom:1px solid var(--line);padding-bottom:3px;margin-bottom:2px;font-weight:400}
+  .rrow{padding:1px 0}
+  .rrow.fail{background:linear-gradient(90deg,rgba(251,113,133,.16),rgba(251,113,133,.02) 70%);box-shadow:inset 2px 0 0 var(--red)}
+  .rrow.run{background:linear-gradient(90deg,rgba(45,212,239,.14),rgba(45,212,239,.01) 70%);box-shadow:inset 2px 0 0 var(--cyan)}
+  .rrow.skip{opacity:.82}
+  .rrow.pend{color:var(--dim)}
+  .trunc{overflow:hidden;text-overflow:ellipsis}
+  .mini{font-size:10.5px;letter-spacing:.05em;color:var(--dim);margin-top:5px}
+  .cursor{display:inline-block;width:7px;height:14px;background:var(--cyan);vertical-align:-2px;margin-left:2px;opacity:.75}
+  .footerline{display:flex;justify-content:space-between;gap:16px;color:var(--dim);font-size:11px;margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+  .kbd{color:var(--muted)}
+</style>
+</head>
+<body>
+  <div class="terminal">
+    <div class="titlebar">
+      <div class="lights"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+      <div class="title"><b>snc</b> check --scenario example --profile fast · terminal</div>
+      <span class="badge">TUI DEMO</span>
+    </div>
+    <div class="term" id="term"></div>
+  </div>
+<script>
+  const stateName = new URLSearchParams(location.search).get("state") || "running";
+  const isDone = stateName === "done";
+
+  const rows = [
+    { nic:"eth0", traffic:"snc-01 → snc-02", dir:"forward", sum:"8.12 Gbps",  base:"10 Gbps", util:"81.2%", verdict:"FAIL", note:"below 90% target" },
+    { nic:"eth0", traffic:"snc-02 → snc-01", dir:"reverse", sum:"9.38 Gbps",  base:"10 Gbps", util:"93.8%", verdict:"PASS", note:"" },
+    { nic:"eth0", traffic:"snc-01 → snc-03", dir:"forward", sum:"9.51 Gbps",  base:"10 Gbps", util:"95.1%", verdict:"PASS", note:"" },
+    { nic:"eth0", traffic:"snc-03 → snc-01", dir:"reverse", sum:"9.47 Gbps",  base:"10 Gbps", util:"94.7%", verdict:"PASS", note:"" },
+    { nic:"eth0", traffic:"snc-02 → snc-03", dir:"forward", sum:"9.36 Gbps",  base:"10 Gbps", util:"93.6%", verdict:"PASS", note:"" },
+    { nic:"eth0", traffic:"snc-03 → snc-02", dir:"reverse", sum:"9.42 Gbps",  base:"10 Gbps", util:"94.2%", verdict:"PASS", note:"" },
+    { nic:"eth1", traffic:"snc-01 → snc-02", dir:"forward", sum:"24.10 Gbps", base:"25 Gbps", util:"96.4%", verdict:"PASS", note:"" },
+    { nic:"eth1", traffic:"snc-02 → snc-01", dir:"reverse", sum:"23.90 Gbps", base:"25 Gbps", util:"95.6%", verdict:"PASS", note:"" },
+    { nic:"eth1", traffic:"snc-01 → snc-03", dir:"forward", sum:"—",         base:"—",       util:"—",     verdict:"SKIP", note:"ethtool: no valid Speed (snc-03 eth1)" },
+    { nic:"eth1", traffic:"snc-03 → snc-01", dir:"reverse", sum:"—",         base:"—",       util:"—",     verdict:"SKIP", note:"ethtool: no valid Speed (snc-03 eth1)" },
+    { nic:"eth1", traffic:"snc-02 → snc-03", dir:"forward", sum:"—",         base:"—",       util:"—",     verdict:"SKIP", note:"ethtool: no valid Speed (snc-03 eth1)" },
+    { nic:"eth1", traffic:"snc-03 → snc-02", dir:"reverse", sum:"—",         base:"—",       util:"—",     verdict:"SKIP", note:"ethtool: no valid Speed (snc-03 eth1)" }
+  ];
+
+  const activeIndex = 3; // eth0 pair 2/3 reverse, currently measuring
+
+  function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+  function colorFor(v){
+    if (v === "FAIL") return "red";
+    if (v === "PASS") return "green";
+    if (v === "SKIP") return "amber";
+    if (v === "RUNNING") return "cyan";
+    return "dim";
+  }
+
+  function resultRows(){
+    if (!isDone) {
+      return rows.map((r, i) => {
+        if (i < activeIndex) return { ...r, status:r.verdict, cls:r.verdict === "FAIL" ? "fail" : "" };
+        if (i === activeIndex) return { ...r, status:"RUNNING", cls:"run", sum:"measuring…", util:"—", note:"live" };
+        return { ...r, status:"PENDING", cls:"pend", sum:"—", base:"—", util:"—", note:"waiting" };
+      });
+    }
+    const order = { FAIL:0, SKIP:1, PASS:2 };
+    return rows.map((r, i) => ({ ...r, status:r.verdict, cls:r.verdict === "FAIL" ? "fail" : r.verdict === "SKIP" ? "skip" : "", idx:i }))
+      .sort((a, b) => order[a.status] - order[b.status] || a.idx - b.idx);
+  }
+
+  function bar(pct, donePct, red){
+    const total = 20, on = Math.round(total * pct / 100);
+    return `<span class="bar ${red ? "red" : ""}"><span class="on">${"█".repeat(on)}</span><span class="off">${"░".repeat(total - on)}</span></span>`;
+  }
+
+  function rrow(r){
+    const v = colorFor(r.status);
+    const sumCls = r.status === "FAIL" ? "red" : r.status === "RUNNING" ? "cyan" : r.status === "PASS" ? "" : "dim";
+    const utilCls = r.status === "FAIL" ? "red" : r.status === "PASS" ? "green" : "dim";
+    return `<div class="rrow ${r.cls || ""}">
+      <span class="dim">${esc(r.nic)}</span>
+      <span class="white">${esc(r.traffic)}</span>
+      <span class="dim">${esc(r.dir)}</span>
+      <span class="${sumCls}">${esc(r.sum)}</span>
+      <span class="muted">${esc(r.base)}</span>
+      <span class="${utilCls}">${esc(r.util)}</span>
+      <span class="${v} boldc">${esc(r.status)}</span>
+      <span class="trunc ${r.status === "FAIL" ? "red" : r.status === "SKIP" ? "amber" : r.status === "RUNNING" ? "cyan" : r.status === "PASS" ? "dim" : "dim"}">${esc(r.note)}</span>
+    </div>`;
+  }
+
+  function render(){
+    const pct = isDone ? 100 : 83;
+    const iperfPct = isDone ? 100 : 33;
+    const status = isDone
+      ? `<span class="red boldc">FAILED</span>`
+      : `<span class="cyan boldc">RUNNING</span>`;
+    const statusDetail = isDone
+      ? `elapsed 02:12:06   remaining 00:00:00   <span class="muted">4/4 checks · 1 failed · exit code 1</span>`
+      : `elapsed 02:08:40   remaining 00:03:26   <span class="muted">eth0 · pair 2/3 · reverse</span>`;
+
+    const checks = isDone ? `
+      <div class="line grid chk"><span class="green">DONE</span><span class="bold">connectivity</span><span><span class="green">PASS</span><span class="dim">  00:02  ·  3/3 nodes</span></span></div>
+      <div class="line grid chk"><span class="green">DONE</span><span class="bold">cpu</span><span><span class="green">PASS</span><span class="dim">  1:00:00 ·  3/3 nodes  </span><span class="dim">cpu_busy=99.8%</span></span></div>
+      <div class="line grid chk"><span class="green">DONE</span><span class="bold">memory</span><span><span class="green">PASS</span><span class="dim">  1:00:00 ·  3/3 nodes  </span><span class="dim">peak_mem=89.6%</span></span></div>
+      <div class="line grid chk"><span class="red">DONE</span><span class="bold">iperf2</span><span><span class="red boldc">FAIL</span><span class="dim">  02:12:06 ·  3/3 nodes  </span><span class="dim">7 PASS · 1 FAIL · 4 SKIP</span></span></div>
+    ` : `
+      <div class="line grid chk"><span class="green">DONE</span><span class="bold">connectivity</span><span><span class="green">PASS</span><span class="dim">  00:02  ·  3/3 nodes</span></span></div>
+      <div class="line grid chk"><span class="green">DONE</span><span class="bold">cpu</span><span><span class="green">PASS</span><span class="dim">  1:00:00 ·  3/3 nodes  </span><span class="dim">cpu_busy=99.8%</span></span></div>
+      <div class="line grid chk"><span class="green">DONE</span><span class="bold">memory</span><span><span class="green">PASS</span><span class="dim">  1:00:00 ·  3/3 nodes  </span><span class="dim">peak_mem=89.6%</span></span></div>
+      <div class="line grid chk"><span class="cyan">RUN </span><span class="bold">iperf2</span><span>${bar(iperfPct)} <span class="cyan">33%</span><span class="dim">  03:12 left  ·  eth0 · pair 2/3 · reverse</span></span></div>
+    `;
+
+    const current = isDone ? `
+      <div class="line"><span class="section">CURRENT</span>  <span class="bold">iperf2</span>  <span class="red boldc">FAIL</span><span class="dim">  duration 02:12:06  ·  threshold ≥ 90%  ·  ethtool Speed baseline</span></div>
+      <div class="line dim">  $ iperf -i1 -s  ·  iperf -c &lt;peer&gt; -B &lt;local-ip&gt; -i1 -t 5 [-R]  ·  serial pairs per NIC</div>
+      <div class="line dim">  2 NICs (eth0, eth1) · 6 pairs · 12 directions · low-bandwidth results are listed first</div>
+    ` : `
+      <div class="line"><span class="section">CURRENT</span>  <span class="bold">iperf2</span>  <span class="dim">elapsed 00:01:48 · remaining 00:12 · duration 5s / direction</span></div>
+      <div class="line dim">  $ iperf -c 10.24.8.11 -B 10.24.8.13 -i1 -t 5 -R -f m</div>
+      <div class="line"><span class="muted">  nic eth0 · pair 2/3 snc-01 ↔ snc-03 · </span><span class="cyan">reverse (snc-03 → snc-01)</span><span class="muted"> · baseline 10 Gbps (snc-01 eth0)</span></div>
+    `;
+
+    const rowsHtml = resultRows().map(rrow).join("\n");
+
+    const logs = isDone
+      ? `<span class="dim">10:00:15  </span><span class="red">FAIL</span> <span class="dim">iperf2 eth0 · snc-01 → snc-02 · 8.12 Gbps (81.2% of 10 Gbps)</span>  \n<span class="dim">10:00:16  </span><span class="amber">SKIP</span> <span class="dim">iperf2 eth1 · snc-03 ethtool no valid Speed · 4 directions need retest</span>`
+      : `<span class="dim">10:00:16  </span><span class="cyan">RUN </span> <span class="dim">iperf2 eth0 · pair 2/3 snc-01 ↔ snc-03 · reverse in progress</span>`;
+
+    document.getElementById("term").innerHTML = `
+      <div class="line"><span class="bold">◆ snc</span><span class="muted"> · Server Node Checker   run </span><span>20261226-231815-a3f9</span><span class="muted">   scenario </span><span>example</span><span class="muted"> · </span><span>fast</span><span class="dim">   (demo preview)</span></div>
+      <div class="line">${status}  ${bar(pct, false, isDone)} <span class="${isDone ? "red" : "cyan"} boldc">${pct}%</span>   <span class="dim">${statusDetail}</span></div>
+      <div class="spacer"></div>
+      <div class="line section">CHECKS</div>
+      ${checks}
+      <div class="spacer"></div>
+      <div class="line section">NODES</div>
+      <div class="line grid node"><span class="dim">  </span><span class="bold">snc-01</span><span class="purple">control</span><span class="muted">10.24.8.11</span><span class="green">online</span><span class="dim">eth0 10.24.8.11 · eth1 10.25.8.11</span></div>
+      <div class="line grid node"><span class="dim">  </span><span class="bold">snc-02</span><span class="muted">worker</span><span class="muted">10.24.8.12</span><span class="green">online</span><span class="dim">eth0 10.24.8.12 · eth1 10.25.8.12</span></div>
+      <div class="line grid node"><span class="dim">  </span><span class="bold">snc-03</span><span class="muted">worker</span><span class="muted">10.24.8.13</span><span class="green">online</span><span class="dim">eth0 10.24.8.13 · eth1 10.25.8.13</span></div>
+      <div class="spacer"></div>
+      ${current}
+      <div class="spacer"></div>
+      <div class="line"><span class="section">IPERF2 RESULTS</span><span class="dim">  threshold ≥ 90%  ·  ethtool Speed baseline  ·  completed ${isDone ? "12/12" : "4/12"}${isDone ? "  ·  sorted: failures first" : "  ·  live (failures first)"}</span></div>
+      <div class="rhead"><span>NIC</span><span>TRAFFIC</span><span>DIR</span><span>SUM</span><span>BASELINE</span><span>UTIL</span><span>VERDICT</span><span>NOTE</span></div>
+      ${rowsHtml}
+      <div class="spacer"></div>
+      <div class="line"><span class="section">LOGS</span><span class="dim"> (last 2 lines)</span></div>
+      <div class="line">${logs}</div>
+      <div class="footerline"><span><span class="kbd">q</span> cancel · <span class="kbd">l</span> logs · <span class="kbd">?</span> help</span><span>${isDone ? "run finished · report ready" : "q cancel · l logs · ? help"}</span></div>
+    `;
+  }
+  render();
+</script>
+</body>
+</html>

@@ -70,6 +70,7 @@ type NodeInfo struct {
 	Message      string            `json:"message,omitempty"`
 	Platform     string            `json:"platform,omitempty"`
 	Labels       map[string]string `json:"labels,omitempty"`
+	Nics         map[string]string `json:"nics,omitempty"`
 }
 
 // CheckInfo is the live state of one check.
@@ -94,6 +95,27 @@ type CheckInfo struct {
 	Findings         []FindingInfo     `json:"findings,omitempty"`
 	NodeVerdicts     map[string]string `json:"nodeVerdicts,omitempty"`
 	NodeMessages     map[string]string `json:"nodeMessages,omitempty"`
+	ThresholdPercent float64           `json:"thresholdPercent,omitempty"`
+	NICs             []string          `json:"nics,omitempty"`
+	Pairs            []PairInfo        `json:"pairs,omitempty"`
+}
+
+// PairInfo is one directed pairwise traffic test in a check's plan/result.
+type PairInfo struct {
+	Index              int     `json:"index"`
+	NIC                string  `json:"nic"`
+	From               string  `json:"from"`
+	To                 string  `json:"to"`
+	Reverse            bool    `json:"reverse,omitempty"`
+	Client             string  `json:"client"`
+	Server             string  `json:"server"`
+	State              string  `json:"state,omitempty"` // pending | running | done
+	SumMbps            float64 `json:"sumMbps,omitempty"`
+	BaselineMbps       float64 `json:"baselineMbps,omitempty"`
+	UtilizationPercent float64 `json:"utilizationPercent,omitempty"`
+	Verdict            string  `json:"verdict,omitempty"`
+	Note               string  `json:"note,omitempty"`
+	Command            string  `json:"command,omitempty"`
 }
 
 // MetricInfo is a reported metric or live metric.

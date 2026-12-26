@@ -4,9 +4,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v0.8（G0 需求已确认；v0.3.0 外部插件仓库 + v0.4.0 外部工具清单迁入插件仓库增量需求确认，v0.1.2 插件内存默认目标/阈值由 90% 调整为 80%；CLI 契约 v1.3 已冻结） |
-| 日期 | 2026-12-25 |
-| 状态 | **G0 已通过**（用户 2026-12-25 逐条确认：首轮/第二轮见 §10.1–§10.2，`snc clean` 增量见 §10.3 D-38~D-46，外部插件仓库增量见 §10.4 D-47~D-58，外部工具清单迁入插件仓库增量见 §10.5 D-59~D-65）；CLI 契约 `cli-reference.zh-CN.md` v1.3 已冻结 |
+| 文档版本 | v0.9（G0 需求已确认；v0.3.0 外部插件仓库 + v0.4.0 外部工具清单迁入插件仓库 + v0.5.0 以太网 iperf2 全网检查增量需求确认，v0.1.2 插件内存默认目标/阈值由 90% 调整为 80%；CLI 契约 v1.4 已冻结） |
+| 日期 | 2026-12-26 |
+| 状态 | **G0 已通过**（用户 2026-12-25 逐条确认：首轮/第二轮见 §10.1–§10.2，`snc clean` 增量见 §10.3 D-38~D-46，外部插件仓库增量见 §10.4 D-47~D-58，外部工具清单迁入插件仓库增量见 §10.5 D-59~D-65，v0.5.0 iperf2 全网检查增量见 §10.7 D-67~D-70）；CLI 契约 `cli-reference.zh-CN.md` v1.4 已冻结 |
 | 对应仓库 | `server-node-checker`（拟定，GitHub 账号 `taylor840326`） |
 | 相关产物 | 架构设计 `docs/architecture/architecture.zh-CN.md`；CLI 参数说明 `docs/architecture/cli-reference.zh-CN.md`；前端 Demo `design/demo/index.html` |
 
@@ -34,7 +34,7 @@
 
 ### 1.3 非目标（v1 不做）
 
-- 不实现 DMI、系统盘、数据盘、以太网（iperf2）、RDMA（ib_send_bw/ib_write_bw）检查项；只在场景/配置 schema 中预留。
+- 不实现 DMI、系统盘、数据盘、RDMA（ib_send_bw/ib_write_bw）检查项；只在场景/配置 schema 中预留。以太网 iperf2 全网吞吐已在 v0.5.0 实现（FR-19）。
 - 不从源码编译或安装时构建第三方插件（v0.1/v0.2 为编译进单二进制；v0.3.0 起插件拆分为独立仓库，以预编译静态二进制 + 协议 v1 运行时加载，见 FR-17）。
 - 不做 Web 端写操作/远程管理；不做用户体系（仅 Basic Auth）。
 - 不做长期常驻的监控/调度服务（`snc` 是一次性检查进程）。
@@ -99,11 +99,11 @@
 | D-03 | 每个检查项支持 **fast / durable** 两种类型，参数开关切换 | fast 默认 1h 可定制；durable 默认 24h 可定制 |
 | D-04 | **CPU 检查**：每个节点用 stress-ng 打满 CPU，设定时长内无计算错误即通过 | |
 | D-05 | **内存检查**：用 stress-ng 把内存占用推到 80% 且数据持续更替，设定时长内无计算错误即通过（2026-12-26 由 90% 下调至 80%，避免触发 OOM） | |
-| D-06 | 首版内置 **Example 场景**（规划含 CPU、内存、系统盘、数据盘、网络测试项）；v1 先实现 CPU、内存 | 系统盘/数据盘/网络在场景中预留 |
+| D-06 | 首版内置 **Example 场景**（规划含 CPU、内存、系统盘、数据盘、网络测试项）；v1 先实现 CPU、内存；v0.5.0 新增以太网 `iperf2` 检查（Example 中默认禁用） | 系统盘/数据盘/RDMA 在场景中预留 |
 | D-07 | 插件编译进单二进制；同时留出插件协议方便第三方开发 | 暂不做运行时外部加载 |
 | D-08 | 控制节点通过 SSH 编排所有节点 | 节点清单见 D-32（`-N` 已去掉，只通过 `--config nodes.yaml` 提供） |
 | D-09 | `snc` 由控制节点分发；**控制节点也参与检查** | |
-| D-10 | 以太网/RDMA 支持全节点两两互打 **N×(N-1)**；**串行**执行；网络用 **iperf2**；默认端口、插件支持改端口；RDMA 设备号在插件配置中按节点列出 | 【预留】v2 实现 |
+| D-10 | 以太网/RDMA 支持全节点两两互打 **N×(N-1)**；**串行**执行；网络用 **iperf2**；默认端口、插件支持改端口；RDMA 设备号在插件配置中按节点列出 | **以太网 iperf2 已在 v0.5.0 实现（FR-19）；RDMA 预留 v2** |
 | D-11 | 按 **SSH 密钥免密**设计；SSH/权限作为一个检查项，不满足则终止执行并提示 | |
 | D-12 | 普通用户用 `sudo <cmd>` 临时提权；root 直接执行；root 与普通用户两种登录都支持 | 支持免密 sudo 与 **sudo 交互密码**（D-26） |
 | D-13 | 压测等破坏性操作需要 **`--yes`** 确认；默认值内置保守、可修改 | |
@@ -160,6 +160,10 @@
 | D-64 | 插件仓库 `remove` 同时删除缓存 catalog 与 manifest（插件二进制保留）；默认 `snc clean` 清理 manifest（`type=plugin` 台账条目与目录） | 用户确认（§10.5） |
 | D-65 | 版本：主仓库 `v0.4.0`；插件仓库本次仅新增 manifest/工具发布工作流/发布 `tools-stress-ng-0.18.07`，catalog 与插件二进制版本不变（`minSncVersion` 仍为 v0.3.0） | 用户确认（§10.5） |
 | D-66 | 内存检查默认目标与峰值通过阈值由 90% 下调为 80%（避免 OOM）；memory 插件版本 1.0.2，catalog 默认 criteria、example 场景与文档同步调整，发布 `plugins-v0.1.2` | 用户要求（2026-12-26，§10.6） |
+| D-67 | 以太网 `iperf2` 检查在 v0.5.0 实现：全部节点（含显式配置的控制节点）参与；节点对按 `nodes.yaml` 顺序，串行执行（同一时刻只跑一组），每对测双向（先正向再反向 `-R`）；仅 TCP，端口 5001，流数 32，单方向时长 = 现有检查时长；runner 集中调度节点对测试（方案 B）：所有节点并行启动 `iperf -i1 -s` 服务端，串行运行客户端，收集结果，停止服务端 | 用户需求（m05336）+ 确认 m05369/m05373/m05377/m05381/m05428（§10.7） |
+| D-68 | 网卡选择：默认 `eth0`，可通过场景选项 `nic: eth0` 或 `nics: [eth0, eth1]` 配置；节点配置支持按网卡地址 `nics: {eth0: 10.0.0.11, eth1: 10.1.0.11}`（需要时可做多网卡全网互打）；客户端绑定本端地址（`-B`）；基线取发起节点的 `ethtool <nic>` 协商速率；利用率 = iperf SUM 带宽 / 协商速率，≥ 90% 为 PASS（恰好 90% 通过），低于 90% 为 FAIL（继续全部测试，之后列出低带宽节点对并需复测），速率无效/缺失 → SKIP 并提示复测 | 用户确认 m05389/m05420/m05424（§10.7） |
+| D-69 | `iperf2` 安全与进度：控制节点必须在 `nodes.yaml` 中显式配置且地址可达（自动添加的 `127.0.0.1` 属配置错误）；每个节点必须为每个被测网卡提供地址；少于 2 个节点为错误；端口被占用/服务端失败为错误；检查超时动态延长为总测试时长 + 启动/清理缓冲（每网卡约 3 分钟）；进度按 网卡 → 节点对 → 方向 上报 | 用户确认 m05369/m05433/m05437/m05443（§10.7） |
+| D-70 | `iperf2` 工具与场景：插件 `iperf2` 位于插件仓库；依赖 `iperf >= 2.1.0` 与 `ethtool`，由插件仓库 `manifest.json` 经 apt/dnf 提供（可选 GitHub Release 资产）；Example 场景新增 `iperf2` 并默认禁用（fast 每方向 1m，durable 每方向 5m），用 `--check-param iperf2.enabled=true` 启用；报告/界面列出全部节点对/方向明细，失败/低带宽项优先展示 | 用户确认 m05420/m05424（+ 已批准 Demo）（§10.7） |
 
 ---
 
@@ -168,7 +172,7 @@
 ### FR-01 CLI 与运行入口【v1】
 
 - 主命令：`snc check --scenario <name> [--config nodes.yaml] [--criteria custom.yaml] [flags]`。
-- 完整参数、默认值、退出码与示例见 **[cli-reference.zh-CN.md](../architecture/cli-reference.zh-CN.md)**（**v1.0 已冻结**），这里只列要点：
+- 完整参数、默认值、退出码与示例见 **[cli-reference.zh-CN.md](../architecture/cli-reference.zh-CN.md)**（**v1.4 已冻结**），这里只列要点：
 
 | 分组 | 参数（默认值） |
 |---|---|
@@ -288,18 +292,18 @@
 ### FR-13 多节点与后续网络/RDMA（预留）【v1 基础 / v2 扩展】
 
 - v1：CPU/内存检查在所有节点**并发**执行（同一检查内）；检查项之间**串行**。
-- 预留：以太网（iperf2）全节点两两互打 N×(N-1)，**串行**，默认端口可配置；RDMA 同样两两互打，插件配置按节点列出 RDMA 设备号。
-- 配置 schema 与状态模型支持多节点矩阵结果（节点对、方向、带宽/延迟等）。
-- **验收**：v1 配置 schema 能表达预留项且不影响 v1 运行；v2 再验收实际打流。
+- v2 预留：RDMA 两两互打，RDMA 设备号在插件配置中按节点列出；以太网 iperf2 全节点两两互打 N×(N-1)，**串行**，网卡/端口可配置，已在 v0.5.0 实现（FR-19）。
+- 配置 schema 与状态模型支持多节点矩阵结果（节点对、方向、带宽、结论等）；见 FR-19 与 cli-reference §17/§18。
+- **验收**：v1 配置 schema 能表达预留项且不影响 v1 运行；iperf2 验收标准见 FR-19。
 
 ### FR-14 场景与评判配置【v1】
 
 - 场景维护在**独立 GitHub 公开仓库** `server-node-scenarios`（D-22、D-33），不内嵌进 `snc`；场景文件结构 `scenarios/<name>/scenario.yaml` + `criteria-default.yaml` + 仓库根 `catalog.yaml`（详见 `cli-reference.zh-CN.md` §8）。
-- Example 场景（v1 首版，存放在场景仓库）：`connectivity`、`cpu`、`memory` 启用；`system-disk`、`data-disk`、`ethernet` 预留禁用；fast/durable 默认时长；每项通过 `plugin` 字段引用插件（v0.3.0 起插件实现位于独立仓库 `server-node-checker-plugins`，首次使用前需 `snc plugins update --yes`）。
+- Example 场景（存放在场景仓库）：`connectivity`、`cpu`、`memory` 启用；`iperf2` 于 v0.5.0 新增并默认禁用（用 `--check-param iperf2.enabled=true` 启用）；`system-disk`、`data-disk` 预留禁用；fast/durable 默认时长；每项通过 `plugin` 字段引用插件（v0.3.0 起插件实现位于独立仓库 `server-node-checker-plugins`，首次使用前需 `snc plugins update --yes`）。
 - `--scenario <name>` 解析顺序：直接文件路径 → `--scenario-dir` → `SNC_SCENARIO_DIR` → `./scenarios` → `~/.config/snc/scenarios`；未找到或 `minSncVersion` 不满足 → 退出 2 并提示拉取方式。
 - 用户可用 YAML 覆盖场景与 criteria；规则优先级：插件默认 < 场景 < 用户 criteria。
 - 规则操作符：`==`、`!=`、`>`、`>=`、`<`、`<=`、`in`、区间；必需指标缺失按 ERROR 处理【提案】。
-- **验收**：场景/评判文件示例与校验错误提示；报告显示规则来源。
+- **验收**：场景/评判文件示例与校验错误提示；报告显示规则来源；`iperf2` 检查校验显式控制节点/网卡地址并给出节点对矩阵结果。
 
 ### FR-15 分发与仓库【v1】
 
@@ -343,9 +347,9 @@
 > 用户新增需求（m03517）：「plugins 目录拆分到独立的 GitHub 仓库；`plugins` 命令不仅列出，还可以增加定制化仓库地址应用别人的仓库（私有插件放单独仓库）；支持 `update` 子命令更新指定插件仓库信息；`list` 输出哪个定制化插件仓库；可以删除指定仓库，删除仓库已安装的依赖不用级联删除，可通过 `clean` 统一清理；plugins 编译的二进制文件包放到该独立 plugins 仓库的 Release；connectivity、CPU、memory 插件可以不动。」
 > 12 个设计与边界问题已逐条确认（D-47~D-58，见 §10.4）。
 
-- **仓库拆分**：主仓库 `server-node-checker` 保留 `pkg/plugin`（SDK/协议/注册表）、`pkg/plugin/pluginmain`（插件入口）、`pkg/plugin/plugintest`（一致性测试）与 `pkg/pluginrepo`（仓库管理/外部插件宿主）；插件实现迁至独立仓库 `server-node-checker-plugins`，connectivity/cpu/memory/example 逻辑保持不变。
-- **插件仓库布局**：`catalog.yaml`（`apiVersion: snc/v1`、`kind: PluginCatalog`、`protocolVersion: 1`、`releaseTag`、`minSncVersion`、`plugins[]` 含 `assets` 每平台 sha256 / `defaultCriteria` / `requirements` / `defaults`）、`manifest.json`（外部工具清单，v0.4.0 起）、`plugins/<name>/` 源码、`cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）、`scripts/build-stress-ng.sh` 与 `.github/workflows/`（CI + 发布 `plugins-v<version>` Release + 手动工具发布 `tools-release.yml`）。发布资产包含全部插件的 linux/amd64、linux/arm64 静态二进制、`catalog.yaml`（或 manifest）与 `SHA256SUMS`/checksums。
-- **插件运行时**：插件进程为目标节点本地静态二进制，子命令 `describe`/`collect`；请求经环境变量 `SNC_REQUEST_B64`（base64 JSON：`protocolVersion=1`、`node`、`profile`、`duration`、`options`、`runId`、`isControl`）传入；stdout 输出 NDJSON 事件（`metric`/`label`/`evidence`/`log`/`result`/`error`）。检测框架在预检阶段按节点平台分发 `snc-plugin-<name>` 到目标节点（控制节点本地使用缓存路径），校验 sha256 后在节点本地执行并回传结果；不支持的平台/缺少二进制 → 退出 2。
+- **仓库拆分**：主仓库 `server-node-checker` 保留 `pkg/plugin`（SDK/协议/注册表）、`pkg/plugin/pluginmain`（插件入口）、`pkg/plugin/plugintest`（一致性测试）与 `pkg/pluginrepo`（仓库管理/外部插件宿主）；插件实现迁至独立仓库 `server-node-checker-plugins`；v0.5.0 在该仓库新增 `iperf2` 插件（其余 connectivity/cpu/memory/example 逻辑不变）。
+- **插件仓库布局**：`catalog.yaml`（`apiVersion: snc/v1`、`kind: PluginCatalog`、`protocolVersion: 1`、`releaseTag`、`minSncVersion`、`plugins[]` 含 `assets` 每平台 sha256 / `defaultCriteria` / `requirements` / `defaults`）、`manifest.json`（外部工具清单，v0.4.0 起）、`plugins/<name>/` 源码（connectivity/cpu/memory/example/iperf2）、`cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）、`scripts/build-stress-ng.sh` 与 `.github/workflows/`（CI + 发布 `plugins-v<version>` Release + 手动工具发布 `tools-release.yml`）。发布资产包含全部插件的 linux/amd64、linux/arm64 静态二进制、`catalog.yaml`（或 manifest）与 `SHA256SUMS`/checksums。
+- **插件运行时**：插件进程为目标节点本地静态二进制，子命令 `describe`/`collect`（v0.5.0 起节点对检查还支持 `server`/`client`）；请求经环境变量 `SNC_REQUEST_B64`（base64 JSON：`protocolVersion=1`、`node`、`profile`、`duration`、`options`、`runId`、`isControl`）传入；stdout 输出 NDJSON 事件（`metric`/`label`/`evidence`/`log`/`result`/`error`）。检测框架在预检阶段按节点平台分发 `snc-plugin-<name>` 到目标节点（控制节点本地使用缓存路径），校验 sha256 后在节点本地执行并回传结果；不支持的平台/缺少二进制 → 退出 2。
 - **插件仓库管理命令**：
   - `snc plugins add <owner/repo|URL|local-dir> [--name <n>] [--branch <b>] [--dry-run] [--yes] [--json]`：登记插件仓库并下载 catalog 与各平台插件二进制；默认官方仓库 `official`（`github.com/taylor840326/server-node-checker-plugins`）预置在注册表中；支持私有仓库（下载时使用 `GITHUB_TOKEN`）。
   - `snc plugins update [name...] [--dry-run] [--yes] [--json]`：刷新 catalog 并下载变更的二进制；无名称时更新全部已登记仓库。
@@ -367,8 +371,26 @@
 - **主仓库迁移（D-61）**：删除 `tools/`（`manifest.json`、`embed.go`）、主仓库 `.github/workflows/tools-release.yml` 与 `scripts/build-stress-ng.sh`；工具构建/发布工作流迁至插件仓库，`tools-stress-ng-0.18.07` 资产发布在插件仓库（`repo: taylor840326/server-node-checker-plugins`，sha256 与旧主仓库 Release 一致）；主仓库旧 `tools-stress-ng-0.18.07` Release 保留不删，仅用于兼容 v0.3.0 二进制。
 - **验收**：本地插件仓库（含 manifest.json）`plugins add` 后 `snc deps check --scenario example --json` 能解析 `stress-ng` 并输出 `ok`；`plugins remove` 后 manifest 缓存删除、`snc clean` 不残留；`snc plugins add` 校验失败回滚；CI e2e 从插件仓库 `manifest.json` 读取 stress-ng 钉扎信息并可下载校验；主仓库无 `tools/` 目录仍可构建/测试通过；文档/CLI 参考更新到 v1.3/v0.8。
 
----
 
+### FR-19 以太网全网吞吐检查（`iperf2`）【v1.4 / v0.5.0】
+
+> 用户需求（m05336）：新增以太网打流插件，用 iperf2 在每两个节点之间互打；每个节点以 `iperf -i1 -s` 作服务端；N 个节点中，节点 1 测 2..N、节点 2 测 3..N，依此类推，串行执行，各测上行与下行（带与不带 `-R`）；基线取 `ethtool` 的网卡协商速率；iperf SUM 带宽除以协商速率须 ≥ 90%；网卡名默认 `eth0` 可配置。需求已逐条评估确认（D-67~D-70，§10.7），Web/TUI Demo 截图在实现前已批准。
+
+- **检查与插件**：场景检查名与插件名均为 `iperf2`；插件位于 `server-node-checker-plugins`（`plugins/iperf2`、`cmd/snc-plugin-iperf2`），在 `catalog.yaml` 中声明 `pairwise: true`。
+- **参与节点与顺序**：含控制节点在内的全部节点参与；节点顺序为 `nodes.yaml` 中的顺序；所有有序对 `i < j` 串行测试（全局同一时刻只跑一个节点对/方向组）；每对先测正向（发起方 `i` → 目标 `j`）再测反向（同一客户端加 `-R`）；仅 TCP。
+- **执行方式（方案 B）**：runner 集中编排——在所有节点并行启动 `iperf -i1 -s` 服务端（插件运行 `server` 子命令并上报就绪）；对每个节点对/方向运行 `client` 子命令（`iperf -c <serverAddress> -B <clientAddress> -i 1 -t <duration> -P <streams> -p <port> -f m`，反向另加 `-R`）；收集结果；结束时停止全部服务端（含错误/中断时）。不使用协调端口。
+- **时长/选项**：单方向时长来自现有检查时长（场景 profile 或 `--duration`），不新增时长参数；默认 `port: 5001`、`streams: 32`、`thresholdPercent: 90`、`mode: full-mesh-serial`、`nic: eth0`；`nics: [eth0, eth1]` 与 `nic` 互斥；每块网卡均串行做全网测试。
+- **网卡配置**：nodes.yaml 支持 `nics: {eth0: 10.0.0.11, eth1: 10.1.0.11}`；每个被测节点必须为每块被测网卡提供地址；客户端用 `-B` 绑定本端 IP。
+- **基线与判定**：协商速率从**发起节点**通过 `ethtool <nic>` 读取（`Speed:` 单位 Mb/s，`G` 换算）；利用率 = iperf SUM 带宽 / 协商速率 × 100；恰好 90% 通过；低于 90% 将该节点对/方向标记 FAIL，运行继续完成全部剩余测试，并列出低带宽节点对供复测；ethtool 速率无效/缺失则将该节点对/方向标记 SKIP 并注明「需复测」（不进行打流）；命令/服务端/超时失败为 ERROR。检查总体结论：有任意 FAIL 则 FAIL，否则有任意 SKIP 则 SKIP，否则 PASS（有任意错误则 ERROR）。
+- **控制节点与安全**：启用 iperf2 时，控制节点必须在 `nodes.yaml` 中显式配置且地址可达；自动添加的 `127.0.0.1` 控制节点属配置错误；少于 2 个节点为错误；端口被占用/服务端启动失败为错误。
+- **超时与进度**：检查超时延长为「有向测试总时长 + 启动/清理缓冲（每网卡约 3 分钟）」；进度按 网卡 → 节点对 → 方向（`done/total`）上报，并展示当前命令/基线。
+- **结果与报告**：每个节点对/方向行记录到状态/报告（网卡、流量方向 `from → to`、方向 `forward`/`reverse -R`、SUM Mbps/Gbps、基线 Mbps/Gbps、利用率 %、结论、备注）；行按失败/低带宽优先排序（ERROR → FAIL → WARN → SKIP → PASS），其后为总体摘要；节点结论反映参与健康度（低带宽节点对不会把节点标为不健康）。
+- **外部工具**：`iperf >= 2.1.0`（用于 `-R`/`--reverse`）与 `ethtool`；在插件仓库 `manifest.json` 中声明为 `iperf`/`ethtool` 工具（apt/dnf，可选 GitHub Release 静态资产）；`snc deps check|install` 从插件仓库解析。
+- **场景**：`example` 新增默认禁用的 `iperf2` 检查（fast 每方向 1m / durable 每方向 5m，使用上述选项）及针对 `pairs_failed`、`pairs_error`、`pairs_skipped` 的评判规则；用 `--check-param iperf2.enabled=true` 启用；场景版本 1.0.2 要求 snc v0.5.0。
+- **界面**：Web 与 TUI 按已批准 Demo 增加 iperf2 检查/详情卡片/`IPERF2 RESULTS` 表（见 `design/demo/iperf2/`）；多网卡地址在节点详情中展示。
+- **验收**：单元测试覆盖计划构建（顺序、方向、多网卡、校验）、节点对结果排序/指标/findings、ethtool 解析、runner 编排（服务端启动/串行客户端/停止、进度、超时延长）与启用参数覆盖；插件测试覆盖 iperf 输出解析、ethtool 速率解析、阈值边界、SKIP/FAIL 逻辑；容器 e2e 验证未显式配置控制节点的 iperf2 以退出码 2 结束；插件发布 `plugins-v0.1.3` 发布双架构 iperf2 二进制并钉扎 catalog sha；场景发布 v1.0.1 发布 example 1.0.2；文档（需求/架构/CLI/README/QA）中英文同步更新。
+
+---
 ## 6. 默认值与待确认提案（请评审）
 
 | 编号 | 提案 | 理由 / 备注 |
@@ -520,6 +542,23 @@
 | --- | --- | --- | --- |
 | 1 | 内存默认目标/阈值 | 用户要求（2026-12-26）：「mem插件把阈值降低到80%，否则非常容易触发OOM」；memory 插件默认 targetPercent 90% → 80%，默认 criteria `peak_mem_percent >= 80`；example 场景 `targetPercent` 与 `criteria-default.yaml` 同步调整为 80%；插件 memory 版本 1.0.2，发布 `plugins-v0.1.2` | D-66 |
 
+### 10.7 第七轮（v0.5.0 以太网 iperf2 全网检查确认）
+
+| # | 决策点 | 结论 | 决策 |
+| --- | --- | --- | --- |
+| 1 | 范围与参与节点 | 每两个节点之间新增以太网打流插件 `iperf2`；每个节点运行 `iperf -i1 -s`；控制节点同样参与 | D-67 |
+| 2 | 顺序与串行 | 按 `nodes.yaml` 指定的顺序串行执行；全局同一时刻只跑一个节点对/方向组；节点 i 测 j > i，正反向（`-R`）都测 | D-67 |
+| 3 | 服务端生命周期与架构 | 方案 A：检查开始时在所有节点启动 `iperf -i1 -s` 服务端并保持到结束，最后停止；方案 B：runner 集中调度——全节点服务端启动、串行节点对客户端、结果收集、服务端停止；不使用协调端口；端口被占用为错误 | D-67、D-69 |
+| 4 | 单方向时长与选项 | 复用现有检查 `duration`（场景/`--duration`），不新增时长参数；默认端口 5001；`-P` 默认 32；仅 TCP；插件/检查名 `iperf2` | D-67 |
+| 5 | 网卡与基线 | 默认 `eth0` 可配置；场景 `nic` 或 `nics`；nodes.yaml 每节点 `nics` 地址映射；基线仅取发起节点的 `ethtool` 协商速率 | D-68 |
+| 6 | 判定阈值 | 恰好 90% = PASS；任意节点对/方向低于 90% → 继续全部测试，之后报告低带宽节点对（后续复测）；ethtool 速率无效/缺失 → SKIP 并提示复测；检查有任意 FAIL 则 FAIL，仅当全部为 SKIP 才 SKIP | D-68 |
+| 7 | 报告/界面 | 列出全部节点对/方向明细，失败/低带宽优先，并附总体摘要；Web/TUI Demo 截图已批准 | D-70 |
+| 8 | 控制节点与校验 | 控制节点必须显式配置且地址可达（自动添加的 `127.0.0.1` 为错误）；每个节点必须有网卡地址；少于 2 个节点为错误 | D-69 |
+| 9 | 超时与进度 | 检查超时自动延长为总测试时长 + 启动/清理缓冲（每网卡约 3 分钟）；进度按 网卡 → 节点对 → 方向 | D-69 |
+| 10 | 工具依赖安装 | `iperf >= 2.1.0` 与 `ethtool` 在插件仓库 `manifest.json` 中声明；经 apt/dnf 安装（如提供则用 GitHub Release 资产） | D-70 |
+| 11 | 场景集成 | `example` 新增默认禁用的 `iperf2`；单方向 1m（fast）/ 5m（durable）；用 `--check-param iperf2.enabled=true` 启用 | D-70 |
+| 12 | 少量节点 | 启用 iperf2 时少于 2 个节点 → 配置/安全错误（退出码 2），与显式控制节点要求一致 | D-69 |
+
 ## 11. 需求追溯矩阵
 
 | 用户需求 | 功能需求 | 状态 |
@@ -530,8 +569,8 @@
 | 4. 采集→分析→判定；通用+可定制评判 | FR-03、FR-14 | v1 |
 | 5. Linux amd64/arm64 静态编译、最少依赖 | NFR-01~03、FR-15 | v1 |
 | 6. 多色 TUI、状态 API、单页 Web | FR-07、FR-08、FR-09 | v1 |
-| 7. 依赖外部工具（stress-ng/elbencho/iperf2/ib_*） | FR-04、FR-05、FR-11、FR-13 | v1 用 stress-ng；其余预留 |
-| 8. iperf2 节点两两互打 | FR-13 | 预留（v2） |
+| 7. 依赖外部工具（stress-ng/elbencho/iperf2/ib_*） | FR-04、FR-05、FR-11、FR-13、FR-19 | 已实现 stress-ng（CPU/内存）+ iperf/ethtool（iperf2）；elbencho/ib_* 预留 |
+| 8. iperf2 节点两两互打 | FR-13、FR-19 | 已在 v0.5.0 实现（iperf2 插件，example 中默认禁用） |
 | 9. RDMA 节点互打 | FR-13 | 预留（v2） |
 | 10. root/普通用户免密 SSH + sudo | FR-02、D-11、D-12 | v1 |
 | 11. 依赖检测/安装，支持代理 | FR-11 | v1 |
@@ -541,7 +580,7 @@
 | 用户补充：Example 场景 | FR-14 | v1（CPU/内存） |
 | 用户补充：插件内编译 + 公开协议 | FR-03 | v1 |
 | 用户补充：`-N` 逗号/文件、控制节点参与、分发 | FR-01、FR-02 | v1 |
-| 用户补充：全互联、串行、iperf2、端口可改、RDMA 设备表 | FR-13 | 预留（v2） |
+| 用户补充：全互联、串行、iperf2、端口可改、RDMA 设备表 | FR-13 | iperf2 已在 v0.5.0 实现；RDMA 预留（v2） |
 | 用户补充：SSH 作为检查项、失败终止 | FR-02 | v1 |
 | 用户补充：`--yes`、保守默认、可改 | FR-12、FR-06 | v1 |
 | 用户补充：TUI 库允许、界面英文 | FR-07、NFR-08 | v1 |
@@ -564,3 +603,4 @@
 | 用户补充：connectivity、CPU、memory 插件可不动（迁移到独立仓库，逻辑不变） | FR-04、FR-05、FR-17、D-47 | v1.2（v0.3.0） |
 | 用户确认：插件协议 v1（预编译二进制）、默认官方插件仓库、节点本地分发执行、`add/update --yes`、仓库登记与缓存路径、错误处理与退出码、默认 `clean` 含插件 | FR-17、FR-16、FR-12、D-47~D-58 | v1.2（v0.3.0） |
 | 用户补充：`tools-stress-ng-0.18.07` Release 与 `manifest.json` 迁入插件仓库，随插件仓库引入，`snc deps` 适配 | FR-11、FR-18、FR-17、D-59~D-65 | v1.3（v0.4.0） |
+| 用户补充：每两个节点之间的以太网 iperf2 全网打流；所有节点运行服务端；按 nodes.yaml 顺序串行；正向 + `-R`；ethtool 协商速率基线；SUM 速率 ≥ 90%；默认 `eth0` 可配置；Demo 已批准 | FR-19、FR-13、FR-14、D-67~D-70 | v1.4（v0.5.0） |

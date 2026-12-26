@@ -226,6 +226,36 @@ func ParseCheckParams(params []string, sc *scenario.Scenario) (map[string]map[st
 	return out, nil
 }
 
+// ApplyEnabledCheckParams applies `--check-param <check>.enabled=true|false`
+// to the scenario's check list before filtering, so a check disabled by
+// default (for example iperf2) can be enabled for one run. The `enabled`
+// key is consumed here and removed from checkParams so plugins never see it.
+func ApplyEnabledCheckParams(sc *scenario.Scenario, checkParams map[string]map[string]any) (*scenario.Scenario, error) {
+	if len(checkParams) == 0 {
+		return sc, nil
+	}
+	out := *sc
+	out.Spec.Checks = append([]scenario.CheckSpec(nil), sc.Spec.Checks...)
+	for i := range out.Spec.Checks {
+		c := &out.Spec.Checks[i]
+		params := checkParams[c.Name]
+		if params == nil {
+			continue
+		}
+		raw, ok := params["enabled"]
+		if !ok {
+			continue
+		}
+		b, ok := raw.(bool)
+		if !ok {
+			return nil, Usagef("--check-param %s.enabled must be true or false", c.Name)
+		}
+		c.Enabled = &b
+		delete(params, "enabled")
+	}
+	return &out, nil
+}
+
 // FilterChecks applies --skip-check / --only-check to a scenario copy.
 // Unknown check names are usage errors.
 func FilterChecks(sc *scenario.Scenario, skip, only []string) (*scenario.Scenario, error) {
@@ -467,6 +497,10 @@ func Run(ctx context.Context, o *CheckOptions) int {
 		}
 	}
 	checkParams, err := ParseCheckParams(o.CheckParams, sc)
+	if err != nil {
+		return fail(err)
+	}
+	sc, err = ApplyEnabledCheckParams(sc, checkParams)
 	if err != nil {
 		return fail(err)
 	}

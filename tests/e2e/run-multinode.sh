@@ -22,7 +22,13 @@ NET=snc-e2e-net
 WORKER=snc-e2e-w1
 rm -rf dist/e2e/multi && mkdir -p dist/e2e/multi
 rm -f dist/e2e/example-multi.json
-if [ ! -d dist/e2e/scenarios-repo/.git ]; then
+if [ "${SNC_E2E_USE_LOCAL_SCENARIO:-0}" = "1" ]; then
+  echo "==> using local scenario repository (SNC_E2E_USE_LOCAL_SCENARIO=1)"
+  if [ ! -d dist/e2e/scenarios-repo/.git ]; then
+    echo "local scenario repository dist/e2e/scenarios-repo not found" >&2
+    exit 1
+  fi
+elif [ ! -d dist/e2e/scenarios-repo/.git ]; then
   echo "==> cloning scenario repository"
   rm -rf dist/e2e/scenarios-repo
   git clone --depth 1 https://github.com/taylor840326/server-node-scenarios dist/e2e/scenarios-repo
@@ -30,7 +36,7 @@ else
   git -C dist/e2e/scenarios-repo fetch --depth 1 origin main >/dev/null 2>&1 || true
   git -C dist/e2e/scenarios-repo reset --hard origin/main >/dev/null 2>&1 || true
 fi
-CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.4.0-e2e" -o "dist/e2e/snc-linux-$ARCH" ./cmd/snc
+CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.5.0-e2e" -o "dist/e2e/snc-linux-$ARCH" ./cmd/snc
 echo "==> building plugin repository fixture (linux/$ARCH)"
 bash tests/e2e/build-plugin-repo.sh "$ARCH"
 if [ ! -f "dist/e2e/stress-ng-linux-$ARCH" ]; then

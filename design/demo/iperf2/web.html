@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>snc · iperf2 Web Console demo</title>
+<style>
+  :root{
+    --bg:#05070f;
+    --panel:rgba(15,22,38,.82);
+    --panel-2:rgba(10,16,29,.74);
+    --border:rgba(130,155,190,.14);
+    --border-strong:rgba(142,172,212,.28);
+    --text:#e8eefb;
+    --muted:#8a9bb5;
+    --dim:#5c6d86;
+    --cyan:#2dd4ef;
+    --blue:#4f8cff;
+    --violet:#8b5cf6;
+    --green:#34d399;
+    --amber:#fbbf24;
+    --red:#fb7185;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:var(--sans);
+    color:var(--text);
+    background:
+      radial-gradient(1100px 620px at 6% -12%, rgba(45,212,239,.16), transparent 62%),
+      radial-gradient(920px 560px at 102% -6%, rgba(139,92,246,.15), transparent 62%),
+      radial-gradient(900px 520px at 50% 112%, rgba(79,140,255,.10), transparent 62%),
+      var(--bg);
+    background-attachment:fixed;
+    -webkit-font-smoothing:antialiased;
+    font-size:14px;
+    line-height:1.45;
+    min-height:100vh;
+  }
+  body::before{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+    background-image:linear-gradient(rgba(120,150,195,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(120,150,195,.05) 1px,transparent 1px);
+    background-size:56px 56px;
+    -webkit-mask-image:radial-gradient(900px 600px at 50% 0%,#000 20%,transparent 78%);
+    mask-image:radial-gradient(900px 600px at 50% 0%,#000 20%,transparent 78%);
+  }
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .topbar{
+    position:sticky;top:0;z-index:30;
+    display:flex;align-items:center;justify-content:space-between;gap:16px;
+    padding:12px 28px;
+    background:rgba(6,9,18,.72);
+    border-bottom:1px solid var(--border);
+    backdrop-filter:blur(16px) saturate(1.3);
+    -webkit-backdrop-filter:blur(16px) saturate(1.3);
+  }
+  .brand{display:flex;align-items:center;gap:12px;min-width:0}
+  .logo{width:38px;height:38px;flex:none;display:grid;place-items:center;filter:drop-shadow(0 0 14px rgba(45,212,239,.28))}
+  .brand-name{font-size:15.5px;font-weight:700;letter-spacing:.01em;white-space:nowrap}
+  .brand-sub{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:8px;white-space:nowrap}
+  .demo-tag{font-size:9.5px;font-weight:800;letter-spacing:.14em;color:#0b1120;background:linear-gradient(90deg,var(--cyan),var(--violet));padding:1.5px 6px;border-radius:5px}
+  .top-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+  .chip{
+    display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:11px;
+    background:rgba(17,25,42,.7);border:1px solid var(--border);
+    font-size:11.5px;color:var(--muted);white-space:nowrap;
+  }
+  .chip b{color:var(--text);font-weight:600}
+  .chip .k{font-size:9.5px;letter-spacing:.14em;font-weight:800;color:var(--dim)}
+  .live-dot{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px rgba(45,212,239,.6)}
+  .live-dot.running{animation:pulse 1.8s infinite;box-shadow:0 0 0 0 rgba(45,212,239,.55)}
+  .live-dot.failed{background:var(--red);box-shadow:0 0 10px rgba(251,113,133,.6)}
+  .live-dot.passed{background:var(--green);box-shadow:0 0 10px rgba(52,211,153,.6)}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(45,212,239,.5)}70%{box-shadow:0 0 0 8px rgba(45,212,239,0)}100%{box-shadow:0 0 0 0 rgba(45,212,239,0)}}
+  .btn{
+    height:34px;padding:0 13px;border-radius:11px;border:1px solid var(--border-strong);
+    background:rgba(17,25,42,.75);font-size:12px;color:var(--text);display:inline-flex;align-items:center;gap:7px;
+  }
+  .btn.primary{color:#06111f;border:none;background:linear-gradient(90deg,var(--cyan),var(--blue));font-weight:700}
+  .wrap{position:relative;z-index:1;max-width:1440px;margin:0 auto;padding:18px 28px 22px}
+  .card{
+    background:var(--panel);border:1px solid var(--border);border-radius:16px;
+    box-shadow:0 18px 50px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.025);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  }
+  .hero{display:grid;grid-template-columns:148px minmax(0,1fr) auto;gap:20px;align-items:center;padding:18px 22px;margin-bottom:14px}
+  .ring-box{position:relative;width:132px;height:132px;display:grid;place-items:center;margin:0 auto}
+  .ring{width:132px;height:132px;transform:rotate(-90deg)}
+  .ring-bg{fill:none;stroke:rgba(130,155,190,.14);stroke-width:9}
+  .ring-fg{fill:none;stroke-width:9;stroke-linecap:round;transition:stroke-dashoffset .5s}
+  .ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .ring-num{font-size:27px;font-weight:800;letter-spacing:-.02em}
+  .ring-cap{font-size:9px;letter-spacing:.16em;font-weight:800;color:var(--dim);margin-top:3px}
+  .eyebrow{font-size:10px;letter-spacing:.18em;font-weight:800;color:var(--dim);margin-bottom:4px}
+  .status-big{font-size:30px;line-height:1.1;font-weight:800;letter-spacing:.01em;color:var(--cyan)}
+  .status-big.done{color:var(--green)}
+  .status-big.failed{color:var(--red)}
+  .status-sub{font-size:12.5px;color:var(--muted);margin-top:7px}
+  .mode-switch{display:inline-flex;gap:4px;padding:3px;border-radius:10px;background:rgba(9,14,26,.7);border:1px solid var(--border);margin-top:12px}
+  .mode-switch button{border:0;background:transparent;color:var(--muted);height:26px;padding:0 12px;border-radius:8px;font-size:11.5px;font-weight:700}
+  .mode-switch button span{font-weight:400;opacity:.7;font-size:10px;margin-left:4px}
+  .mode-switch button.active{background:rgba(45,212,239,.14);color:var(--cyan)}
+  .hero-stats{display:grid;grid-template-columns:repeat(4,minmax(120px,auto));gap:10px}
+  .hstat{min-width:128px;padding:10px 13px;border-radius:13px;background:rgba(9,14,26,.55);border:1px solid var(--border)}
+  .hstat .k{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:800}
+  .hstat .v{font-size:22px;font-weight:800;line-height:1.25;margin-top:3px}
+  .hstat .v small{font-size:11px;color:var(--dim);font-weight:600}
+  .hstat .f{font-size:10.5px;color:var(--muted);margin-top:1px}
+  .hstat.good .v{color:var(--green)}
+  .hstat.bad .v{color:var(--red)}
+  .coverage{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:11px 18px;margin-bottom:14px}
+  .cov-title{font-size:10px;letter-spacing:.16em;font-weight:800;color:var(--muted);margin-right:6px}
+  .cov-title b{color:var(--text)}
+  .cov-list{display:flex;gap:9px;flex-wrap:wrap}
+  .cov-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;font-size:11px;border:1px solid var(--border);background:rgba(9,14,26,.5);color:var(--muted)}
+  .cov-pill .dot{width:6px;height:6px;border-radius:50%;background:var(--dim)}
+  .cov-pill.pass{color:var(--green);border-color:rgba(52,211,153,.28);background:rgba(52,211,153,.08)}
+  .cov-pill.pass .dot{background:var(--green)}
+  .cov-pill.running{color:var(--cyan);border-color:rgba(45,212,239,.3);background:rgba(45,212,239,.08)}
+  .cov-pill.running .dot{background:var(--cyan);box-shadow:0 0 8px rgba(45,212,239,.7)}
+  .cov-pill.fail{color:var(--red);border-color:rgba(251,113,133,.32);background:rgba(251,113,133,.08)}
+  .cov-pill.fail .dot{background:var(--red)}
+  .grid{display:grid;grid-template-columns:250px minmax(0,1fr) 292px;gap:14px;align-items:start}
+  .col-left,.col-main,.col-right{display:flex;flex-direction:column;gap:14px;min-width:0}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 0}
+  .card-title{font-size:11px;letter-spacing:.14em;font-weight:800;color:var(--muted);text-transform:uppercase}
+  .card-sub{font-size:10.5px;color:var(--dim)}
+  .nodes{padding-bottom:8px}
+  .node{padding:10px 14px;border-top:1px solid rgba(130,155,190,.08);margin-top:8px}
+  .node:first-of-type{border-top:0;margin-top:2px}
+  .node-top{display:flex;align-items:center;gap:7px}
+  .ndot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 8px rgba(52,211,153,.55);flex:none}
+  .nname{font-size:13px;font-weight:700;flex:1}
+  .role{font-size:8.5px;letter-spacing:.12em;font-weight:800;padding:2px 6px;border-radius:5px;background:rgba(139,92,246,.16);color:#b8a5ff}
+  .role.worker{background:rgba(130,155,190,.12);color:var(--muted)}
+  .naddr{font-size:11px;color:var(--muted);margin-top:4px}
+  .nics{font-size:10.5px;color:var(--dim);margin-top:3px;line-height:1.5}
+  .nics b{color:var(--muted);font-weight:600}
+  .nmeta{font-size:10px;color:var(--dim);margin-top:4px}
+  .nbar{height:3px;border-radius:2px;background:linear-gradient(90deg,var(--cyan),var(--green));margin-top:7px;box-shadow:0 0 8px rgba(45,212,239,.25)}
+  .runinfo{padding:2px 0 11px}
+  .ri-row{display:flex;justify-content:space-between;gap:10px;padding:7px 16px;font-size:11px;border-bottom:1px solid rgba(130,155,190,.07)}
+  .ri-row:last-child{border-bottom:0}
+  .ri-row span:first-child{color:var(--dim)}
+  .ri-row span:last-child{color:var(--text);text-align:right}
+  .checks-wrap{padding-bottom:6px}
+  .checks{width:100%;border-collapse:collapse;margin-top:10px}
+  .checks th{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);text-align:left;font-weight:800;padding:8px 14px;border-bottom:1px solid var(--border)}
+  .checks td{padding:11px 14px;border-bottom:1px solid rgba(130,155,190,.07);vertical-align:middle;font-size:12px}
+  .checks tr:last-child td{border-bottom:0}
+  .checks tr.row-running td{background:linear-gradient(90deg,rgba(45,212,239,.08),transparent 75%)}
+  .checks tr.row-running td:first-child{box-shadow:inset 2px 0 0 var(--cyan)}
+  .checks tr.row-fail td:first-child{box-shadow:inset 2px 0 0 var(--red)}
+  .c-num{color:var(--dim);font-family:var(--mono);font-size:10.5px}
+  .c-name{font-weight:700;font-size:12.5px}
+  .c-cat{font-size:9px;letter-spacing:.12em;font-weight:800;color:var(--dim);margin-top:3px}
+  .c-method{font-family:var(--mono);font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:310px}
+  .c-profile{font-size:11px;color:var(--muted)}
+  .c-nodes{font-family:var(--mono);font-size:11px;color:var(--muted)}
+  .pill{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;font-size:9.5px;letter-spacing:.07em;font-weight:800;border:1px solid transparent;white-space:nowrap}
+  .pill .pdot{width:5px;height:5px;border-radius:50%;background:currentColor}
+  .pill.pass{color:var(--green);background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.28)}
+  .pill.running{color:var(--cyan);background:rgba(45,212,239,.1);border-color:rgba(45,212,239,.3)}
+  .pill.running .pdot{animation:pulse 1.6s infinite}
+  .pill.fail{color:var(--red);background:rgba(251,113,133,.1);border-color:rgba(251,113,133,.32)}
+  .pill.skip{color:var(--amber);background:rgba(251,191,36,.09);border-color:rgba(251,191,36,.26)}
+  .pill.pending{color:var(--dim);background:rgba(130,155,190,.08);border-color:rgba(130,155,190,.14)}
+  .detail{padding:0 0 14px;overflow:hidden}
+  .detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:16px 18px 4px}
+  .detail-title{font-size:18px;font-weight:800;letter-spacing:.01em}
+  .detail-title span{font-family:var(--mono);font-size:11px;color:var(--muted);font-weight:500;margin-left:8px}
+  .detail-sub{font-size:11.5px;color:var(--muted);margin-top:3px}
+  .detail-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:12px 18px 10px}
+  .dstat{padding:9px 11px;border-radius:11px;background:rgba(9,14,26,.5);border:1px solid var(--border)}
+  .dstat .k{font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:800}
+  .dstat .v{font-size:13px;font-weight:700;margin-top:3px;color:var(--text);white-space:nowrap}
+  .dstat .v.good{color:var(--green)}
+  .dstat .v.bad{color:var(--red)}
+  .dstat .v.warn{color:var(--amber)}
+  .progress-line{padding:0 18px 12px;display:flex;align-items:center;gap:10px}
+  .pbar{flex:1;height:5px;background:rgba(130,155,190,.13);border-radius:4px;overflow:hidden}
+  .pbar>div{height:100%;border-radius:4px;background:linear-gradient(90deg,var(--cyan),var(--blue))}
+  .pbar.done>div{background:linear-gradient(90deg,var(--blue),var(--red))}
+  .plabel{font-size:10.5px;color:var(--muted);white-space:nowrap}
+  .plabel b{font-family:var(--mono);color:var(--text);font-weight:600}
+  .pair-table-wrap{padding:0 18px}
+  .pair-table{width:100%;border-collapse:collapse;table-layout:fixed}
+  .pair-table th{font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:800;text-align:left;padding:8px 8px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);white-space:nowrap}
+  .pair-table td{padding:6px 8px;border-bottom:1px solid rgba(130,155,190,.07);font-size:11px;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pair-table tr:last-child td{border-bottom:0}
+  .pair-table tr.pair-fail td{background:linear-gradient(90deg,rgba(251,113,133,.1),rgba(251,113,133,.015))}
+  .pair-table tr.pair-fail td:first-child{box-shadow:inset 2px 0 0 var(--red)}
+  .pair-table tr.pair-skip td{opacity:.78}
+  .pair-table tr.pair-running td{background:linear-gradient(90deg,rgba(45,212,239,.1),transparent 85%)}
+  .pair-table tr.pair-running td:first-child{box-shadow:inset 2px 0 0 var(--cyan)}
+  .pair-table tr.pair-pending td{color:var(--dim)}
+  .pair-table .mono{font-size:10.5px}
+  .traffic{font-weight:600;color:var(--text)}
+  .traffic-sub{font-size:9px;color:var(--dim);letter-spacing:.05em;margin-top:2px;text-transform:uppercase;font-weight:700}
+  .util{display:flex;align-items:center;gap:6px}
+  .ubar{width:40px;height:4px;border-radius:3px;background:rgba(130,155,190,.14);overflow:hidden;flex:none}
+  .ubar>i{display:block;height:100%;background:var(--green);border-radius:3px}
+  .ubar.fail>i{background:var(--red)}
+  .util-txt{font-family:var(--mono);font-size:10.5px;font-weight:700}
+  .util-txt.pass{color:var(--green)} .util-txt.fail{color:var(--red)} .util-txt.skip{color:var(--amber)}
+  .note{font-size:10px;color:var(--muted);white-space:normal!important;line-height:1.35}
+  .note.bad{color:var(--red)} .note.warn{color:var(--amber)}
+  .table-foot{display:flex;justify-content:space-between;gap:10px;padding:9px 18px 0;font-size:10px;color:var(--dim)}
+  .table-foot b{color:var(--muted);font-weight:600}
+  .summary-card{padding-bottom:8px}
+  .sum-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 14px 4px}
+  .sum-item{padding:9px 10px;border-radius:10px;background:rgba(9,14,26,.48);border:1px solid var(--border)}
+  .sum-item .k{font-size:8.5px;letter-spacing:.12em;font-weight:800;color:var(--dim);text-transform:uppercase}
+  .sum-item .v{font-size:13px;font-weight:700;margin-top:3px}
+  .sum-item .v.bad{color:var(--red)} .sum-item .v.good{color:var(--green)}
+  .activity-card{display:flex;flex-direction:column;min-height:0}
+  .log-list{padding:9px 12px 12px;display:flex;flex-direction:column;gap:7px;font-size:10.5px;font-family:var(--mono);line-height:1.45;max-height:none;overflow:visible}
+  .log-line{display:flex;gap:7px;align-items:flex-start}
+  .log-time{color:var(--dim);flex:none;font-size:9.5px;padding-top:1px}
+  .log-tag{flex:none;font-size:8px;letter-spacing:.06em;font-weight:800;padding:1px 4px;border-radius:3px;margin-top:1px;background:rgba(130,155,190,.14);color:var(--muted)}
+  .log-tag.ok{color:var(--green);background:rgba(52,211,153,.12)}
+  .log-tag.run{color:var(--cyan);background:rgba(45,212,239,.12)}
+  .log-tag.fail{color:var(--red);background:rgba(251,113,133,.12)}
+  .log-tag.skip{color:var(--amber);background:rgba(251,191,36,.12)}
+  .log-msg{color:var(--muted);word-break:break-word}
+  .log-msg b{color:var(--text);font-weight:600}
+  .footer-note{display:flex;justify-content:space-between;gap:10px;margin-top:14px;font-size:10px;color:var(--dim);letter-spacing:.03em}
+  .legend{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .legend i{width:6px;height:6px;border-radius:50%;display:inline-block}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">
+      <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true">
+        <defs>
+          <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2dd4ef"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
+          <radialGradient id="bgGlow" cx=".18" cy=".08" r="1.05"><stop offset="0" stop-color="#0e2b40"/><stop offset=".55" stop-color="#0a1322"/><stop offset="1" stop-color="#070b14"/></radialGradient>
+        </defs>
+        <rect width="40" height="40" rx="11" fill="url(#bgGlow)"/>
+        <rect x="2.5" y="2.5" width="35" height="35" rx="11" fill="url(#lg)" opacity=".15"/>
+        <rect x="2.5" y="2.5" width="35" height="35" rx="11" fill="none" stroke="url(#lg)" stroke-width="1.6"/>
+        <circle cx="20" cy="20" r="8.6" fill="none" stroke="url(#lg)" stroke-width="2.4"/>
+        <circle cx="20" cy="20" r="2.6" fill="#e8eefb"/>
+        <path d="M20 6.5v3.2M20 30.3v3.2M6.5 20h3.2M30.3 20h3.2" stroke="url(#lg)" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div>
+      <div class="brand-name">Server Node Checker</div>
+      <div class="brand-sub">snc · Web Console <span class="demo-tag">DEMO</span></div>
+    </div>
+  </div>
+  <div class="top-right">
+    <div class="chip"><span class="live-dot running" id="liveDot"></span><span id="liveText">LIVE</span></div>
+    <div class="chip"><span class="k">RUN</span><span class="mono" id="runIdChip">20261226-231815-a3f9</span></div>
+    <div class="chip"><span class="k">SCENARIO</span><b>example</b></div>
+    <button class="btn">API JSON</button>
+    <button class="btn primary">Export JSON</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card hero">
+    <div class="ring-box">
+      <svg class="ring" viewBox="0 0 148 148" aria-hidden="true">
+        <defs>
+          <linearGradient id="gradRun" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2dd4ef"/><stop offset=".58" stop-color="#4f8cff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
+          <linearGradient id="gradFail" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2dd4ef"/><stop offset=".55" stop-color="#4f8cff"/><stop offset="1" stop-color="#fb7185"/></linearGradient>
+        </defs>
+        <circle class="ring-bg" cx="74" cy="74" r="62"/>
+        <circle class="ring-fg" id="ringFg" cx="74" cy="74" r="62" stroke="url(#gradRun)"/>
+      </svg>
+      <div class="ring-center">
+        <div class="ring-num" id="ringNum">83%</div>
+        <div class="ring-cap" id="ringCap">OVERALL</div>
+      </div>
+    </div>
+    <div class="hero-mid">
+      <div class="eyebrow">RUN STATUS</div>
+      <div class="status-big" id="runStatus">RUNNING</div>
+      <div class="status-sub" id="runSub">Network throughput in progress · eth0 · pair 2/3 · reverse</div>
+      <div class="mode-switch">
+        <button class="active">Fast <span>1h</span></button>
+        <button>Durable <span>24h</span></button>
+      </div>
+    </div>
+    <div class="hero-stats">
+      <div class="hstat">
+        <div class="k">Checks</div>
+        <div class="v" id="stChecks">3<small>/4</small></div>
+        <div class="f" id="stChecksF">1 running · 0 failed</div>
+      </div>
+      <div class="hstat">
+        <div class="k">Nodes online</div>
+        <div class="v">3<small>/3</small></div>
+        <div class="f">control + 2 workers</div>
+      </div>
+      <div class="hstat good">
+        <div class="k">Compute errors</div>
+        <div class="v">0</div>
+        <div class="f">across 3 nodes</div>
+      </div>
+      <div class="hstat">
+        <div class="k">Elapsed</div>
+        <div class="v" id="stElapsed">02:08:40</div>
+        <div class="f" id="stEta">remaining 00:03:26</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card coverage">
+    <div class="cov-title">EXAMPLE SCENARIO · <b>COVERAGE</b></div>
+    <div class="cov-list" id="covList"></div>
+  </section>
+
+  <div class="grid">
+    <aside class="col-left">
+      <section class="card nodes">
+        <div class="card-head">
+          <span class="card-title">Nodes</span>
+          <span class="card-sub" style="color:var(--green)">3/3 online</span>
+        </div>
+        <div id="nodeList"></div>
+      </section>
+      <section class="card runinfo" id="runInfo"></section>
+    </aside>
+
+    <section class="col-main">
+      <section class="card checks-wrap">
+        <div class="card-head">
+          <span class="card-title">Checks</span>
+          <span class="card-sub" id="checksSub">example · Fast profile</span>
+        </div>
+        <table class="checks">
+          <thead>
+            <tr><th>#</th><th>Check</th><th>Method</th><th>Profile</th><th>Nodes</th><th>Status</th></tr>
+          </thead>
+          <tbody id="checkRows"></tbody>
+        </table>
+      </section>
+      <section class="card detail" id="detailCard"></section>
+    </section>
+
+    <aside class="col-right">
+      <section class="card summary-card">
+        <div class="card-head">
+          <span class="card-title">Run summary</span>
+          <span class="card-sub">iperf2</span>
+        </div>
+        <div class="sum-grid" id="sumGrid"></div>
+      </section>
+      <section class="card activity-card">
+        <div class="card-head">
+          <span class="card-title">Activity</span>
+          <span class="card-sub">run.log</span>
+        </div>
+        <div class="log-list" id="logList"></div>
+      </section>
+    </aside>
+  </div>
+
+  <div class="footer-note">
+    <span>snc · Server Node Checker · Web Console iperf2 mockup (design preview)</span>
+    <span class="legend">
+      <span><i style="background:var(--green)"></i>PASS</span>
+      <span><i style="background:var(--red)"></i>FAIL</span>
+      <span><i style="background:var(--amber)"></i>SKIP</span>
+      <span><i style="background:var(--cyan)"></i>RUNNING</span>
+      <span><i style="background:var(--dim)"></i>PENDING</span>
+    </span>
+  </div>
+</main>
+
+<script>
+  const stateName = new URLSearchParams(location.search).get("state") || "running";
+  const isDone = stateName === "done";
+
+  const nodes = [
+    { name:"snc-01", role:"control", address:"10.24.8.11", nics:"eth0 10.24.8.11 · eth1 10.25.8.11", meta:"AMD EPYC 9554 · 64C · 512 GB" },
+    { name:"snc-02", role:"worker",  address:"10.24.8.12", nics:"eth0 10.24.8.12 · eth1 10.25.8.12", meta:"AMD EPYC 9554 · 64C · 512 GB" },
+    { name:"snc-03", role:"worker",  address:"10.24.8.13", nics:"eth0 10.24.8.13 · eth1 10.25.8.13", meta:"AMD EPYC 9554 · 64C · 512 GB" }
+  ];
+
+  // Execution order: NIC -> pair (nodes.yaml order i<j) -> forward then reverse.
+  const rows = [
+    { nic:"eth0", dir:"forward", traffic:"snc-01 → snc-02", pair:"snc-01 / snc-02", sum:8.12,  baseline:10, util:81.2, verdict:"FAIL", note:"below 90% target" },
+    { nic:"eth0", dir:"reverse", traffic:"snc-02 → snc-01", pair:"snc-01 / snc-02", sum:9.38,  baseline:10, util:93.8, verdict:"PASS", note:"" },
+    { nic:"eth0", dir:"forward", traffic:"snc-01 → snc-03", pair:"snc-01 / snc-03", sum:9.51,  baseline:10, util:95.1, verdict:"PASS", note:"" },
+    { nic:"eth0", dir:"reverse", traffic:"snc-03 → snc-01", pair:"snc-01 / snc-03", sum:9.47,  baseline:10, util:94.7, verdict:"PASS", note:"" },
+    { nic:"eth0", dir:"forward", traffic:"snc-02 → snc-03", pair:"snc-02 / snc-03", sum:9.36,  baseline:10, util:93.6, verdict:"PASS", note:"" },
+    { nic:"eth0", dir:"reverse", traffic:"snc-03 → snc-02", pair:"snc-02 / snc-03", sum:9.42,  baseline:10, util:94.2, verdict:"PASS", note:"" },
+    { nic:"eth1", dir:"forward", traffic:"snc-01 → snc-02", pair:"snc-01 / snc-02", sum:24.10, baseline:25, util:96.4, verdict:"PASS", note:"" },
+    { nic:"eth1", dir:"reverse", traffic:"snc-02 → snc-01", pair:"snc-01 / snc-02", sum:23.90, baseline:25, util:95.6, verdict:"PASS", note:"" },
+    { nic:"eth1", dir:"forward", traffic:"snc-01 → snc-03", pair:"snc-01 / snc-03", sum:null,  baseline:null, util:null, verdict:"SKIP", note:"ethtool: no valid Speed on snc-03 eth1" },
+    { nic:"eth1", dir:"reverse", traffic:"snc-03 → snc-01", pair:"snc-01 / snc-03", sum:null,  baseline:null, util:null, verdict:"SKIP", note:"ethtool: no valid Speed on snc-03 eth1" },
+    { nic:"eth1", dir:"forward", traffic:"snc-02 → snc-03", pair:"snc-02 / snc-03", sum:null,  baseline:null, util:null, verdict:"SKIP", note:"ethtool: no valid Speed on snc-03 eth1" },
+    { nic:"eth1", dir:"reverse", traffic:"snc-03 → snc-02", pair:"snc-02 / snc-03", sum:null,  baseline:null, util:null, verdict:"SKIP", note:"ethtool: no valid Speed on snc-03 eth1" }
+  ];
+
+  const activeIndex = 3; // eth0 · pair 2/3 · reverse, running in the running-state mockup
+
+  function esc(v){ return String(v).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+  function fmtSum(v){ return v === null ? "—" : v.toFixed(2) + " Gbps"; }
+  function fmtBase(v){ return v === null ? "—" : v + " Gbps"; }
+  function fmtUtil(v){ return v === null ? "—" : v.toFixed(1) + "%"; }
+
+  function displayRows(){
+    if (!isDone) {
+      return rows.map((r, i) => {
+        let status;
+        if (i < activeIndex) status = r.verdict;
+        else if (i === activeIndex) status = "RUNNING";
+        else status = "PENDING";
+        return { ...r, status, idx: i };
+      });
+    }
+    const order = { FAIL:0, SKIP:1, PASS:2 };
+    return [...rows].map((r, i) => ({ ...r, status: r.verdict, idx:i }))
+      .sort((a, b) => order[a.status] - order[b.status] || a.idx - b.idx);
+  }
+
+  function pill(status){
+    const cls = { PASS:"pass", RUNNING:"running", FAIL:"fail", SKIP:"skip", PENDING:"pending" }[status] || "pending";
+    const label = status === "RUNNING" ? "RUNNING" : status;
+    return `<span class="pill ${cls}"><span class="pdot"></span>${label}</span>`;
+  }
+
+  function renderHeader(){
+    const pct = isDone ? 100 : 83;
+    const ring = document.getElementById("ringFg");
+    const c = 2 * Math.PI * 62;
+    ring.setAttribute("stroke-dasharray", c.toFixed(2));
+    ring.setAttribute("stroke-dashoffset", (c * (1 - pct / 100)).toFixed(2));
+    ring.setAttribute("stroke", isDone ? "url(#gradFail)" : "url(#gradRun)");
+    document.getElementById("ringNum").textContent = pct + "%";
+    document.getElementById("ringCap").textContent = isDone ? "COMPLETE" : "OVERALL";
+    const st = document.getElementById("runStatus");
+    st.textContent = isDone ? "FAILED" : "RUNNING";
+    st.classList.toggle("failed", isDone);
+    st.classList.toggle("done", false);
+    document.getElementById("runSub").textContent = isDone
+      ? "4 checks finished · 1 failed · report ready"
+      : "Network throughput in progress · eth0 · pair 2/3 · reverse";
+    const dot = document.getElementById("liveDot");
+    dot.className = "live-dot " + (isDone ? "failed" : "running");
+    document.getElementById("liveText").textContent = isDone ? "COMPLETE" : "LIVE";
+    document.getElementById("stChecks").innerHTML = isDone ? '4<small>/4</small>' : '3<small>/4</small>';
+    document.getElementById("stChecksF").textContent = isDone ? "3 passed · 1 failed" : "1 running · 0 failed";
+    document.getElementById("stElapsed").textContent = isDone ? "02:12:06" : "02:08:40";
+    document.getElementById("stEta").textContent = isDone ? "run completed" : "remaining 00:03:26";
+  }
+
+  function renderCoverage(){
+    const items = [
+      { label:"Node connectivity", state:"pass" },
+      { label:"CPU stress", state:"pass" },
+      { label:"Memory stress", state:"pass" },
+      { label:"Network · iperf2", state: isDone ? "fail" : "running" }
+    ];
+    document.getElementById("covList").innerHTML = items.map(it =>
+      `<span class="cov-pill ${it.state}"><span class="dot"></span>${esc(it.label)} ${it.state === "pass" ? "PASSED" : it.state === "fail" ? "FAILED" : "RUNNING"}</span>`
+    ).join("");
+  }
+
+  function renderNodes(){
+    document.getElementById("nodeList").innerHTML = nodes.map(n => `
+      <div class="node">
+        <div class="node-top"><span class="ndot"></span><span class="nname">${esc(n.name)}</span><span class="role ${n.role === "worker" ? "worker" : ""}">${n.role.toUpperCase()}</span></div>
+        <div class="naddr mono">${esc(n.address)}</div>
+        <div class="nics mono"><b>${esc(n.nics)}</b></div>
+        <div class="nmeta">${esc(n.meta)}</div>
+        <div class="nbar"></div>
+      </div>`).join("");
+  }
+
+  function renderRunInfo(){
+    const items = [
+      ["Run ID", "20261226-231815-a3f9"],
+      ["Profile", "Fast · 1h"],
+      ["Scenario", "example"],
+      ["iperf2", "5s per direction"],
+      ["Threshold", "≥ 90% of link speed"]
+    ];
+    document.getElementById("runInfo").innerHTML = items.map(([k,v]) =>
+      `<div class="ri-row"><span>${esc(k)}</span><span class="${k === "Run ID" ? "mono" : ""}">${esc(v)}</span></div>`
+    ).join("");
+  }
+
+  function renderChecks(){
+    const checks = [
+      { n:"01", name:"Node Connectivity", cat:"PREFLIGHT", method:"ssh key auth · sudo -n · binary dispatch", profile:"—", nodes:"3/3", status:"PASS" },
+      { n:"02", name:"CPU Stress", cat:"CPU", method:"stress-ng --cpu 0 --cpu-method all --metrics-brief", profile:"Fast · 1h", nodes:"3/3", status:"PASS" },
+      { n:"03", name:"Memory Stress", cat:"MEMORY", method:"stress-ng --vm 16 --vm-bytes 90% --vm-keep", profile:"Fast · 1h", nodes:"3/3", status:"PASS" },
+      { n:"04", name:"Network Throughput", cat:"IPERF2", method:"iperf -i1 -s · serial pairs · -R", profile:"Fast · 5s/dir", nodes:"3/3", status: isDone ? "FAIL" : "RUNNING" }
+    ];
+    document.getElementById("checkRows").innerHTML = checks.map(c => `
+      <tr class="${c.status === "RUNNING" ? "row-running" : (c.status === "FAIL" ? "row-fail" : "")}">
+        <td class="c-num">${c.n}</td>
+        <td><div class="c-name">${esc(c.name)}</div><div class="c-cat">${esc(c.cat)}</div></td>
+        <td class="c-method">${esc(c.method)}</td>
+        <td class="c-profile">${esc(c.profile)}</td>
+        <td class="c-nodes">${esc(c.nodes)}</td>
+        <td>${pill(c.status)}</td>
+      </tr>`).join("");
+  }
+
+  function renderDetail(){
+    const displayed = displayRows();
+    const doneCount = isDone ? 12 : activeIndex;
+    const pct = isDone ? 100 : Math.round(activeIndex / rows.length * 100);
+    const failCount = rows.filter(r => r.verdict === "FAIL").length;
+    const skipCount = rows.filter(r => r.verdict === "SKIP").length;
+    const passCount = rows.filter(r => r.verdict === "PASS").length;
+    const stats = isDone ? [
+      ["Threshold", "≥ 90%", ""],
+      ["NICs", "2 · eth0, eth1", ""],
+      ["Pairs", "6 pairs × 2 dirs", ""],
+      ["Results", `${passCount} PASS · ${failCount} FAIL · ${skipCount} SKIP`, "bad"]
+    ] : [
+      ["Threshold", "≥ 90%", ""],
+      ["NICs", "2 · eth0, eth1", ""],
+      ["Pairs", "6 pairs × 2 dirs", ""],
+      ["Completed", `${doneCount} / 12`, ""]
+    ];
+
+    const rowHtml = displayed.map(r => {
+      const status = r.status;
+      const cls = status === "FAIL" ? "pair-fail" : status === "SKIP" ? "pair-skip" : status === "RUNNING" ? "pair-running" : status === "PENDING" ? "pair-pending" : "";
+      let sumHtml = "—", baseHtml = "—", utilHtml = "—", noteHtml = "";
+      if (status === "PENDING") {
+        noteHtml = "waiting";
+      } else if (status === "RUNNING") {
+        sumHtml = `<span class="mono" style="color:var(--cyan)">measuring…</span>`;
+        baseHtml = fmtBase(r.baseline);
+        utilHtml = `<span class="util-txt" style="color:var(--cyan)">—</span>`;
+        noteHtml = `<span class="note" style="color:var(--muted)">reverse · live</span>`;
+      } else if (status === "SKIP") {
+        baseHtml = "—";
+        noteHtml = `<span class="note warn">${esc(r.note)}</span>`;
+      } else {
+        sumHtml = `<span class="mono">${fmtSum(r.sum)}</span>`;
+        baseHtml = `<span class="mono">${fmtBase(r.baseline)}</span>`;
+        const ucls = status === "FAIL" ? "fail" : "pass";
+        const width = Math.max(0, Math.min(100, r.util));
+        utilHtml = `<span class="util"><span class="ubar ${ucls}"><i style="width:${width}%"></i></span><span class="util-txt ${ucls}">${fmtUtil(r.util)}</span></span>`;
+        noteHtml = `<span class="note ${status === "FAIL" ? "bad" : ""}">${esc(r.note || (status === "PASS" ? "within target" : ""))}</span>`;
+      }
+      return `<tr class="${cls}">
+        <td class="mono">${esc(r.nic)}</td>
+        <td><div class="traffic">${esc(r.traffic)}</div><div class="traffic-sub">${esc(r.dir)}${r.dir === "reverse" ? " · -R" : ""}</div></td>
+        <td>${sumHtml}</td>
+        <td>${baseHtml}</td>
+        <td>${utilHtml}</td>
+        <td>${pill(status)}</td>
+        <td>${noteHtml}</td>
+      </tr>`;
+    }).join("");
+
+    document.getElementById("detailCard").innerHTML = `
+      <div class="detail-head">
+        <div>
+          <div class="detail-title">Network Throughput <span>iperf2</span></div>
+          <div class="detail-sub">${isDone ? "All NICs and node pairs completed · results sorted by severity" : "NIC eth0 · pair 2/3 · reverse (snc-03 → snc-01) · 4/12 directions done"}</div>
+        </div>
+        ${pill(isDone ? "FAIL" : "RUNNING")}
+      </div>
+      <div class="detail-summary">
+        ${stats.map(([k,v,cls]) => `<div class="dstat"><div class="k">${esc(k)}</div><div class="v ${cls}">${esc(v)}</div></div>`).join("")}
+      </div>
+      <div class="progress-line">
+        <div class="pbar ${isDone ? "done" : ""}"><div style="width:${pct}%"></div></div>
+        <div class="plabel"><b>${pct}%</b> ${isDone ? "complete" : "eth0 · pair 2/3 · reverse"}</div>
+      </div>
+      <div class="pair-table-wrap">
+        <table class="pair-table">
+          <colgroup>
+            <col style="width:46px"><col style="width:158px"><col style="width:86px"><col style="width:76px"><col style="width:126px"><col style="width:78px"><col style="width:172px">
+          </colgroup>
+          <thead><tr><th>NIC</th><th>Traffic</th><th>SUM</th><th>Baseline</th><th>Util</th><th>Verdict</th><th>Note</th></tr></thead>
+          <tbody>${rowHtml}</tbody>
+        </table>
+        <div class="table-foot">
+          <span>${isDone ? "<b>sorted:</b> failures &amp; low bandwidth first" : "<b>live view:</b> completed rows + current direction"}</span>
+          <span>threshold <b>90%</b> · ethtool Speed baseline</span>
+        </div>
+      </div>`;
+  }
+
+  function renderSummary(){
+    const items = isDone ? [
+      ["NIC eth0", "7 results", ""],
+      ["NIC eth1", "4 SKIP · 2 PASS", "warn"],
+      ["Low bandwidth", "1 pair", "bad"],
+      ["Exit code", "1", "bad"]
+    ] : [
+      ["NIC eth0", "4 / 6 done", ""],
+      ["NIC eth1", "0 / 6 done", ""],
+      ["Low bandwidth", "1 pair", "bad"],
+      ["servers", "3 / 3 up", "good"]
+    ];
+    document.getElementById("sumGrid").innerHTML = items.map(([k,v,cls]) =>
+      `<div class="sum-item"><div class="k">${esc(k)}</div><div class="v ${cls}">${esc(v)}</div></div>`
+    ).join("");
+  }
+
+  function renderLogs(){
+    const logs = isDone ? [
+      ["run", "iperf2", "all NICs completed · 12 directions · 7 PASS · 1 FAIL · 4 SKIP"],
+      ["fail", "iperf2", "eth0 · snc-01 → snc-02 forward · 8.12 Gbps (81.2% of 10 Gbps)"],
+      ["skip", "iperf2", "eth1 · snc-03 ethtool: no valid Speed · 4 directions skipped · retest required"],
+      ["ok", "iperf2", "servers stopped on 3 nodes · port 5001 released"],
+      ["ok", "run", "run completed · 4/4 checks finished · 1 failed · exit code 1"]
+    ] : [
+      ["ok", "run", "network throughput started · 2 NICs × 3 pairs × 2 directions"],
+      ["run", "iperf2", "eth0 · snc-01 → snc-02 · forward"],
+      ["fail", "iperf2", "eth0 · snc-01 → snc-02 · 8.12 Gbps (81.2% of 10 Gbps)"],
+      ["ok", "iperf2", "eth0 · snc-01 → snc-02 · reverse · 9.38 Gbps · PASS"],
+      ["run", "iperf2", "eth0 · pair 2/3 snc-01 ↔ snc-03 · reverse in progress"],
+      ["info", "iperf2", "client: iperf -c 10.24.8.11 -B 10.24.8.13 -i1 -t 5 -R"]
+    ];
+    const times = ["10:00:00","10:00:01","10:00:06","10:00:11","10:00:16","10:00:20"];
+    document.getElementById("logList").innerHTML = logs.map(([tag, who, msg], i) =>
+      `<div class="log-line"><span class="log-time">${times[i % times.length]}</span><span class="log-tag ${tag}">${tag.toUpperCase()}</span><span class="log-msg"><b>${esc(who)}</b> ${esc(msg)}</span></div>`
+    ).join("");
+  }
+
+  renderHeader();
+  renderCoverage();
+  renderNodes();
+  renderRunInfo();
+  renderChecks();
+  renderDetail();
+  renderSummary();
+  renderLogs();
+</script>
+</body>
+</html>

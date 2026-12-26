@@ -4,13 +4,13 @@ English | [简体中文](README.zh-CN.md)
 
 <img src="design/icon/snc-icon-128.png" width="100" align="right" alt="snc icon">
 
-**A hardware environment check framework for pre-deployment server validation**: a single static Go binary that turns "collect data → judge against scenario criteria → produce a PASS/FAIL verdict" into an extensible plugin system. Plugin implementations live in a separate repository (`server-node-checker-plugins`) and run locally on each node as precompiled binaries (CPU / memory / connectivity / example plugins). The tool also provides multi-node SSH orchestration, a terminal TUI, a status API, and a read-only web console.
+**A hardware environment check framework for pre-deployment server validation**: a single static Go binary that turns "collect data → judge against scenario criteria → produce a PASS/FAIL verdict" into an extensible plugin system. Plugin implementations live in a separate repository (`server-node-checker-plugins`) and run locally on each node as precompiled binaries (connectivity / CPU / memory / example / iperf2 network plugins). The tool also provides multi-node SSH orchestration, a terminal TUI, a status API, and a read-only web console.
 
 - GitHub repository: <https://github.com/taylor840326/server-node-checker>
 - Scenario repository (public): <https://github.com/taylor840326/server-node-scenarios>
-- Plugin repository (public): <https://github.com/taylor840326/server-node-checker-plugins> (`connectivity`, `cpu`, `memory`, `example` sources + `plugins-v*` Release plugin binaries)
+- Plugin repository (public): <https://github.com/taylor840326/server-node-checker-plugins> (`connectivity`, `cpu`, `memory`, `example`, `iperf2` sources + `plugins-v*` Release plugin binaries)
 - Module path: `github.com/taylor840326/server-node-checker`, license Apache-2.0 ([LICENSE](LICENSE))
-- Current status: **G0–G5 complete, v0.4.0 released** ([Release v0.4.0](https://github.com/taylor840326/server-node-checker/releases/tag/v0.4.0)): v0.1.0 delivered the framework + CPU/memory checks + the Example scenario; v0.2.0 added the `snc clean` cleanup command; v0.2.1 fixed remote cleanup in-use detection and the command output stream race; v0.3.0 split plugins into an independent repository and added the external plugin protocol v1, `snc plugins add/update/remove/list`, and plugin repository management; v0.4.0 moved the external tool manifest `manifest.json` and the `tools-stress-ng-*` Release into the plugin repository, with `snc deps` resolving tool specs from plugin repositories and expanded path/version probe fields (system disk/data disk/network checks are planned for v2)
+- Current status: **G0–G5 complete, v0.5.0 released** ([Release v0.5.0](https://github.com/taylor840326/server-node-checker/releases/tag/v0.5.0)): v0.1.0 delivered the framework + CPU/memory checks + the Example scenario; v0.2.0 added the `snc clean` cleanup command; v0.2.1 fixed remote cleanup in-use detection and the command output stream race; v0.3.0 split plugins into an independent repository and added the external plugin protocol v1, `snc plugins add/update/remove/list`, and plugin repository management; v0.4.0 moved the external tool manifest `manifest.json` and the `tools-stress-ng-*` Release into the plugin repository, with `snc deps` resolving tool specs from plugin repositories and expanded path/version probe fields; v0.5.0 adds the Ethernet `iperf2` full-mesh throughput check (all node pairs, control node included, forward + `-R`, `ethtool` negotiated-speed baseline, 90% threshold, multi-NIC, runner-scheduled serial pairs) in a new `iperf2` plugin with `iperf >= 2.1.0`/`ethtool` dependencies, configurable NIC addresses in `nodes.yaml`, Web/TUI pair result tables, and the `example` scenario 1.0.2 with `iperf2` disabled by default (system disk/data disk/RDMA checks remain planned for v2)
 
 ## Why use it
 
@@ -25,21 +25,22 @@ English | [简体中文](README.zh-CN.md)
 | Capability | Description |
 | --- | --- |
 | Framework | Plugin protocol v1 (external static binaries + stdio NDJSON), scenario/criteria YAML, rule engine (`== != > >= < <= in not_in between`, missing-value policy, traceable sources), state snapshots and event bus, reports, exit codes `0/1/2` |
-| Plugins (separate repository) | `server-node-checker-plugins` provides `connectivity` (SSH key auth/privilege escalation/binary dispatch preflight), `cpu` (all-core stress-ng stress test, judging compute errors), `memory` (stress-ng fills 80% of total MemTotal with sustained page churn, judging compute errors and OOM), and `example`; `snc plugins add/update/remove/list` manages plugin repositories and sources |
+| Plugins (separate repository) | `server-node-checker-plugins` provides `connectivity` (SSH key auth/privilege escalation/binary dispatch preflight), `cpu` (all-core stress-ng stress test, judging compute errors), `memory` (stress-ng fills 80% of total MemTotal with sustained page churn, judging compute errors and OOM), `example`, and `iperf2` (v0.5.0: full-mesh TCP throughput between every node pair, all nodes including control, serial order, forward + `-R`, initiator ethtool Speed baseline, pass at >= 90%, multi-NIC); `snc plugins add/update/remove/list` manages plugin repositories and sources |
+| Ethernet iperf2 (v0.5.0) | Plugin/check `iperf2`: explicitly configured reachable control node in `nodes.yaml`; node `nics: {eth0: IP, eth1: IP}` address map; all nodes start `iperf -i1 -s` servers, runner runs directed clients serially (`i < j`, forward then reverse `-R`), `-P 32`, port 5001, per-direction duration = check duration, `nic`/`nics` option (default `eth0`); `ethtool` negotiated speed of the initiator as baseline; exactly 90% passes, invalid speed → SKIP with retest note, below 90% → continue all tests then FAIL; timeout auto-extended; Web/TUI show every pair/direction result with failures first; tools `iperf >= 2.1.0` + `ethtool` from the plugin manifest |
 | External plugin management (v0.3.0) | The official repository `official` is pre-registered by default; supports adding private/custom repositories (`snc plugins add <owner/repo|URL|local-dir> --yes`), `update` to refresh, `remove` to delete only the registration and catalog (without cascading deletion of downloaded files), and `list` showing `SOURCE/REPO`; downloads require `--yes`; duplicate plugin names across repositories are rejected; binaries are dispatched to and executed locally on each target node after sha256 verification |
-| Scenarios | `example` (`fast` 1h / `durable` 24h, both overridable with `--duration` or in the scenario) |
+| Scenarios | `example` 1.0.2 (`fast` 1h / `durable` 24h, both overridable with `--duration` or in the scenario; v0.5.0 adds `iperf2` **disabled by default**, fast 1m / durable 5m per direction, enable via `--check-param iperf2.enabled=true`) |
 | Multi-node | `--config nodes.yaml` specifies nodes; supports direct root execution, passwordless sudo for regular users, and **interactive sudo password** (masked input on TTY, kept in memory only, reusable across all nodes) |
-| Dependencies | `snc deps check|install --scenario example [--yes]`; install priority: GitHub precompiled static assets → apt → dnf (EPEL); supports `HTTPS_PROXY`/`HTTP_PROXY` |
+| Dependencies | `snc deps check|install --scenario example [--yes]`; install priority: GitHub precompiled static assets → apt → dnf (EPEL); supports `HTTPS_PROXY`/`HTTP_PROXY`; tools include `stress-ng >= 0.18.0` (CPU/memory) and, when `iperf2` is enabled, `iperf >= 2.1.0` + `ethtool` from the plugin repository `manifest.json` |
 | Presentation | TUI (bubbletea/lipgloss, English multi-colour), `--web` read-only web console, status API, JSON reports + terminal summary |
 | Cleanup (v0.2.0, fixed in v0.2.1, plugins included by default since v0.3.0) | `snc clean`: removes reports/logs/pulled scenarios/plugin binaries and caches/local temporary leftovers based on the artifact ledger; `--remote --config nodes.yaml` cleans remote temporary directories; `--tools` removes tool binaries newly installed by `snc`; `--dry-run` previews and `--yes` confirms; modified files require `--force`; system packages and `known_hosts` are never cleaned |
-| Reserved | `sysdisk` / `datadisk` / `ethernet` (iperf2 mesh testing) and other scenario items are placeholders, to be implemented in v2 |
+| Reserved | `sysdisk` / `datadisk` / RDMA scenario items are placeholders, to be implemented in v2; Ethernet `iperf2` is implemented in v0.5.0 |
 
 ## Installation
 
 Download static binaries (Linux) from GitHub Releases:
 
 ```bash
-curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.4.0/snc-linux-amd64
+curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.5.0/snc-linux-amd64
 # or snc-linux-arm64
 chmod +x snc-linux-amd64
 sudo mv snc-linux-amd64 /usr/local/bin/snc
@@ -50,7 +51,7 @@ Build from source (Go ≥ 1.24):
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.4.0" \
+  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.5.0" \
   -o snc ./cmd/snc
 ```
 
@@ -67,7 +68,7 @@ snc plugins update --yes
 snc plugins list --deps
 snc plugins add <owner/repo|URL|local-dir> --name myplugins --yes   # optional: custom/private plugin repository
 
-# 3. Check/install node dependencies (derived from the plugins enabled by the scenario, e.g. stress-ng >= 0.18.0)
+# 3. Check/install node dependencies (derived from the plugins enabled by the scenario: stress-ng >= 0.18.0, plus iperf >= 2.1.0 and ethtool when iperf2 is enabled)
 snc deps check  --scenario example
 snc deps install --scenario example --yes
 
@@ -167,7 +168,7 @@ Scenario lookup order: explicit path → `--scenario-dir` → `$SNC_SCENARIO_DIR
 
 ## External tools and dependency distribution
 
-- CPU/memory checks depend on `stress-ng >= 0.18.0`. `snc deps install --scenario example --yes` tries, in order: plugin repository GitHub Release static assets (`tools-stress-ng-<ver>` from `server-node-checker-plugins`, with sha256 verification) → `apt` → `dnf` (EPEL permitted on RHEL). It can also be installed automatically during `snc check` with `--install-deps --yes`.
+- CPU/memory checks depend on `stress-ng >= 0.18.0`; the v0.5.0 `iperf2` check additionally depends on `iperf >= 2.1.0` (for `-R`) and `ethtool` (manifest entries with apt/dnf package names). `snc deps install --scenario example --yes` tries, in order: plugin repository GitHub Release static assets (`tools-stress-ng-<ver>` from `server-node-checker-plugins`, with sha256 verification) → `apt` → `dnf` (EPEL permitted on RHEL). It can also be installed automatically during `snc check` with `--install-deps --yes`. When `iperf2` is disabled (the example default), `iperf`/`ethtool` are not part of the dependency set.
 - The external tool manifest `manifest.json` is distributed with plugin repositories (since v0.4.0): when fetching the plugin `catalog.yaml`, `snc plugins add/update --yes` also fetches/validates and caches it at `~/.local/share/snc/plugins/<repo>/manifest.json`; `snc deps` resolves the tool spec from the repository that owns the plugin declaring the dependency (conflicting definitions across repositories raise an error; missing entries fall back to PATH and apt/dnf). The manifest supports optional `paths`/`versionArgs`/`versionPattern` probe fields; if an executable exists but its version cannot be parsed while a minimum version is required, its status is `unknown`, and `deps install` refuses to overwrite it.
 - The manifest and tool publishing workflow are maintained in [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins): its `manifest.json` pins `repo/releaseTag/assets/sha256`, built (amd64/arm64) and checksum-backfilled by the plugin repository's `tools-release.yml`, with build script `scripts/build-stress-ng.sh` in the plugin repository. The main repository no longer embeds `tools/manifest.json`; the old main-repository `tools-stress-ng-0.18.07` Release is kept only for v0.3.0 compatibility.
 - All dependency installs write to `/usr/local/bin` (overridable with `--install-dir`), with atomic replacement for temp files and downloads; supports `HTTP_PROXY`/`HTTPS_PROXY`.
@@ -199,7 +200,7 @@ CI/CD (GitHub Actions):
 ```
 cmd/snc/            entrypoint (initializes the external plugin host)
 pkg/
-  plugin/           plugin SDK and protocol v1 (contract, registry, stdio NDJSON, pluginmain entry, plugintest suite)
+  plugin/           plugin SDK and protocol v1 (contract, registry, stdio NDJSON, pluginmain entry, plugintest suite, pairwise SDK + ethtool parsing)
   pluginrepo/       plugin repository management (registry, catalog fetch/validation, download/update/remove, external plugin host)
   criteria/         rule engine (parse/merge/evaluate)
   scenario/         scenario loading, validation, remote repository pull
@@ -207,11 +208,11 @@ pkg/
   node/             Executor interface, local executor, SSH executor, sudo wrapper, nodes.yaml
   deps/             tool manifest parsing (from plugin repositories), probing, installation (GitHub→apt→dnf)
   artifacts/        artifact ledger (record/verify/remove artifacts generated by snc, used by snc clean)
-  runner/           multi-node orchestration, preflight, concurrent execution, aggregation, cleanup
+  runner/           multi-node orchestration, preflight, concurrent execution, pairwise (iperf2) scheduling, aggregation, cleanup
   report/           JSON reports, exit codes, terminal summary
-  tui/              bubbletea TUI
+  tui/              bubbletea TUI (incl. IPERF2 RESULTS table)
   api/              HTTP API / SSE / Basic Auth / rate limiting / security headers
-  web/              go:embed single-page console
+  web/              go:embed single-page console (incl. iperf2 pair results)
   app/ cli/         application flows (including clean) and cobra commands
 docs/               requirements analysis, architecture, CLI reference, status schema, QA record
 design/demo/        frontend demo for review (visually consistent with the web console)
@@ -224,21 +225,22 @@ tests/e2e/          container e2e scripts and shortened criteria fixtures (inclu
 
 ## Documentation
 
-- [Requirements analysis](docs/product/requirements-analysis.md) (G0 confirmed v0.8, D-01~D-65, including `snc clean` FR-16, external plugin repository FR-17, and moving the tool manifest into the plugin repository FR-18)
-- [Architecture design](docs/architecture/architecture.md) (v0.9, including artifact ledger/cleanup ADR-013, plugin repository/external plugins ADR-014, and external tool manifest ADR-015)
-- [CLI reference](docs/architecture/cli-reference.md) (v1.3 frozen, including `snc clean`, external plugin repository commands, and the external tool manifest)
+- [Requirements analysis](docs/product/requirements-analysis.md) (G0 confirmed v0.9, D-01~D-70, including `snc clean` FR-16, external plugin repository FR-17, moving the tool manifest into the plugin repository FR-18, and the Ethernet iperf2 full-mesh check FR-19)
+- [Architecture design](docs/architecture/architecture.md) (v1.0, including artifact ledger/cleanup ADR-013, plugin repository/external plugins ADR-014, external tool manifest ADR-015, runner-central pairwise scheduling ADR-016, and Ethernet iperf2 check ADR-017)
+- [CLI reference](docs/architecture/cli-reference.md) (v1.4 frozen, including `snc clean`, external plugin repository commands, the external tool manifest, and the Ethernet iperf2 check)
 - [Status snapshot schema](docs/architecture/schemas/status.schema.json)
 - [QA verification record](docs/qa/test-report.md)
-- [Frontend demo](design/demo/index.html) (for review, simulated data; the real console is `--web`)
+- [Frontend demo](design/demo/index.html) (for review, simulated data; the real console is `--web`; iperf2 Web/TUI review mockups and screenshots are in [design/demo/iperf2/](design/demo/iperf2/))
 - [Icon assets](design/icon/README.md) (SVG / PNG 16–1024 / ICO / ICNS, regenerated with `scripts/build-icons.sh`)
 
-## Known limitations (v0.4.0)
+## Known limitations (v0.5.0)
 
-- Only CPU and memory checks are implemented; system disk/data disk/network/RDMA are planned for v2 (placeholders reserved in scenarios).
+- Implemented checks: connectivity, CPU, memory and Ethernet iperf2 (disabled by default in `example`); system disk, data disk and RDMA are planned for v2 (placeholders reserved in scenarios).
+- Full iperf2 execution requires at least two nodes, an explicit `role: control` node with a reachable (non-loopback) address and `nodes[].nics` addresses for every tested NIC; single-node runs with iperf2 enabled fail configuration validation with exit 2.
 - `snc clean` only cleans artifacts of this tool that are recorded in the ledger or identifiable through content validation (plugin binaries and catalogs are included by default since v0.3.0); system packages installed via apt/dnf and `~/.ssh/known_hosts` are never cleaned; remote cleanup requires `--remote --config nodes.yaml`.
 - Plugins are no longer embedded in the `snc` binary: on first use (or after an upgrade) run `snc plugins update --yes` to pull plugins from the official repository; if a scenario references a plugin that has not been downloaded, the command exits 2 with a hint; if the plugin repository is unreachable, old caches are kept.
 - The plugin repository registry (`~/.config/snc/plugins/repos.yaml`) and cache (`~/.local/share/snc/plugins/`) are shared by the local user running `snc`, not distinguished per SSH target user.
-- The plugin repository Release must first publish `plugins-v<version>` and backfill sha256 in the plugin repository catalog; the main repository CI e2e clones the public plugin repository `server-node-checker-plugins` to build the plugin fixture and reads its `manifest.json` for stress-ng pinning.
+- The plugin repository Release must first publish `plugins-v<version>` and backfill sha256 in the plugin repository catalog; the main repository CI e2e clones the public plugin repository `server-node-checker-plugins` to build the plugin fixture (including `iperf2`) and reads its `manifest.json` for stress-ng pinning.
 - The external tool manifest is released with the plugin repository: since v0.4.0, `snc deps` can resolve pinned GitHub Release tool assets only after `snc plugins update --yes` has pulled the plugin repository (including `manifest.json`); local plugin repositories only cache the manifest, and tool downloads support GitHub Releases only.
 - The 24h profile is verified only by shortened runs of the same code path; CI does not run a real 24h run. Use `--profile durable` on site as needed.
 - Pure-Go SSH does not parse `~/.ssh/config`; use `nodes.yaml` or `--ssh-user/--ssh-key/--ssh-port`.

@@ -2,9 +2,9 @@
 
 # snc 命令行参数说明（CLI Reference）
 
-> 状态：**v1.3 冻结**（2026-12-25，G2 增量：v1.0 + `snc clean` + 外部插件仓库管理 + 外部工具清单迁入插件仓库）｜适用二进制：`snc`（Server Node Checker）
-> 关联：[需求分析](../product/requirements-analysis.zh-CN.md) v0.8 · [架构设计](architecture.zh-CN.md) v0.9 · [前端 Demo](../../design/demo/index.html)
-> `x-status: frozen`。v1.0 契约已于 2026-12-25 冻结（§14）；v1.1 增量新增 `snc clean`（§15）；v1.2 增量新增外部插件仓库命令与 `plugins list` 来源字段（§16）；v1.3 增量将外部工具清单迁入插件仓库并扩展依赖探测字段（§17），不改变既有命令语义。标 **♦** 的为初始子命令之外的**建议新增项**（用户未否决，按保留处理）。
+> 状态：**v1.4 冻结**（2026-12-26，G2 增量：v1.0 + `snc clean` + 外部插件仓库管理 + 外部工具清单迁入插件仓库 + 以太网 iperf2 全互连检查）｜适用二进制：`snc`（Server Node Checker）
+> 关联：[需求分析](../product/requirements-analysis.zh-CN.md) v0.9 · [架构设计](architecture.zh-CN.md) v1.0 · [前端 Demo](../../design/demo/index.html)（iperf2 Demo：`design/demo/iperf2/`）
+> `x-status: frozen`。v1.0 契约已于 2026-12-25 冻结（§14）；v1.1 增量新增 `snc clean`（§15）；v1.2 增量新增外部插件仓库命令与 `plugins list` 来源字段（§16）；v1.3 增量将外部工具清单迁入插件仓库并扩展依赖探测字段（§17）；v1.4 增量新增以太网 iperf2 全互连检查、节点 NIC 地址映射与成对插件协议操作（§18），不改变既有命令语义。标 **♦** 的为初始子命令之外的**建议新增项**（用户未否决，按保留处理）。
 
 ## 0. 设计约定
 
@@ -58,7 +58,7 @@ snc
 snc check --scenario <name> [--config nodes.yaml] [--criteria custom.yaml] [flags]
 ```
 
-执行一次场景检查。按场景定义的检查项顺序串行执行（v1：`connectivity` 预检 → `cpu` → `memory`），同一检查项内各节点并发（可用 `--node-concurrency` 限制）。
+执行一次场景检查。按场景定义的检查项顺序串行执行（示例：`connectivity` 预检 → `cpu` → `memory`，启用时还有 `iperf2`）；同一检查项内 CPU/内存节点并发（可用 `--node-concurrency` 限制），而成对检查（`iperf2`）按 §18 所述串行运行节点对客户端测试。
 
 ### 3.1 输入与选择
 
@@ -67,8 +67,8 @@ snc check --scenario <name> [--config nodes.yaml] [--criteria custom.yaml] [flag
 | `-s, --scenario <name\|file>` | **必填** | 场景名，或场景 YAML 文件路径（含 `/` 或以 `.yaml` / `.yml` 结尾时按文件路径处理）。场景名按 §8 顺序解析 |
 | `--scenario-dir <dir>` | 见 §8 | 场景搜索目录（优先级最高） |
 | `--profile <fast\|durable>` | 场景 `defaultProfile`（`fast`） | 档位；fast 默认 1h、durable 默认 24h（时长可在场景中配置并覆盖）。未知档位报错并列出可用档位 |
-| `--duration <dur>` | 档位默认值 | 覆盖**所有启用检查项**的时长（如 `30m`、`2h`），范围 `1m` ~ `168h`。**时长统一只用本参数**：不提供 `--cpu-duration`/`--memory-duration` 等按项参数，也不支持按项覆盖时长 |
-| `--check-param <check>.<key>=<value>` | 无 | 可重复。仅用于**非时长**参数，如 `--check-param memory.target_percent=85`、`--check-param memory.workers=8`（`<check>.duration` 被拒绝并提示改用 `--duration`） |
+| `--duration <dur>` | 档位默认值 | 覆盖**所有启用检查项**的时长（如 `30m`、`2h`），范围 `1m` ~ `168h`。**时长统一只用本参数**：不提供 `--cpu-duration`/`--memory-duration` 等按项参数，也不支持按项覆盖时长。对 `iperf2`，这是**每个方向**的时长（`iperf -t`） |
+| `--check-param <check>.<key>=<value>` | 无 | 可重复。仅用于**非时长**参数，如 `--check-param memory.target_percent=85`、`--check-param memory.workers=8`（`<check>.duration` 被拒绝并提示改用 `--duration`）。v1.4 起，`<check>.enabled=true|false` 可在过滤前开关场景检查项（如 `--check-param iperf2.enabled=true` 启用默认禁用的 iperf2；布尔值非法或检查项未知则报错退出 2） |
 | `--config <nodes.yaml>` | 无 | 节点清单与 SSH 默认配置（格式见 §9）；**节点清单只能通过本参数提供**（已去掉 `-N`） |
 | `--criteria <file>` | 无 | 用户评判规则 YAML（最高优先级，覆盖场景规则）；可重复，后者覆盖前者 |
 | `--skip-check <name>` ♦ | 无 | 跳过指定检查（按场景中的检查 `name`），可重复 |
@@ -118,7 +118,8 @@ snc check --scenario <name> [--config nodes.yaml] [--criteria custom.yaml] [flag
    - 终端不可交互（stdin 非 TTY / CI / 管道）时**不提示**，直接 FAIL（退出 `2`）并提示配置 NOPASSWD；`--no-tui` 只影响界面渲染，不改变是否可提示（取决于 stdin 是否为 TTY）。
 4. 各检查执行前按插件依赖探测节点；缺失且未给 `--install-deps --yes` → 退出 `2`，提示 `snc deps install --scenario <name> ...`。
 5. 检查项之间串行；FAIL 不自动中断后续检查（除非 `--fail-fast`）；节点在检查中途失联 → 该节点该检查记为 ERROR。
-6. 结束或 Ctrl-C：清理远端临时目录与残留 stress-ng 进程；Ctrl-C 视为执行异常，退出 `2`。
+5a. 成对检查（`iperf2`，v1.4）：runner 集中地在所有节点并行启动 `iperf -i1 -s` 服务端，按 `nodes.yaml` 顺序串行运行配对客户端（每个 NIC、`i < j`、先正向再反向 `-R`），探测发起端 `ethtool <nic>` 协商速率，记录全部配对结果，结束时停止全部服务端。缺少显式可达控制节点 / NIC 地址 / 节点少于 2 个 / 端口占用 → 打流前即 ERROR 且退出 `2`；低于阈值的配对继续执行其余测试并使检查项 FAIL（退出 `1`）；`ethtool` 速率非法为 SKIP；检查超时 = `全部有向测试总时长 + 启动/清理缓冲（每 NIC 约 3 分钟）`。
+6. 结束或 Ctrl-C：清理远端临时目录与残留 stress-ng/iperf 进程；Ctrl-C 视为执行异常，退出 `2`。
 7. Web 开启后：检查结束后保留服务，直到 Ctrl-C。
 8. 终端结束时打印摘要（每检查 PASS/FAIL/ERROR、每节点关键指标、报告路径）。
 
@@ -149,6 +150,10 @@ snc check --scenario example --config nodes.yaml --dry-run
 
 # 直接使用场景文件路径
 snc check --scenario ./server-node-scenarios/scenarios/example/scenario.yaml --config nodes.yaml --yes
+
+# 启用 iperf2 全互连检查（需显式控制节点 + nodes[].nics；每方向时长来自 --duration）
+snc check --scenario example --config nodes.yaml --only-check iperf2 \
+  --check-param iperf2.enabled=true --duration 1m --yes
 ```
 
 ## 4. `snc deps check` / `snc deps install`
@@ -408,9 +413,9 @@ apiVersion: snc/v1
 kind: Catalog
 scenarios:
   - name: example
-    version: 1.0.0
+    version: 1.0.2
     description: Example storage node pre-deployment hardware validation
-    minSncVersion: v0.1.0
+    minSncVersion: v0.5.0
     path: scenarios/example/scenario.yaml
 ```
 
@@ -421,9 +426,9 @@ apiVersion: snc/v1
 kind: Scenario
 metadata:
   name: example
-  version: 1.0.0
+  version: 1.0.2
   description: Example storage node pre-deployment hardware check
-  minSncVersion: v0.1.0
+  minSncVersion: v0.5.0
 spec:
   defaultProfile: fast
   profiles:
@@ -458,10 +463,19 @@ spec:
     - name: data-disk
       plugin: datadisk
       enabled: false
-    - name: ethernet
-      plugin: ethernet
+    # iperf2 默认禁用；用 --check-param iperf2.enabled=true 启用。
+    - name: iperf2
+      plugin: iperf2
       enabled: false
-      options: { tool: iperf2, port: 5001, mode: full-mesh-serial }
+      profiles:
+        fast:    { duration: 1m }
+        durable: { duration: 5m }
+      options:
+        nic: eth0
+        port: 5001
+        streams: 32
+        thresholdPercent: 90
+        mode: full-mesh-serial
 ```
 
 ### 8.2 场景名解析顺序（`--scenario <name>`）
@@ -498,8 +512,12 @@ nodes:
     key: ~/.ssh/id_ed25519
     labels: { rack: r1 }
     rdmaDevices: [mlx5_0]             # 预留（v2 网络 / RDMA 插件）
+    nics:                             # v0.5.0：按 NIC 地址（iperf2 必需）
+      eth0: 10.24.8.11
+      eth1: 10.25.8.11
   - name: snc-02
     address: 10.24.8.12
+    nics: { eth0: 10.24.8.12, eth1: 10.25.8.12 }
   - name: snc-03
     address: 10.24.8.13
 ```
@@ -507,7 +525,8 @@ nodes:
 规则：
 
 - `address` 必填；`name` 缺省取地址（避免重复时用 `name` 区分）。
-- **控制节点**：清单中标记 `role: control` 的条目在本地执行（不走 SSH 回环）；若清单中没有任何 `role: control`，自动把本机以 `role: control` 加入节点集合（名称取本机 hostname）。
+- **控制节点**：清单中标记 `role: control` 的条目在本地执行（不走 SSH 回环）；若清单中没有任何 `role: control`，自动把本机以 `role: control` 加入节点集合（名称取本机 hostname）。**启用 `iperf2` 时，必须显式配置一个具有可达地址的 `role: control` 节点**：自动加入的控制节点（`127.0.0.1`）会被配置错误拒绝（退出 2），因为远端节点无法访问回环地址。
+- **NIC 地址（v0.5.0）**：`nics` 为每节点可选的 `<nic-name>: <IP>` 映射；NIC 名必须非空，值必须为合法 IP 地址。每个参与 `iperf2` 的节点都必须为每个被测 NIC 提供地址；回环/不可达地址会被 iperf2 计划拒绝。客户端用 `iperf -B` 绑定其配置的 NIC 地址。
 - SSH 参数优先级：节点条目（`user@host` / 节点 `user`、`port`、`key`）> `--ssh-*` 参数 > 配置 `ssh:` > 默认值。
 - 未知字段报错（避免拼写错误静默生效）；`rdmaDevices` 在 v1 仅保存不校验。
 
@@ -535,6 +554,7 @@ nodes:
 | `deps install` | 全部满足 | 部分安装失败 | 执行异常（含缺 `--yes`） |
 | `plugins list` / `scenarios list` / `version` | 成功 | — | 执行异常 |
 | `plugins add` / `plugins update` | 成功 | 仓库不存在 / 重复登记 | 用法错误（含缺 `--yes`）、网络/下载/校验失败、catalog 或 manifest 非法 |
+| `check` 且启用 `iperf2` | 所有启用检查项 PASS / 全 SKIP 且无 FAIL/ERROR | 任一检查项 FAIL（含任一 iperf2 配对低于阈值） | 配置错误（缺显式控制节点、缺 NIC 地址/回环、节点 <2、端口占用）、服务端/客户端失败、超时、被中断 |
 | `plugins remove` | 成功 | 仓库不存在 | 用法/执行异常 |
 | `scenarios show` / `pull` | 成功 | 场景不存在 / 版本不满足 | 执行异常 |
 | `clean` | 全部清理成功或无可清理项（`--dry-run` 无保留/错误时亦为 0） | 有产物被保留（修改/不安全路径/活跃等）或删除失败 | 用法或执行错误（缺 `--yes`、`--remote` 缺 `--config`、SSH/配置错误） |
@@ -668,7 +688,7 @@ snc clean --yes --force --json      # 允许清理已修改的登记文件，JSO
 
 插件实现拆分为独立仓库 `github.com/taylor840326/server-node-checker-plugins`：
 
-- 仓库内容：`plugins/<name>/`（connectivity、cpu、memory、example 源码）、`cmd/snc-plugin-<name>/`（`pluginmain.Main` 入口）、`catalog.yaml`、`manifest.json`（v1.3 起）、`scripts/build-stress-ng.sh`、`.github/workflows/`（CI、`plugins-v<version>` Release 与手动工具发布 `tools-release.yml`）。
+- 仓库内容：`plugins/<name>/`（connectivity、cpu、memory、example，以及 v0.5.0 起的 iperf2 源码）、`cmd/snc-plugin-<name>/`（`pluginmain.Main` 入口）、`catalog.yaml`、`manifest.json`（v1.3 起）、`scripts/build-stress-ng.sh`、`.github/workflows/`（CI、`plugins-v<version>` Release 与手动工具发布 `tools-release.yml`）。
 - Release tag `plugins-v<version>`，资产包含全部插件的 `linux/amd64`、`linux/arm64` 静态二进制、`catalog.yaml`（或 manifest）与校验文件（sha256、`protocolVersion`、`minSncVersion`）。
 - catalog 要求：`apiVersion: snc/v1`、`kind: PluginCatalog`、`protocolVersion: 1`；每插件必须提供 `linux/amd64` 与 `linux/arm64` 资产且 sha256 为 64 位小写十六进制；支持 `minSncVersion`、`releaseTag`、默认 criteria 与依赖声明。
 
@@ -677,7 +697,7 @@ snc clean --yes --force --json      # 允许清理已修改的登记文件，JSO
 - 默认注册表（文件不存在时）仅包含官方仓库：`name: official`、`repo: taylor840326/server-node-checker-plugins`、`branch: main`。
 - 注册表 `$XDG_CONFIG_HOME/snc/plugins/repos.yaml`；缓存/二进制 `$XDG_DATA_HOME/snc/plugins/<repo>/catalog.yaml`、`<repo>/manifest.json` 与 `<repo>/<plugin>/<version>/<platform>/<file>`；不再支持 `SNC_PLUGIN_PATH`。
 - 首次使用外部插件前需 `snc plugins update --yes`（或 `snc plugins add <repo> --yes`）；场景与 `deps` 引用的插件名必须在已下载 catalog 中，否则退出 `2` 并提示 `snc plugins update --yes` / `snc plugins list`。
-- 插件二进制在预检阶段按目标节点平台分发并校验 sha256（worker 分发到 `/tmp/snc-<version>-<runId>/plugins/<name>`，控制节点使用本地缓存路径），插件进程在目标节点本地执行；无对应平台资产 → 退出 `2`。
+- 插件二进制在预检阶段按目标节点平台分发并校验 sha256（worker 分发到 `/tmp/snc-<version>-<runId>/plugins/<name>`，控制节点使用本地缓存路径），插件进程在目标节点本地执行；无对应平台资产 → 退出 `2`。自 v0.5.0 起二进制还接受 `server`/`client` 子命令，用于 runner 调度的成对检查（catalog 中声明 `pairwise: true`）。
 - 同一本地用户的仓库/缓存共享（不按 SSH 目标用户区分），不同用户由各自 HOME/XDG 隔离。
 
 安全与确认：
@@ -770,7 +790,7 @@ snc clean --yes --plugins
 
 - 主仓库删除 `tools/`（`manifest.json`、`embed.go`）、`.github/workflows/tools-release.yml` 与 `scripts/build-stress-ng.sh`；工具构建/发布工作流迁到插件仓库（手动 `workflow_dispatch`），在插件仓库发布 `tools-stress-ng-0.18.07` Release（资产 `stress-ng-linux-amd64`、`stress-ng-linux-arm64`、`SHA256SUMS`，sha256 与旧主仓库 Release 相同），并回填插件仓库 `manifest.json`。
 - 主仓库旧 `tools-stress-ng-0.18.07` Release 保留只读，用于兼容 v0.3.0 二进制（v0.3.0 内嵌旧 manifest）；v0.4.0 起 `snc` 只使用插件仓库 manifest。
-- 插件仓库 catalog 与插件二进制版本不变（`minSncVersion` 仍为 `v0.3.0`）；主仓库版本 `v0.4.0`。
+- 插件仓库 catalog 与插件二进制版本不变（`minSncVersion` 仍为 `v0.3.0`）；主仓库版本 `v0.4.0`。自 v0.5.0 起 manifest 还声明 iperf2 插件所需的 `iperf`（`>= 2.1.0`）与 `ethtool`（`>= 1.0`）（apt/dnf，`--version` 探测）。
 
 ### 17.5 示例
 
@@ -785,4 +805,92 @@ snc deps check --scenario example --json
 # 删除仓库登记（manifest+catalog 缓存删除，二进制保留）
 snc plugins remove official
 snc clean --yes --plugins
+```
+
+
+---
+
+## 18. 以太网 iperf2 全互连检查（v1.4 增量，2026-12-26 确认）
+
+> 已确认需求 D-67~D-70（需求分析 v0.9 §10.7）；Web/TUI Demo 已评审通过：`design/demo/iperf2/`。
+
+### 18.1 检查项、选项与场景
+
+场景通过检查名与插件名 `iperf2` 引用该插件。Catalog 条目声明 `pairwise: true`。
+
+```yaml
+- name: iperf2
+  plugin: iperf2
+  enabled: false                 # 用 --check-param iperf2.enabled=true 启用
+  profiles:
+    fast:    { duration: 1m }
+    durable: { duration: 5m }
+  options:
+    nic: eth0                    # 默认；或 nics: [eth0, eth1]（二者互斥）
+    port: 5001                   # 默认 TCP 端口
+    streams: 32                  # 默认 -P
+    thresholdPercent: 90         # 默认通过阈值（恰好 90 通过）
+    mode: full-mesh-serial       # 唯一支持的模式
+```
+
+| 选项 | 默认 | 说明 |
+| --- | --- | --- |
+| `nic` | `eth0` | 单个被测 NIC 名称 |
+| `nics` | — | NIC 名称列表；与 `nic` 互斥；空/重复名称报错；每个 NIC 依次做全互连串行测试 |
+| `port` | `5001` | iperf TCP 端口（1–65535）；端口占用/服务端启动失败为 ERROR |
+| `streams` | `32` | iperf `-P` 并行流数（>= 1） |
+| `thresholdPercent` | `90` | 通过所需的最低 SUM/基线利用率（0 < x <= 100；恰好等于阈值通过） |
+| `mode` | `full-mesh-serial` | 仅支持 `full-mesh-serial` |
+
+每方向时长沿用现有检查时长（场景 profile 时长或 `--duration`）；options 中的 `duration` 会被拒绝。仅 TCP；不提供 UDP 选项。
+
+### 18.2 参与者、顺序与执行
+
+- 所有节点（含控制节点）均参与。节点顺序即 `nodes.yaml` 中的顺序。配对为所有 `i < j`；每对先测正向（`i` 客户端 → `j` 服务端）再测反向（`-R`，客户端/服务端方向互换）。测试**全局串行**，一次一个方向，按 `nodes.yaml` 顺序；配置多个 NIC 时按 NIC 依次进行。
+- runner 集中编排（方案 B）：在**所有节点并行**启动 `iperf -i1 -s` 服务端（插件 `server` 操作在监听后报告 `ready`）；通过插件 `client` 操作运行每个客户端（`iperf -c <serverAddress> -B <clientAddress> -i 1 -t <duration> -P <streams> -p <port> -f m`，反向加 `-R`）；收集 SUM 带宽；结束时停止全部服务端（出错/中断时同样停止）。服务端在整个检查期间保持存活。
+- 打流前的校验错误（退出 2 / 检查项 ERROR）：节点少于 2 个；缺少显式 `role: control` 节点或其地址为回环（自动加入的 `127.0.0.1`）；节点缺少 `nics.<nic>`；NIC 地址为回环；NIC 重复；端口/流数/阈值/模式非法；端口占用/服务端启动失败。
+- 进度：NIC → 节点对 → 方向（`done/total`），显示当前命令与发起端基线；检查超时 = `有向测试数 × 每方向时长 + 启动/清理缓冲（每 NIC 约 3 分钟）`。
+
+### 18.3 基线、结论、指标与报告
+
+- 基线：发起节点的 `ethtool <nic>` `Speed:` 行（Mb/s；`Gb/s` 自动换算）。利用率 = iperf SUM Mbps / 基线 Mbps × 100。
+- 每方向结论：利用率 >= thresholdPercent（恰好相等通过）为 PASS；低于则 FAIL（继续跑完其余测试；低带宽配对会报告供复测）；`ethtool` Speed 缺失/非法/`Unknown!` 时为 SKIP（不打流，备注 `retest required`）；命令/超时/服务端失败或结果非法为 ERROR。
+- 检查项结论：存在 ERROR 则 ERROR；否则存在 FAIL 则 FAIL；否则存在 SKIP 则 SKIP；否则 PASS。全 SKIP 的检查项本身不会使进程以非零退出（无 FAIL/ERROR）。
+- 指标：`pairs_total`、`pairs_passed`、`pairs_failed`、`pairs_skipped`、`pairs_error`；findings：`iperf2_pair`，expected 为 `>= <threshold>% of negotiated link speed`。
+- 状态/报告字段：`checks[].thresholdPercent`、`checks[].nics`、`nodes[].nics` 与 `checks[].pairs[]`（`index`、`nic`、`from`、`to`、`reverse`、`client`、`server`、`state`、`sumMbps`、`baselineMbps`、`utilizationPercent`、`verdict`、`note`、`command`）。行排序为 ERROR → FAIL → WARN → SKIP → PASS（失败/低带宽优先）；节点结论反映参与健康度（已完成参与的节点即使某个配对失败仍为 PASS）。
+- Web/TUI：检查表显示 `Network Throughput` / `iperf2`；详情卡片显示阈值、NIC、配对、完成情况与结果表；TUI 显示 `IPERF2 RESULTS` 以及当前命令/基线；多 NIC 地址显示在节点卡片中。
+
+### 18.4 依赖与版本
+
+- 工具：`iperf >= 2.1.0`（`-R`/`--reverse` 需要）与 `ethtool`；声明于`插件仓库 manifest.json`（apt/dnf 包名、`--version` 探测模式）；`snc deps check|install` 从所属插件仓库解析它们。
+- 插件：`server-node-checker-plugins` 中的 `iperf2` 1.0.0，发布在 `plugins-v0.1.3`（双架构二进制、固定 catalog sha256）。场景：`example` 1.0.2（要求 snc `v0.5.0`），发布在 `server-node-scenarios` `v1.0.1`。主二进制：`v0.5.0`。
+
+### 18.5 示例
+
+```yaml
+# nodes.yaml（iperf2 必须显式配置控制节点与可达 NIC 地址）
+apiVersion: snc/v1
+kind: NodeConfig
+nodes:
+  - name: snc-01
+    address: 10.24.8.11
+    role: control
+    nics: { eth0: 10.24.8.11, eth1: 10.25.8.11 }
+  - name: snc-02
+    address: 10.24.8.12
+    nics: { eth0: 10.24.8.12, eth1: 10.25.8.12 }
+  - name: snc-03
+    address: 10.24.8.13
+    nics: { eth0: 10.24.8.13, eth1: 10.25.8.13 }
+```
+
+```bash
+# 为已启用检查项安装 iperf/ethtool + stress-ng 依赖
+snc deps check --scenario example --config nodes.yaml
+snc deps install --scenario example --config nodes.yaml --yes
+
+# 以双 NIC、每方向 1m 运行默认禁用的 iperf2 检查
+snc check --scenario example --config nodes.yaml --only-check iperf2 \
+  --check-param iperf2.enabled=true --check-param iperf2.nics=eth0,eth1 \
+  --duration 1m --yes
 ```

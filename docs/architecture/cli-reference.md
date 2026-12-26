@@ -2,9 +2,9 @@ English | [简体中文](cli-reference.zh-CN.md)
 
 # snc Command-Line Arguments (CLI Reference)
 
-> Status: **v1.3 frozen** (2026-12-25, G2 increment: v1.0 + `snc clean` + external plugin repository management + external tool manifest moved into plugin repository) | Applicable binary: `snc` (Server Node Checker)
-> Related: [Requirements Analysis](../product/requirements-analysis.md) v0.8 · [Architecture Design](architecture.md) v0.9 · [Frontend Demo](../../design/demo/index.html)
-> `x-status: frozen`. The v1.0 contract was frozen on 2026-12-25 (§14); v1.1 increment adds `snc clean` (§15); v1.2 increment adds external plugin repository commands and the `plugins list` source field (§16); v1.3 increment moves the external tool manifest into the plugin repository and extends dependency probe fields (§17), without changing the semantics of existing commands. Items marked **♦** are **proposed additions** beyond the initial subcommands (not rejected by the user; retained).
+> Status: **v1.4 frozen** (2026-12-26, G2 increment: v1.0 + `snc clean` + external plugin repository management + external tool manifest moved into plugin repository + Ethernet iperf2 full-mesh check) | Applicable binary: `snc` (Server Node Checker)
+> Related: [Requirements Analysis](../product/requirements-analysis.md) v0.9 · [Architecture Design](architecture.md) v1.0 · [Frontend Demo](../../design/demo/index.html) (iperf2 demo: `design/demo/iperf2/`)
+> `x-status: frozen`. The v1.0 contract was frozen on 2026-12-25 (§14); v1.1 increment adds `snc clean` (§15); v1.2 increment adds external plugin repository commands and the `plugins list` source field (§16); v1.3 increment moves the external tool manifest into the plugin repository and extends dependency probe fields (§17); v1.4 increment adds the Ethernet iperf2 full-mesh check, node NIC address maps, and pairwise plugin protocol operations (§18), without changing the semantics of existing commands. Items marked **♦** are **proposed additions** beyond the initial subcommands (not rejected by the user; retained).
 
 ## 0. Design Conventions
 
@@ -58,7 +58,7 @@ snc
 snc check --scenario <name> [--config nodes.yaml] [--criteria custom.yaml] [flags]
 ```
 
-Run one scenario check. Checks execute serially in the order defined by the scenario (v1: `connectivity` preflight → `cpu` → `memory`); within one check, nodes run concurrently (can be limited with `--node-concurrency`).
+Run one scenario check. Checks execute serially in the order defined by the scenario (example: `connectivity` preflight → `cpu` → `memory`, and `iperf2` when enabled); within one check, CPU/memory nodes run concurrently (can be limited with `--node-concurrency`), while a pairwise check (`iperf2`) runs node-pair client tests serially as described in §18.
 
 ### 3.1 Input and Selection
 
@@ -67,8 +67,8 @@ Run one scenario check. Checks execute serially in the order defined by the scen
 | `-s, --scenario <name\|file>` | **required** | Scenario name, or scenario YAML file path (treated as a file path when it contains `/` or ends with `.yaml` / `.yml`). Scenario names resolve in §8 order |
 | `--scenario-dir <dir>` | see §8 | Scenario search directory (highest priority) |
 | `--profile <fast\|durable>` | scenario `defaultProfile` (`fast`) | Profile; fast defaults to 1h, durable defaults to 24h (durations can be configured in the scenario and override). Unknown profile errors and lists available profiles |
-| `--duration <dur>` | profile default | Overrides the duration of **all enabled checks** (e.g. `30m`, `2h`), range `1m` ~ `168h`. **Duration is set only through this flag**: no per-item flags such as `--cpu-duration`/`--memory-duration` are provided, and per-item duration overrides are not supported |
-| `--check-param <check>.<key>=<value>` | none | Repeatable. Only for **non-duration** parameters, e.g. `--check-param memory.target_percent=85`, `--check-param memory.workers=8` (`<check>.duration` is rejected with a hint to use `--duration`) |
+| `--duration <dur>` | profile default | Overrides the duration of **all enabled checks** (e.g. `30m`, `2h`), range `1m` ~ `168h`. **Duration is set only through this flag**: no per-item flags such as `--cpu-duration`/`--memory-duration` are provided, and per-item duration overrides are not supported. For `iperf2`, this is the duration of **each direction** (`iperf -t`) |
+| `--check-param <check>.<key>=<value>` | none | Repeatable. Only for **non-duration** parameters, e.g. `--check-param memory.target_percent=85`, `--check-param memory.workers=8` (`<check>.duration` is rejected with a hint to use `--duration`). Since v1.4, `<check>.enabled=true|false` toggles a scenario check before filtering (e.g. `--check-param iperf2.enabled=true` enables the disabled iperf2 check; invalid boolean or an unknown check errors, exit 2) |
 | `--config <nodes.yaml>` | none | Node inventory and SSH defaults (format in §9); **the node inventory can only be provided through this flag** (`-N` removed) |
 | `--criteria <file>` | none | User criteria YAML (highest priority, overrides scenario rules); repeatable, later ones override earlier ones |
 | `--skip-check <name>` ♦ | none | Skip the specified check (by the check `name` in the scenario), repeatable |
@@ -118,7 +118,8 @@ Run one scenario check. Checks execute serially in the order defined by the scen
    - When the terminal is non-interactive (stdin not a TTY / CI / pipe), **do not prompt**, directly FAIL (exit `2`) and hint to configure NOPASSWD; `--no-tui` only affects UI rendering and does not change whether prompting is possible (depends on whether stdin is a TTY).
 4. Before each check, probe node dependencies according to plugins; missing and `--install-deps --yes` not given → exit `2`, hinting `snc deps install --scenario <name> ...`.
 5. Checks run serially; FAIL does not automatically abort subsequent checks (unless `--fail-fast`); if a node becomes unreachable mid-check → that check for that node is recorded as ERROR.
-6. On completion or Ctrl-C: clean up remote temporary directories and leftover stress-ng processes; Ctrl-C is treated as an execution error, exit `2`.
+5a. Pairwise check (`iperf2`, v1.4): the runner centrally starts `iperf -i1 -s` servers on all nodes in parallel, runs serial pair clients in `nodes.yaml` order (per NIC, `i < j`, forward then reverse `-R`), probes the initiator's `ethtool <nic>` negotiated speed, records all pair results, and stops all servers at the end. Missing explicit reachable control node / NIC addresses / fewer than 2 nodes / busy port → ERROR with exit `2` before traffic; below-threshold pairs continue the remaining tests and make the check FAIL (exit `1`); invalid ethtool speed is SKIP; check timeout is `total directed test time + startup/cleanup buffer (~3 min per NIC)`.
+6. On completion or Ctrl-C: clean up remote temporary directories and leftover stress-ng/iperf processes; Ctrl-C is treated as an execution error, exit `2`.
 7. With Web enabled: keep the service running after checks finish until Ctrl-C.
 8. At the end print the summary to the terminal (PASS/FAIL/ERROR per check, key metrics per node, report path).
 
@@ -149,6 +150,10 @@ snc check --scenario example --config nodes.yaml --dry-run
 
 # Use a scenario file path directly
 snc check --scenario ./server-node-scenarios/scenarios/example/scenario.yaml --config nodes.yaml --yes
+
+# Enable the iperf2 full-mesh check (explicit control node + nodes[].nics required; per-direction duration from --duration)
+snc check --scenario example --config nodes.yaml --only-check iperf2 \
+  --check-param iperf2.enabled=true --duration 1m --yes
 ```
 
 ## 4. `snc deps check` / `snc deps install`
@@ -408,9 +413,9 @@ apiVersion: snc/v1
 kind: Catalog
 scenarios:
   - name: example
-    version: 1.0.0
+    version: 1.0.2
     description: Example storage node pre-deployment hardware validation
-    minSncVersion: v0.1.0
+    minSncVersion: v0.5.0
     path: scenarios/example/scenario.yaml
 ```
 
@@ -421,9 +426,9 @@ apiVersion: snc/v1
 kind: Scenario
 metadata:
   name: example
-  version: 1.0.0
+  version: 1.0.2
   description: Example storage node pre-deployment hardware check
-  minSncVersion: v0.1.0
+  minSncVersion: v0.5.0
 spec:
   defaultProfile: fast
   profiles:
@@ -458,10 +463,19 @@ spec:
     - name: data-disk
       plugin: datadisk
       enabled: false
-    - name: ethernet
-      plugin: ethernet
+    # iperf2 is disabled by default; enable with --check-param iperf2.enabled=true.
+    - name: iperf2
+      plugin: iperf2
       enabled: false
-      options: { tool: iperf2, port: 5001, mode: full-mesh-serial }
+      profiles:
+        fast:    { duration: 1m }
+        durable: { duration: 5m }
+      options:
+        nic: eth0
+        port: 5001
+        streams: 32
+        thresholdPercent: 90
+        mode: full-mesh-serial
 ```
 
 ### 8.2 Scenario Name Resolution Order (`--scenario <name>`)
@@ -498,8 +512,12 @@ nodes:
     key: ~/.ssh/id_ed25519
     labels: { rack: r1 }
     rdmaDevices: [mlx5_0]             # reserved (v2 network / RDMA plugin)
+    nics:                             # v0.5.0: per-NIC addresses (required for iperf2)
+      eth0: 10.24.8.11
+      eth1: 10.25.8.11
   - name: snc-02
     address: 10.24.8.12
+    nics: { eth0: 10.24.8.12, eth1: 10.25.8.12 }
   - name: snc-03
     address: 10.24.8.13
 ```
@@ -507,7 +525,8 @@ nodes:
 Rules:
 
 - `address` is required; `name` defaults to the address (use `name` to distinguish duplicates).
-- **Control node**: entries marked `role: control` in the inventory execute locally (no SSH loopback); if the inventory has no `role: control` entry, this machine is automatically added to the node set with `role: control` (named by the local hostname).
+- **Control node**: entries marked `role: control` in the inventory execute locally (no SSH loopback); if the inventory has no `role: control` entry, this machine is automatically added to the node set with `role: control` (named by the local hostname). **When `iperf2` is enabled, an explicit `role: control` node with a reachable address is required**: the auto-added control node (`127.0.0.1`) is rejected with a configuration error (exit 2), because remote nodes cannot reach loopback.
+- **NIC addresses (v0.5.0)**: `nics` is an optional map `<nic-name>: <IP>` per node; NIC names must be non-empty and values valid IP addresses. Every node that participates in `iperf2` must provide an address for every tested NIC; loopback/unreachable addresses are rejected by the iperf2 plan. The client binds its configured NIC address with `iperf -B`.
 - SSH parameter precedence: node entry (`user@host` / node `user`, `port`, `key`) > `--ssh-*` flags > config `ssh:` > defaults.
 - Unknown fields error (to avoid typos silently taking effect); `rdmaDevices` is only stored and not validated in v1.
 
@@ -535,6 +554,7 @@ Rules:
 | `deps install` | All satisfied | Partial installation failure | Execution error (including missing `--yes`) |
 | `plugins list` / `scenarios list` / `version` | Success | — | Execution error |
 | `plugins add` / `plugins update` | Success | Repository does not exist / duplicate registration | Usage error (including missing `--yes`), network/download/verification failure, invalid catalog or manifest |
+| `check` with `iperf2` | All enabled checks PASS / all-SKIP has no FAIL/ERROR | Any check FAIL (including any iperf2 pair below threshold) | Configuration error (missing explicit control node, missing NIC address/loopback, <2 nodes, port busy), server/client failure, timeout, interrupted |
 | `plugins remove` | Success | Repository does not exist | Usage/execution error |
 | `scenarios show` / `pull` | Success | Scenario does not exist / version not satisfied | Execution error |
 | `clean` | All cleanups succeeded or nothing to clean (also 0 for `--dry-run` with no kept/errors) | Some artifacts kept (modified/unsafe path/active etc.) or deletion failed | Usage or execution error (missing `--yes`, `--remote` missing `--config`, SSH/config error) |
@@ -668,7 +688,7 @@ snc clean --yes --force --json      # allow cleaning modified registered files, 
 
 Plugin implementations are split into the independent repository `github.com/taylor840326/server-node-checker-plugins`:
 
-- Repository contents: `plugins/<name>/` (connectivity, cpu, memory, example source), `cmd/snc-plugin-<name>/` (`pluginmain.Main` entry), `catalog.yaml`, `manifest.json` (since v1.3), `scripts/build-stress-ng.sh`, `.github/workflows/` (CI, `plugins-v<version>` Release, and manual tool release `tools-release.yml`).
+- Repository contents: `plugins/<name>/` (connectivity, cpu, memory, example, and iperf2 since v0.5.0 source), `cmd/snc-plugin-<name>/` (`pluginmain.Main` entry), `catalog.yaml`, `manifest.json` (since v1.3), `scripts/build-stress-ng.sh`, `.github/workflows/` (CI, `plugins-v<version>` Release, and manual tool release `tools-release.yml`).
 - Release tag `plugins-v<version>`; assets include `linux/amd64` and `linux/arm64` static binaries for all plugins, `catalog.yaml` (or manifest), and verification files (sha256, `protocolVersion`, `minSncVersion`).
 - Catalog requirements: `apiVersion: snc/v1`, `kind: PluginCatalog`, `protocolVersion: 1`; every plugin must provide `linux/amd64` and `linux/arm64` assets with sha256 as 64-character lowercase hex; supports `minSncVersion`, `releaseTag`, default criteria, and dependency declarations.
 
@@ -677,7 +697,7 @@ Local paths and default behavior:
 - The default registry (when the file does not exist) contains only the official repository: `name: official`, `repo: taylor840326/server-node-checker-plugins`, `branch: main`.
 - Registry `$XDG_CONFIG_HOME/snc/plugins/repos.yaml`; cache/binaries `$XDG_DATA_HOME/snc/plugins/<repo>/catalog.yaml`, `<repo>/manifest.json`, and `<repo>/<plugin>/<version>/<platform>/<file>`; `SNC_PLUGIN_PATH` is no longer supported.
 - Before first use of external plugins, run `snc plugins update --yes` (or `snc plugins add <repo> --yes`); plugin names referenced by scenarios and `deps` must be in the downloaded catalog, otherwise exit `2` and hint `snc plugins update --yes` / `snc plugins list`.
-- Plugin binaries are distributed in the preflight phase by target node platform with sha256 verification (workers receive `/tmp/snc-<version>-<runId>/plugins/<name>`, the control node uses the local cache path); the plugin process executes locally on the target node; no asset for the platform → exit `2`.
+- Plugin binaries are distributed in the preflight phase by target node platform with sha256 verification (workers receive `/tmp/snc-<version>-<runId>/plugins/<name>`, the control node uses the local cache path); the plugin process executes locally on the target node; no asset for the platform → exit `2`. Since v0.5.0 binaries also accept `server`/`client` subcommands for runner-scheduled pairwise checks (`pairwise: true` in the catalog).
 - Repositories/cache are shared by the same local user (not distinguished by SSH target user); different users are isolated by their own HOME/XDG.
 
 Security and confirmation:
@@ -770,7 +790,7 @@ snc clean --yes --plugins
 
 - The main repository removes `tools/` (`manifest.json`, `embed.go`), `.github/workflows/tools-release.yml`, and `scripts/build-stress-ng.sh`; the tool build/release workflow moves to the plugin repository (manual `workflow_dispatch`), publishing a `tools-stress-ng-0.18.07` Release in the plugin repository (assets `stress-ng-linux-amd64`, `stress-ng-linux-arm64`, `SHA256SUMS`, sha256 identical to the old main repository Release), and backfills the plugin repository `manifest.json`.
 - The old main repository `tools-stress-ng-0.18.07` Release is kept read-only for compatibility with v0.3.0 binaries (v0.3.0 embeds the old manifest); since v0.4.0 `snc` uses only the plugin repository manifest.
-- Plugin repository catalog and plugin binary versions are unchanged (`minSncVersion` remains `v0.3.0`); main repository version `v0.4.0`.
+- Plugin repository catalog and plugin binary versions are unchanged (`minSncVersion` remains `v0.3.0`); main repository version `v0.4.0`. Since v0.5.0 the manifest also declares `iperf` (`>= 2.1.0`) and `ethtool` (`>= 1.0`) for the iperf2 plugin (apt/dnf, `--version` probe).
 
 ### 17.5 Examples
 
@@ -785,4 +805,92 @@ snc deps check --scenario example --json
 # Remove repository registration (manifest+catalog cache deleted, binaries kept)
 snc plugins remove official
 snc clean --yes --plugins
+```
+
+
+---
+
+## 18. Ethernet iperf2 Full-Mesh Check (v1.4 increment, confirmed 2026-12-26)
+
+> Confirmed requirements D-67~D-70 (requirements analysis v0.9 §10.7); Web/TUI demo approved at `design/demo/iperf2/`.
+
+### 18.1 Check, Options, and Scenario
+
+Scenarios reference the plugin with check name and plugin name `iperf2`. Catalog entry declares `pairwise: true`.
+
+```yaml
+- name: iperf2
+  plugin: iperf2
+  enabled: false                 # enable with --check-param iperf2.enabled=true
+  profiles:
+    fast:    { duration: 1m }
+    durable: { duration: 5m }
+  options:
+    nic: eth0                    # default; or nics: [eth0, eth1] (mutually exclusive)
+    port: 5001                   # default TCP port
+    streams: 32                  # default -P
+    thresholdPercent: 90         # default pass threshold (exactly 90 passes)
+    mode: full-mesh-serial       # only supported mode
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `nic` | `eth0` | Single tested NIC name |
+| `nics` | — | List of NIC names; mutually exclusive with `nic`; empty/duplicate names error; each NIC is tested full-mesh serially |
+| `port` | `5001` | iperf TCP port (1–65535); a busy port/server startup failure is an ERROR |
+| `streams` | `32` | iperf `-P` parallel streams (>= 1) |
+| `thresholdPercent` | `90` | Minimum SUM/baseline utilization to PASS (0 < x <= 100; exactly the threshold passes) |
+| `mode` | `full-mesh-serial` | Only `full-mesh-serial` is supported |
+
+Per-direction duration is the existing check duration (scenario profile duration or `--duration`); `duration` in options is rejected. TCP only; no UDP option.
+
+### 18.2 Participants, Order, and Execution
+
+- All nodes including the control node participate. Node order is the order in `nodes.yaml`. Pairs are all `i < j`; each pair is tested forward (`i` client → `j` server) and reverse (`-R`, same client/server direction reversed). Tests run **serially globally**, one direction at a time, in `nodes.yaml` order; per NIC when multiple NICs are configured.
+- The runner orchestrates centrally (scheme B): start `iperf -i1 -s` servers on **all nodes in parallel** (plugin `server` operation reports `ready` when listening); run each client via the plugin `client` operation (`iperf -c <serverAddress> -B <clientAddress> -i 1 -t <duration> -P <streams> -p <port> -f m`, add `-R` for reverse); collect SUM bandwidth; stop all servers at the end (also on error/interrupt). Servers stay alive for the whole check.
+- Validation errors before traffic (exit 2 / check ERROR): fewer than 2 nodes; missing explicit `role: control` node or its address is loopback (auto-added `127.0.0.1`); node missing `nics.<nic>`; loopback NIC address; duplicate NICs; invalid port/streams/threshold/mode; port busy/server startup failure.
+- Progress: NIC → node pair → direction (`done/total`), showing current command and initiator baseline; check timeout = `num_directed_tests × per-direction duration + startup/cleanup buffer (~3 min per NIC)`.
+
+### 18.3 Baseline, Verdicts, Metrics, and Report
+
+- Baseline: initiator node's `ethtool <nic>` `Speed:` line (Mb/s; `Gb/s` converted). Utilization = iperf SUM Mbps / baseline Mbps × 100.
+- Per-direction verdict: PASS when utilization >= thresholdPercent (exact equality passes); FAIL when below (run continues through all remaining tests; low pairs are reported for retest); SKIP when ethtool Speed is missing/invalid/`Unknown!` (no traffic, note `retest required`); ERROR on command/timeout/server failure or invalid result.
+- Check verdict: ERROR if any ERROR; else FAIL if any FAIL; else SKIP if any SKIP; else PASS. An all-SKIP check does not make the process exit non-zero by itself (no FAIL/ERROR).
+- Metrics: `pairs_total`, `pairs_passed`, `pairs_failed`, `pairs_skipped`, `pairs_error`; findings: `iperf2_pair` with expected `>= <threshold>% of negotiated link speed`.
+- State/report fields: `checks[].thresholdPercent`, `checks[].nics`, `nodes[].nics`, and `checks[].pairs[]` (`index`, `nic`, `from`, `to`, `reverse`, `client`, `server`, `state`, `sumMbps`, `baselineMbps`, `utilizationPercent`, `verdict`, `note`, `command`). Rows are sorted ERROR → FAIL → WARN → SKIP → PASS (failures/low bandwidth first); node verdicts reflect participation health (nodes stay PASS for completed participation even when a pair fails).
+- Web/TUI: the check table shows `Network Throughput` / `iperf2`; detail card shows threshold, NICs, pairs, completion and the results table; TUI shows `IPERF2 RESULTS` with current command/baseline; multi-NIC addresses appear in node cards.
+
+### 18.4 Dependencies and Versions
+
+- Tools: `iperf >= 2.1.0` (required for `-R`/`--reverse`) and `ethtool`; declared in `plugin repository manifest.json` (apt/dnf package names, `--version` probe pattern); `snc deps check|install` resolves them from the owning plugin repository.
+- Plugin: `iperf2` 1.0.0 in `server-node-checker-plugins`, published in `plugins-v0.1.3` (dual-arch binaries, pinned catalog sha256). Scenario: `example` 1.0.2 (requires snc `v0.5.0`), published in `server-node-scenarios` `v1.0.1`. Main binary: `v0.5.0`.
+
+### 18.5 Examples
+
+```yaml
+# nodes.yaml (explicit control node + reachable NIC addresses are mandatory for iperf2)
+apiVersion: snc/v1
+kind: NodeConfig
+nodes:
+  - name: snc-01
+    address: 10.24.8.11
+    role: control
+    nics: { eth0: 10.24.8.11, eth1: 10.25.8.11 }
+  - name: snc-02
+    address: 10.24.8.12
+    nics: { eth0: 10.24.8.12, eth1: 10.25.8.12 }
+  - name: snc-03
+    address: 10.24.8.13
+    nics: { eth0: 10.24.8.13, eth1: 10.25.8.13 }
+```
+
+```bash
+# Install iperf/ethtool + stress-ng dependencies for the enabled checks
+snc deps check --scenario example --config nodes.yaml
+snc deps install --scenario example --config nodes.yaml --yes
+
+# Run the disabled-by-default iperf2 check with both NICs, 1m per direction
+snc check --scenario example --config nodes.yaml --only-check iperf2 \
+  --check-param iperf2.enabled=true --check-param iperf2.nics=eth0,eth1 \
+  --duration 1m --yes
 ```

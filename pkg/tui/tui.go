@@ -7,6 +7,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -227,7 +228,11 @@ func (m *Model) View() string {
 		switch c.State {
 		case state.CheckRunning:
 			left += " " + bar(c.Progress*100, 16) + fmt.Sprintf(" %3.0f%%  ", c.Progress*100) + fmtClock(c.RemainingSeconds) + " left"
-			if ev := evidenceShort(c); ev != "" {
+			if len(c.Pairs) > 0 {
+				if c.Message != "" {
+					left += styleDim.Render("  " + truncate(c.Message, w-70))
+				}
+			} else if ev := evidenceShort(c); ev != "" {
 				left += styleDim.Render("  " + truncate(ev, w-70))
 			}
 		case state.CheckDone:
@@ -243,7 +248,9 @@ func (m *Model) View() string {
 			}
 			left += " " + colorForVerdict(v).Bold(true).Render(v) +
 				styleDim.Render(fmt.Sprintf("  %s  %d/%d nodes", fmtClock(c.DurationSeconds), pass, len(s.Nodes)))
-			if ev := evidenceShort(c); ev != "" {
+			if len(c.Pairs) > 0 {
+				left += styleDim.Render("  " + pairSummary(c))
+			} else if ev := evidenceShort(c); ev != "" {
 				left += styleDim.Render("  " + truncate(ev, w-70))
 			}
 		case state.CheckPending:
@@ -265,6 +272,18 @@ func (m *Model) View() string {
 		}
 		row := "  " + padRight(n.Name, 18) + styleDim.Render(padRight(role, 9)) + padRight(n.Address, 18) +
 			ns.Render(padRight(n.State, 9))
+		if len(n.Nics) > 0 {
+			keys := make([]string, 0, len(n.Nics))
+			for k := range n.Nics {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			parts := make([]string, 0, len(keys))
+			for _, k := range keys {
+				parts = append(parts, k+" "+n.Nics[k])
+			}
+			row += styleDim.Render("  " + truncate(strings.Join(parts, " · "), maxInt(20, w-76)))
+		}
 		if n.CheckState != "" {
 			row += styleDim.Render(" ") + padRight(n.CheckState, 14)
 			if n.Progress > 0 {
@@ -283,14 +302,43 @@ func (m *Model) View() string {
 		b.WriteString("\n" + styleBold.Render("CURRENT") + "  " + styleBold.Render(cur.Name) + "  " +
 			styleDim.Render(fmt.Sprintf("elapsed %s · remaining %s · duration %s",
 				fmtClock(cur.ElapsedSeconds), fmtClock(cur.RemainingSeconds), fmtClock(cur.DurationSeconds))) + "\n")
-		if cur.Method != "" {
-			b.WriteString(styleDim.Render("  $ "+truncate(cur.Method, w-8)) + "\n")
-		}
-		if ev := evidenceShort(*cur); ev != "" {
-			b.WriteString("  " + truncate(ev, w-4) + "\n")
+		if len(cur.Pairs) > 0 {
+			b.WriteString(renderPairCheck(*cur, w))
+		} else {
+			if cur.Method != "" {
+				b.WriteString(styleDim.Render("  $ "+truncate(cur.Method, w-8)) + "\n")
+			}
+			if ev := evidenceShort(*cur); ev != "" {
+				b.WriteString("  " + truncate(ev, w-4) + "\n")
+			}
 		}
 		if cur.Error != "" {
 			b.WriteString(styleRed.Render("  error: "+truncate(cur.Error, w-10)) + "\n")
+		}
+	}
+
+	// Pairwise checks always show the last two log lines (the full log tail
+	// is still available with `l`).
+	if !m.showLogs && cur != nil && len(cur.Pairs) > 0 && len(s.Logs) > 0 {
+		logs := s.Logs
+		if len(logs) > 2 {
+			logs = logs[len(logs)-2:]
+		}
+		b.WriteString("\n" + styleBold.Render("LOGS") + styleDim.Render(" (last "+fmt.Sprint(len(logs))+" lines)") + "\n")
+		for _, l := range logs {
+			ts := l.Time
+			if len(ts) >= 19 {
+				ts = ts[11:19]
+			}
+			lineStyle := styleDim
+			switch strings.ToUpper(l.Level) {
+			case "ERROR":
+				lineStyle = styleRed
+			case "WARN":
+				lineStyle = styleYellow
+			}
+			b.WriteString(styleDim.Render("  "+ts+" ") + lineStyle.Render(padRight(strings.ToUpper(l.Level), 5)) + " " +
+				styleDim.Render(truncate(l.Message, w-16)) + "\n")
 		}
 	}
 
@@ -338,6 +386,207 @@ func (m *Model) View() string {
 		b.WriteString(styleDim.Render("q cancel · l logs · ? help"))
 	}
 	return b.String()
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func pairKey(p state.PairInfo) string {
+	if p.State == "running" {
+		return "RUNNING"
+	}
+	if p.State == "pending" || p.State == "" {
+		return "PENDING"
+	}
+	return strings.ToUpper(p.Verdict)
+}
+
+func pairRank(k string) int {
+	switch k {
+	case "ERROR":
+		return 0
+	case "FAIL":
+		return 1
+	case "WARN":
+		return 2
+	case "SKIP":
+		return 3
+	case "PASS":
+		return 4
+	case "RUNNING":
+		return 5
+	default:
+		return 6
+	}
+}
+
+func pairStyle(k string) lipgloss.Style {
+	switch k {
+	case "PASS":
+		return styleGreen
+	case "FAIL", "ERROR":
+		return styleRed
+	case "SKIP", "WARN":
+		return styleYellow
+	case "RUNNING":
+		return styleCyan
+	default:
+		return styleDim
+	}
+}
+
+// pairSummary renders the compact PASS/FAIL/SKIP/ERROR/status counts.
+func pairSummary(c state.CheckInfo) string {
+	counts := map[string]int{}
+	for _, p := range c.Pairs {
+		counts[pairKey(p)]++
+	}
+	parts := make([]string, 0, 4)
+	for _, k := range []string{"PASS", "FAIL", "SKIP", "ERROR"} {
+		if counts[k] > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", counts[k], k))
+		}
+	}
+	done := counts["PASS"] + counts["FAIL"] + counts["SKIP"] + counts["ERROR"]
+	text := strings.Join(parts, " · ")
+	if c.State == state.CheckRunning {
+		if text == "" {
+			text = fmt.Sprintf("%d/%d done", done, len(c.Pairs))
+		} else {
+			text += fmt.Sprintf(" · %d/%d done", done, len(c.Pairs))
+		}
+	}
+	if text == "" {
+		text = fmt.Sprintf("%d/%d done", done, len(c.Pairs))
+	}
+	return text
+}
+
+func fmtRateTUI(mbps float64) string {
+	if mbps <= 0 {
+		return "—"
+	}
+	if mbps >= 1000 {
+		g := mbps / 1000
+		if g == float64(int(g)) {
+			return fmt.Sprintf("%.0f Gbps", g)
+		}
+		return strings.TrimRight(fmt.Sprintf("%.2f", g), "0") + " Gbps"
+	}
+	return fmt.Sprintf("%.0f Mbps", mbps)
+}
+
+// renderPairCheck renders the pairwise plan/results table for the current
+// check: failures/low bandwidth first, current running row highlighted.
+func renderPairCheck(c state.CheckInfo, w int) string {
+	var b strings.Builder
+	// Title and status summary.
+	status := "RUNNING"
+	statusStyle := styleCyan
+	if c.State == state.CheckDone {
+		status = c.Verdict
+		if status == "" {
+			status = "DONE"
+		}
+		statusStyle = colorForVerdict(status)
+	}
+	thr := c.ThresholdPercent
+	if thr <= 0 {
+		thr = 90
+	}
+	fmt.Fprintf(&b, "  %s  %s  threshold ≥ %.0f%%  ·  ethtool Speed baseline\n",
+		statusStyle.Bold(true).Render(status), styleDim.Render(fmt.Sprintf("%s  %d NICs (%s) · %d pairs · %d directions",
+			fmtClock(c.DurationSeconds), len(c.NICs), strings.Join(c.NICs, ", "), len(c.Pairs)/2, len(c.Pairs))), thr)
+	if c.State == state.CheckRunning && c.Message != "" {
+		b.WriteString("  " + styleCyan.Render(truncate(c.Message, w-4)) + "\n")
+	}
+	if c.Method != "" && c.State != state.CheckRunning {
+		b.WriteString(styleDim.Render("  $ "+truncate(c.Method, w-8)) + "\n")
+	}
+
+	// Sort failures first, then SKIP/PASS, running, pending; stable by index.
+	pairs := append([]state.PairInfo(nil), c.Pairs...)
+	sort.SliceStable(pairs, func(i, j int) bool {
+		ri, rj := pairRank(pairKey(pairs[i])), pairRank(pairKey(pairs[j]))
+		if ri != rj {
+			return ri < rj
+		}
+		return pairs[i].Index < pairs[j].Index
+	})
+	b.WriteString("  " + styleBold.Render("IPERF2 RESULTS") +
+		styleDim.Render(fmt.Sprintf("  threshold ≥ %.0f%%  ·  completed %d/%d  ·  sorted: failures first",
+			thr, countPairDone(c.Pairs), len(c.Pairs))) + "\n")
+	header := fmt.Sprintf("  %-5s %-21s %-8s %-12s %-10s %-7s %-8s %s",
+		"NIC", "TRAFFIC", "DIR", "SUM", "BASELINE", "UTIL", "VERDICT", "NOTE")
+	b.WriteString(styleBold.Render(header) + "\n")
+	for _, p := range pairs {
+		k := pairKey(p)
+		dir := "forward"
+		if p.Reverse {
+			dir = "reverse"
+		}
+		sum := "—"
+		base := "—"
+		util := "—"
+		if p.State == "running" {
+			sum = "measuring…"
+		}
+		if p.State == "done" && p.SumMbps > 0 {
+			sum = fmtRateTUI(p.SumMbps)
+		}
+		if p.BaselineMbps > 0 {
+			base = fmtRateTUI(p.BaselineMbps)
+		}
+		if p.State == "done" && p.UtilizationPercent > 0 {
+			util = fmt.Sprintf("%.1f%%", p.UtilizationPercent)
+		}
+		note := p.Note
+		if note == "" {
+			switch k {
+			case "PASS":
+				note = "within target"
+			case "RUNNING":
+				note = "live"
+			case "PENDING":
+				note = "waiting"
+			}
+		}
+		nic := padRight(truncate(p.NIC, 5), 5)
+		traffic := padRight(truncate(p.From+" -> "+p.To, 21), 21)
+		dirCol := padRight(dir, 8)
+		sumCol := padRight(sum, 12)
+		baseCol := padRight(base, 10)
+		utilCol := padRight(util, 7)
+		verdictCol := padRight(k, 8)
+		noteW := w - 85
+		if noteW < 12 {
+			noteW = 12
+		}
+		noteCol := truncate(note, noteW)
+		if k == "RUNNING" {
+			b.WriteString(styleCyan.Render(fmt.Sprintf("  %s %s %s %s %s %s %s %s",
+				nic, traffic, dirCol, sumCol, baseCol, utilCol, verdictCol, noteCol)) + "\n")
+		} else {
+			b.WriteString(fmt.Sprintf("  %s %s %s %s %s %s %s %s\n",
+				nic, traffic, dirCol, sumCol, baseCol, utilCol,
+				pairStyle(k).Render(verdictCol), pairStyle(k).Render(noteCol)))
+		}
+	}
+	return b.String()
+}
+
+func countPairDone(pairs []state.PairInfo) int {
+	n := 0
+	for _, p := range pairs {
+		if p.State == "done" {
+			n++
+		}
+	}
+	return n
 }
 
 func colorForRunState(s string) lipgloss.Style {
