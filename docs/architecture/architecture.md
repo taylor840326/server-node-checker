@@ -522,7 +522,7 @@ spec:
 |---|---|---|
 | connectivity | SSH 密钥认证 + sudo（免密 `sudo -n` 或交互密码 `sudo -S -v`）+ 分发校验（每节点） | 任一节点失败 → FAIL（运行终止） |
 | cpu | 每节点：`stress-ng --cpu 0 --cpu-method all --metrics-brief --timeout <dur>`；采样 `/proc/stat`；解析退出码/输出中的失败计数 | `exit_code == 0`；`compute_errors == 0`；`cpu_busy_percent >= 95`（WARN）；`duration_sec == expected` |
-| memory | 每节点：`stress-ng --vm <workers> --vm-bytes 90% --vm-keep --vm-method all --metrics-brief --timeout <dur>`（具体百分比语义与 worker 数需实测）；采样 `/proc/meminfo` 与 stress-ng 进程 RSS | `exit_code == 0`；`compute_errors == 0`；`peak_mem_percent >= 90`（FAIL 阈值，或按实测校准）；`oom_events == 0` |
+| memory | 每节点：`stress-ng --vm <workers> --vm-bytes <targetBytes> --vm-keep --vm-method all --metrics-brief --timeout <dur>`；`targetBytes = targetPercent% × MemTotal`，作为**所有 worker 的合计**传入（stress-ng 0.18.x 内部执行 `vm_bytes /= num_instances` 均分到各 worker）；采样 `/proc/meminfo` 与 stress-ng 进程 RSS | `exit_code == 0`；`compute_errors == 0`；`peak_mem_percent >= 90`（FAIL 阈值，或按实测校准）；`oom_events == 0` |
 
 > 说明：`stress-ng` 的百分比语义、错误计数输出格式与退出码在不同版本间有差异，G3 先做版本探测与命令校准（预计 0.17/0.18 系列），并将校准结果写入插件默认 criteria 与文档。
 

@@ -372,7 +372,7 @@
 |---|---|---|
 | P-01 | Go module：`github.com/taylor840326/server-node-checker`；license：**Apache-2.0** | 仓库归属 `taylor840326`；若需改用 org 请指定 |
 | P-02 | CPU 检查命令：`stress-ng --cpu 0 --cpu-method all --metrics-brief --timeout <dur>`；判定：退出码 0 且输出无失败/错误计数且每节点 `compute_errors == 0`；同时采样 CPU 利用率 ≥ 95% 作为 WARN 级辅助指标 | 需 hardware-engineer 在 OrbStack 验证 stress-ng 版本行为后定稿 |
-| P-03 | 内存检查口径：目标为**整机 `MemTotal` 的 90%**；`--vm-keep` 保持占用并持续用不同 method 覆写/校验（数据更替）；worker 数与每 worker 字节由插件根据核数/内存计算；通过条件：退出码 0、无错误、实测峰值占用 ≥ 88%（WARN 区间 85–90%） | 具体百分比语义（是否按 worker 均摊）需在真实环境验证，避免 OOM |
+| P-03 | 内存检查口径：目标为**整机 `MemTotal` 的 90%**；`--vm-keep` 保持占用并持续用不同 method 覆写/校验（数据更替）；worker 数由插件按核数计算；目标字节为整机 `MemTotal` 的 targetPercent%，作为所有 worker 的**合计值**传给 stress-ng（0.18.x 内部均分给各 worker，每 worker 实际分配 = 目标字节 / workers）；通过条件：退出码 0、无错误、实测峰值占用 ≥ 88%（WARN 区间 85–90%） | 真实环境验证发现 stress-ng 0.18.x 会把 `--vm-bytes` 按 worker 均分；若按每 worker 传目标值会导致总量只有目标值的 1/workers（v0.1.1 已修复） |
 | P-04 | **已确认（D-34）**：时长统一只用 `--duration`（覆盖所有启用的检查项；最小 1m、最大 168h）；不提供按项覆盖 | 用户确认 |
 | P-05 | Web 默认 `127.0.0.1:8787`；用户名 `admin`，密码优先 `--web-password` / 环境变量 `SNC_WEB_PASSWORD`，否则启动时随机生成并打印到终端（只打印一次）；检查结束后 Web 保留，直到用户 Ctrl-C | 需确认环境变量名与默认端口 |
 | P-06 | 状态推送：`/api/v1/events`（SSE）+ `/api/v1/status` 快照；前端断线自动重连并回退轮询 | |
