@@ -445,7 +445,7 @@ spec:
         fast:    { duration: 1h }
         durable: { duration: 24h }
       options:
-        targetPercent: 90
+        targetPercent: 80
         workers: 16
     # ---- 后续版本预留（v1 disabled）----
     - name: system-disk

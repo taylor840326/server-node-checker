@@ -23,7 +23,7 @@
 | 能力 | 说明 |
 | --- | --- |
 | 框架 | 插件协议 v1（外部静态二进制 + stdio NDJSON）、场景/评判 YAML、规则引擎（`== != > >= < <= in not_in between`、缺失策略、来源可追溯）、状态快照与事件总线、报告、退出码 `0/1/2` |
-| 插件（独立仓库） | `server-node-checker-plugins` 提供 `connectivity`（SSH 免密/提权/二进制分发预检）、`cpu`（stress-ng 全核压测，判定计算错误）、`memory`（stress-ng 填充整机 MemTotal 的 90%，持续换页，判定计算错误与 OOM）与 `example`；`snc plugins add/update/remove/list` 管理插件仓库与来源 |
+| 插件（独立仓库） | `server-node-checker-plugins` 提供 `connectivity`（SSH 免密/提权/二进制分发预检）、`cpu`（stress-ng 全核压测，判定计算错误）、`memory`（stress-ng 填充整机 MemTotal 的 80%，持续换页，判定计算错误与 OOM）与 `example`；`snc plugins add/update/remove/list` 管理插件仓库与来源 |
 | 外部插件管理（v0.3.0） | 默认预置官方仓库 `official`；支持添加私有/定制仓库（`snc plugins add <owner/repo|URL|local-dir> --yes`）、`update` 刷新、`remove` 只删登记与 catalog（不级联删已下载文件）、`list` 输出 `SOURCE/REPO`；下载需 `--yes`；多仓库同名冲突报错；二进制在每个目标节点本地分发并校验 sha256 执行 |
 | 场景 | `example`（`fast` 1h / `durable` 24h，均可 `--duration` 或场景内覆盖） |
 | 多节点 | `--config nodes.yaml` 指定节点；支持 root 直接执行、普通用户免密 sudo、以及 **sudo 交互密码**（TTY 下掩码输入、仅存内存、可复用全部节点） |
@@ -138,7 +138,7 @@ server-node-scenarios/
         └── README.md
 ```
 
-评判规则语义：`规则 = <metric> <op> <value> => <severity>`，**实际指标满足条件则通过**，不满足时按 `severity`（`fail`/`warn`）给出结论；例如 `compute_errors == 0 fail` 表示计算错误必须为 0，`peak_mem_percent >= 90 fail` 表示内存必须真正压到整机 MemTotal 的 90%。规则合并顺序：插件默认 `<` 场景 `criteria-default.yaml` `<` 用户 `--criteria`（同 metric 覆盖，来源记录在 `ruleFrom`）。指标缺失由 `missing: error|warn|ignore` 决定。
+评判规则语义：`规则 = <metric> <op> <value> => <severity>`，**实际指标满足条件则通过**，不满足时按 `severity`（`fail`/`warn`）给出结论；例如 `compute_errors == 0 fail` 表示计算错误必须为 0，`peak_mem_percent >= 80 fail` 表示内存必须真正压到整机 MemTotal 的 80%。规则合并顺序：插件默认 `<` 场景 `criteria-default.yaml` `<` 用户 `--criteria`（同 metric 覆盖，来源记录在 `ruleFrom`）。指标缺失由 `missing: error|warn|ignore` 决定。
 
 场景查找顺序：显式路径 → `--scenario-dir` → `$SNC_SCENARIO_DIR` → `./scenarios` → `~/.config/snc/scenarios`。
 

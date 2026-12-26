@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v0.8（G0–G5 完成 + v0.2.0 `snc clean` 增量 + v0.3.0 外部插件仓库增量 + v0.4.0 外部工具清单迁入插件仓库增量） |
+| 文档版本 | v0.9（G0–G5 完成 + v0.2.0 `snc clean` 增量 + v0.3.0 外部插件仓库增量 + v0.4.0 外部工具清单迁入插件仓库增量 + v0.1.2 内存默认 80% 调整） |
 | 日期 | 2026-12-25 |
 | 状态 | **G0 需求、G1 架构、G2 CLI 契约已确认并冻结**（增量 v1.1：`snc clean`；v1.2：外部插件仓库；v1.3：工具清单迁入插件仓库）；G3 实现完成，G4 验证记录见 `docs/qa/test-report.md`，G5 发布流程见 `.github/workflows/`（仓库 `taylor840326/server-node-checker` 与独立插件仓库 `taylor840326/server-node-checker-plugins`） |
 | 输入 | `docs/product/requirements-analysis.md` v0.7 |
@@ -441,7 +441,7 @@ spec:
       plugin: memory
       enabled: true
       options:
-        targetPercent: 90
+        targetPercent: 80
       profiles:
         fast:    { duration: 1h }
         durable: { duration: 24h }
@@ -522,7 +522,7 @@ spec:
 |---|---|---|
 | connectivity | SSH 密钥认证 + sudo（免密 `sudo -n` 或交互密码 `sudo -S -v`）+ 分发校验（每节点） | 任一节点失败 → FAIL（运行终止） |
 | cpu | 每节点：`stress-ng --cpu 0 --cpu-method all --metrics-brief --timeout <dur>`；采样 `/proc/stat`；解析退出码/输出中的失败计数 | `exit_code == 0`；`compute_errors == 0`；`cpu_busy_percent >= 95`（WARN）；`duration_sec == expected` |
-| memory | 每节点：`stress-ng --vm <workers> --vm-bytes <targetBytes> --vm-keep --vm-method all --metrics-brief --timeout <dur>`；`targetBytes = targetPercent% × MemTotal`，作为**所有 worker 的合计**传入（stress-ng 0.18.x 内部执行 `vm_bytes /= num_instances` 均分到各 worker）；采样 `/proc/meminfo` 与 stress-ng 进程 RSS | `exit_code == 0`；`compute_errors == 0`；`peak_mem_percent >= 90`（FAIL 阈值，或按实测校准）；`oom_events == 0` |
+| memory | 每节点：`stress-ng --vm <workers> --vm-bytes <targetBytes> --vm-keep --vm-method all --metrics-brief --timeout <dur>`；`targetBytes = targetPercent% × MemTotal`，作为**所有 worker 的合计**传入（stress-ng 0.18.x 内部执行 `vm_bytes /= num_instances` 均分到各 worker）；默认 `targetPercent=80`（v0.1.2 由 90 下调，避免 OOM）；采样 `/proc/meminfo` 与 stress-ng 进程 RSS | `exit_code == 0`；`compute_errors == 0`；`peak_mem_percent >= 80`（默认 FAIL 阈值）；`oom_events == 0` |
 
 > 说明：`stress-ng` 的百分比语义、错误计数输出格式与退出码在不同版本间有差异，G3 先做版本探测与命令校准（预计 0.17/0.18 系列），并将校准结果写入插件默认 criteria 与文档。
 
@@ -679,7 +679,7 @@ spec:
 | 编号 | 风险 | 影响 | 缓解 |
 |---|---|---|---|
 | R-01 | stress-ng 的静态构建（musl/glibc）依赖裁剪复杂，arm64 静态包可能失败 | 依赖安装链受限 | 优先验证；失败则工具仓仅发布可用架构，其余走 apt/dnf（Ubuntu/RHEL 官方源均有） |
-| R-02 | stress-ng 内存 90% 语义与多 worker 叠加导致 OOM | 节点异常/误判 | G3 在 OrbStack 实测校准命令与 worker 数；保留内核余量；OOM 事件监控作为判定证据 |
+| R-02 | stress-ng 内存 80% 语义与多 worker 叠加导致 OOM | 节点异常/误判 | G3 在 OrbStack 实测校准命令与 worker 数；v0.1.2 将默认目标/阈值由 90% 下调至 80% 保留内核余量；OOM 事件监控作为判定证据 |
 | R-03 | 「计算错误」的判定依赖 stress-ng 输出格式，不同版本不一致 | 误判 | 版本探测 + 样本解析测试 + 插件声明最低版本；证据原始输出存档 |
 | R-04 | 普通用户 `sudo` 需要密码（非 NOPASSWD） | 交互式运行可继续；非交互环境预检失败 | 交互密码输入（掩码、仅内存、可复用全部节点、经 stdin `sudo -S` 传递）；非交互环境给出配置 NOPASSWD 提示；e2e 覆盖交互成功与失败路径（D-26） |
 | R-05 | 24h 长时运行中的 SSH 抖动 | 节点 ERROR | 重连只用于状态查询；压测连接断则标 ERROR（不误判 PASS）；结论与证据可追溯 |

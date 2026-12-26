@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v0.7（G0 需求已确认；v0.3.0 外部插件仓库 + v0.4.0 外部工具清单迁入插件仓库增量需求确认，CLI 契约 v1.3 已冻结） |
+| 文档版本 | v0.8（G0 需求已确认；v0.3.0 外部插件仓库 + v0.4.0 外部工具清单迁入插件仓库增量需求确认，v0.1.2 插件内存默认目标/阈值由 90% 调整为 80%；CLI 契约 v1.3 已冻结） |
 | 日期 | 2026-12-25 |
 | 状态 | **G0 已通过**（用户 2026-12-25 逐条确认：首轮/第二轮见 §10.1–§10.2，`snc clean` 增量见 §10.3 D-38~D-46，外部插件仓库增量见 §10.4 D-47~D-58，外部工具清单迁入插件仓库增量见 §10.5 D-59~D-65）；CLI 契约 `cli-reference.md` v1.3 已冻结 |
 | 对应仓库 | `server-node-checker`（拟定，GitHub 账号 `taylor840326`） |
@@ -96,7 +96,7 @@
 | D-02 | 首版范围：**框架 + CPU 检查 + 内存检查** | 其余硬件检查项后续版本实现 |
 | D-03 | 每个检查项支持 **fast / durable** 两种类型，参数开关切换 | fast 默认 1h 可定制；durable 默认 24h 可定制 |
 | D-04 | **CPU 检查**：每个节点用 stress-ng 打满 CPU，设定时长内无计算错误即通过 | |
-| D-05 | **内存检查**：用 stress-ng 把内存占用推到 90% 且数据持续更替，设定时长内无计算错误即通过 | |
+| D-05 | **内存检查**：用 stress-ng 把内存占用推到 80% 且数据持续更替，设定时长内无计算错误即通过（2026-12-26 由 90% 下调至 80%，避免触发 OOM） | |
 | D-06 | 首版内置 **Example 场景**（规划含 CPU、内存、系统盘、数据盘、网络测试项）；v1 先实现 CPU、内存 | 系统盘/数据盘/网络在场景中预留 |
 | D-07 | 插件编译进单二进制；同时留出插件协议方便第三方开发 | 暂不做运行时外部加载 |
 | D-08 | 控制节点通过 SSH 编排所有节点 | 节点清单见 D-32（`-N` 已去掉，只通过 `--config nodes.yaml` 提供） |
@@ -116,7 +116,7 @@
 | D-22 | 场景（scenarios）由**独立的 GitHub 仓库**维护 | 场景定义 + 默认 criteria 不随 `snc` 源码仓库发布，`snc` 不再内嵌场景；通过场景目录 / `scenarios pull` 获取（仓库名 P-17） |
 | D-23 | `snc deps check|install` 必须带 `--scenario <名称>` | 由场景配置中启用检查项的 `plugin` 字段得到**插件列表**，再按插件声明的依赖清单（插件元数据）在节点上探测 / 安装；依赖由插件声明，场景只引用插件名 |
 | D-24 | 初始 CLI 子命令按用户指定 | `snc check`、`snc deps check|install`、`snc plugins list`、`snc scenarios list`、`snc version`；完整参数以 `docs/architecture/cli-reference.md` 评审冻结为准 |
-| D-25 | **「内存 90%」= 整机 `MemTotal` 的 90%** | 用户确认 |
+| D-25 | **「内存 80%」= 整机 `MemTotal` 的 80%**（2026-12-26 用户要求由 90% 下调至 80%，避免非常容易触发 OOM） | 用户确认（后续调整） |
 | D-26 | 普通用户 **支持 sudo 交互密码** | 用户确认（推翻 P-16 原提案）：`sudo -n` 失败时在终端交互输入密码（回显关闭、只存进程内存、不写入 argv/日志/报告）；可将同一密码复用于全部节点；输入经 SSH stdin 传给 `sudo -S -p ''`；非交互环境（无 TTY/CI）不回退，直接 FAIL 并提示配置 NOPASSWD |
 | D-27 | Web 默认 `127.0.0.1:8787` + `admin` + 随机密码仅打印一次 | 用户确认（P-05） |
 | D-28 | 依赖缺失默认报错退出，需 `--install-deps --yes` 才自动安装 | 用户确认（P-08） |
@@ -128,7 +128,7 @@
 | D-34 | **时长统一只用 `--duration`**（覆盖全部启用检查项）；不提供 `--cpu-duration`/`--memory-duration`，不支持按项覆盖时长 | 用户确认（CLI §14-5）；`--check-param` 仅用于非时长参数（保留提案） |
 | D-35 | `deps` 命令**不带 `--profile`**；`deps install` **必须 `--yes`**；`check --install-deps` **保留** | 用户确认（CLI §14-7、§14-8、§14-9） |
 | D-36 | CLI 建议项（♦）未逐项否决 → 按保留处理 | `--skip-check`、`--only-check`、`--fail-fast`、`--node-concurrency`、`--no-tui`、`--no-report`、`--deps-source`、`--check-param`（非时长）、`completion`；见 cli-reference §14-6 |
-| D-37 | 用户未单独表态项按提案执行 | Go module `github.com/taylor840326/server-node-checker`、Apache-2.0；工具 Release 资产与源码同仓库；CPU/内存命令与判定细节（P-02、P-03；内存 90% 口径 D-25）；如无异议即按此实现 |
+| D-37 | 用户未单独表态项按提案执行 | Go module `github.com/taylor840326/server-node-checker`、Apache-2.0；工具 Release 资产与源码同仓库；CPU/内存命令与判定细节（P-02、P-03；内存 80% 口径 D-25）；如无异议即按此实现 |
 | D-38 | 清理命令仅提供 `snc clean`（不增加 `cleanup` 别名） | 用户确认（清理 9 问第 1 条）；命令本身不生成新文件 |
 | D-39 | `snc clean` 默认只清理本地产物；远端残留需 `--remote`（配 `--config` 与 SSH 参数），已安装工具需显式 `--tools` | 用户确认（第 2 条）：apt/dnf 安装的软件包与 `~/.ssh/known_hosts` 永不清理 |
 | D-40 | 接受「台账 + 内容校验的安全扫描」处理升级前（v0.1.0）生成的旧产物 | 用户确认（第 3 条）：当前目录 `snc-*.json`（`tool.name == "server-node-checker"`）、默认场景目录可校验场景、默认临时目录严格命名残留 |
@@ -157,6 +157,7 @@
 | D-63 | `manifest.json` 资产下载仅支持 GitHub Release（`repo` + `releaseTag` + `assets` + `sha256`）；本地插件仓库 fixture 缓存 manifest 但不提供 `file://` 工具下载；私有仓库沿用 `GITHUB_TOKEN`/`tokenEnv` | 用户确认（§10.5） |
 | D-64 | 插件仓库 `remove` 同时删除缓存 catalog 与 manifest（插件二进制保留）；默认 `snc clean` 清理 manifest（`type=plugin` 台账条目与目录） | 用户确认（§10.5） |
 | D-65 | 版本：主仓库 `v0.4.0`；插件仓库本次仅新增 manifest/工具发布工作流/发布 `tools-stress-ng-0.18.07`，catalog 与插件二进制版本不变（`minSncVersion` 仍为 v0.3.0） | 用户确认（§10.5） |
+| D-66 | 内存检查默认目标与峰值通过阈值由 90% 下调为 80%（避免 OOM）；memory 插件版本 1.0.2，catalog 默认 criteria、example 场景与文档同步调整，发布 `plugins-v0.1.2` | 用户要求（2026-12-26，§10.6） |
 
 ---
 
@@ -211,7 +212,7 @@
 
 ### FR-05 内存检查【v1】
 
-- 每节点执行 stress-ng，将内存占用推高到 **90%**，并让内存中的数据**持续更替**（不能只分配不读写），持续设定时长。
+- 每节点执行 stress-ng，将内存占用推高到 **80%**（v0.1.2 起默认值；此前为 90%，用户要求下调以避免 OOM），并让内存中的数据**持续更替**（不能只分配不读写），持续设定时长。
 - 判定：设定时长内**没有计算错误**、目标占用达成 → PASS；出现错误 → FAIL；OOM/失联/无法启动 → ERROR/FAIL。
 - 采集证据：MemTotal、目标字节、实测峰值占用%、workers 数、命令、退出码、`compute_errors` 计数。
 - 安全：不得因测试导致节点 OOM 或内核 panic；需保留足够内存给系统（具体命令参数在 P-04 提案中明确，并在真实 Linux 上验证）。
@@ -372,7 +373,7 @@
 |---|---|---|
 | P-01 | Go module：`github.com/taylor840326/server-node-checker`；license：**Apache-2.0** | 仓库归属 `taylor840326`；若需改用 org 请指定 |
 | P-02 | CPU 检查命令：`stress-ng --cpu 0 --cpu-method all --metrics-brief --timeout <dur>`；判定：退出码 0 且输出无失败/错误计数且每节点 `compute_errors == 0`；同时采样 CPU 利用率 ≥ 95% 作为 WARN 级辅助指标 | 需 hardware-engineer 在 OrbStack 验证 stress-ng 版本行为后定稿 |
-| P-03 | 内存检查口径：目标为**整机 `MemTotal` 的 90%**；`--vm-keep` 保持占用并持续用不同 method 覆写/校验（数据更替）；worker 数由插件按核数计算；目标字节为整机 `MemTotal` 的 targetPercent%，作为所有 worker 的**合计值**传给 stress-ng（0.18.x 内部均分给各 worker，每 worker 实际分配 = 目标字节 / workers）；通过条件：退出码 0、无错误、实测峰值占用 ≥ 88%（WARN 区间 85–90%） | 真实环境验证发现 stress-ng 0.18.x 会把 `--vm-bytes` 按 worker 均分；若按每 worker 传目标值会导致总量只有目标值的 1/workers（v0.1.1 已修复） |
+| P-03 | 内存检查口径：目标为**整机 `MemTotal` 的 80%**（2026-12-26 用户要求由 90% 下调至 80%，避免 OOM）；`--vm-keep` 保持占用并持续用不同 method 覆写/校验（数据更替）；worker 数由插件按核数计算；目标字节为整机 `MemTotal` 的 targetPercent%，作为所有 worker 的**合计值**传给 stress-ng（0.18.x 内部均分给各 worker，每 worker 实际分配 = 目标字节 / workers）；通过条件：退出码 0、无错误、实测峰值占用 ≥ 80%（插件默认 criteria） | 真实环境验证发现 stress-ng 0.18.x 会把 `--vm-bytes` 按 worker 均分；若按每 worker 传目标值会导致总量只有目标值的 1/workers（v0.1.1 已修复）；v0.1.2 下调默认目标与峰值阈值到 80% |
 | P-04 | **已确认（D-34）**：时长统一只用 `--duration`（覆盖所有启用的检查项；最小 1m、最大 168h）；不提供按项覆盖 | 用户确认 |
 | P-05 | Web 默认 `127.0.0.1:8787`；用户名 `admin`，密码优先 `--web-password` / 环境变量 `SNC_WEB_PASSWORD`，否则启动时随机生成并打印到终端（只打印一次）；检查结束后 Web 保留，直到用户 Ctrl-C | 需确认环境变量名与默认端口 |
 | P-06 | 状态推送：`/api/v1/events`（SSE）+ `/api/v1/status` 快照；前端断线自动重连并回退轮询 | |
@@ -441,7 +442,7 @@
 
 ### 10.1 第一轮（需求 / 架构）
 
-1. **内存 90%**：按整机 `MemTotal` 的 90% 计算。
+1. **内存 80%**：按整机 `MemTotal` 的 80% 计算（v0.1.2 起；此前为 90%）。
 2. **Web 默认**：`127.0.0.1:8787`、`admin`、随机密码仅打印一次。
 3. **依赖缺失**：默认报错退出；`--install-deps --yes` 才自动安装。
 4. **24h 档**：本期只做缩短时长验证。
@@ -511,6 +512,12 @@
 | 7 | 清理语义 | `plugins remove` 删 manifest+catalog 缓存、保留二进制；默认 `snc clean` 清理 manifest | D-64 |
 | 8 | 版本 | 主仓库 v0.4.0；插件仓库 catalog/插件版本不变（minSncVersion 仍 v0.3.0） | D-65 |
 
+### 10.6 第六轮（内存默认阈值调整）
+
+| # | 决策点 | 结论 | 决策 |
+| --- | --- | --- | --- |
+| 1 | 内存默认目标/阈值 | 用户要求（2026-12-26）：「mem插件把阈值降低到80%，否则非常容易触发OOM」；memory 插件默认 targetPercent 90% → 80%，默认 criteria `peak_mem_percent >= 80`；example 场景 `targetPercent` 与 `criteria-default.yaml` 同步调整为 80%；插件 memory 版本 1.0.2，发布 `plugins-v0.1.2` | D-66 |
+
 ## 11. 需求追溯矩阵
 
 | 用户需求 | 功能需求 | 状态 |
@@ -542,7 +549,7 @@
 | 用户补充：初始 CLI 子命令集合 | FR-01、D-24 | v1 |
 | 用户补充：场景由独立 GitHub 仓库维护 | FR-14、FR-15、D-22、P-17 | v1 |
 | 用户补充：`deps check|install --scenario <名称>`，由场景中的插件名得到插件列表与插件依赖 | FR-11、D-23 | v1 |
-| 用户确认：内存 90% = 整机 MemTotal 的 90% | FR-05、D-25 | v1 |
+| 用户确认：内存 80% = 整机 MemTotal 的 80%（v0.1.2 由 90% 下调） | FR-05、D-25 | v1 |
 | 用户确认：sudo 交互密码（需要） | FR-02、FR-12、D-26 | v1 |
 | 用户确认：Web 默认、依赖默认行为、24h 缩短验证、文档中文、架构方案 | FR-08、FR-09、FR-11、FR-14、NFR-08、D-27~D-31 | v1 |
 | 用户确认：场景公开仓库 + 内置 pull/show/list --remote | FR-14、FR-15、D-33 | v1 |

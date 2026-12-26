@@ -46,7 +46,7 @@ snc deps check --scenario example --json > /tmp/deps-check.json
 grep -q '"name": "stress-ng"' /tmp/deps-check.json
 grep -q '"status": "ok"' /tmp/deps-check.json
 
-echo "==> FAIL path (memory target 20% violates default >=90% rule)"
+echo "==> FAIL path (memory target 20% violates default >=80% rule)"
 set +e
 snc check --scenario example --yes --no-tui --duration 1m \
   --check-param memory.targetPercent=20 --check-param memory.workers=2 \
