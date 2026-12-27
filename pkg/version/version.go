@@ -8,7 +8,7 @@ import (
 
 // These variables are overridden at build time via -ldflags "-X".
 var (
-	Version   = "v0.5.0-dev"
+	Version   = "v0.5.1-dev"
 	Commit    = "unknown"
 	BuildDate = "unknown"
 )
