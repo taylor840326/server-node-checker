@@ -21,7 +21,7 @@ export GOPATH="$ROOT/.gopath" GOMODCACHE="$ROOT/.gopath/pkg/mod" GOCACHE="$ROOT/
 echo "==> cross-compiling snc (linux/$ARCH)"
 mkdir -p dist/e2e
 CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath \
-  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.5.0-e2e" \
+  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.5.1-e2e" \
   -o "dist/e2e/snc-linux-$ARCH" ./cmd/snc
 
 if [ "${SNC_E2E_USE_LOCAL_SCENARIO:-0}" = "1" ]; then

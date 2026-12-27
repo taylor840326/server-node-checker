@@ -36,7 +36,7 @@ else
   git -C dist/e2e/scenarios-repo fetch --depth 1 origin main >/dev/null 2>&1 || true
   git -C dist/e2e/scenarios-repo reset --hard origin/main >/dev/null 2>&1 || true
 fi
-CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.5.0-e2e" -o "dist/e2e/snc-linux-$ARCH" ./cmd/snc
+CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.5.1-e2e" -o "dist/e2e/snc-linux-$ARCH" ./cmd/snc
 echo "==> building plugin repository fixture (linux/$ARCH)"
 bash tests/e2e/build-plugin-repo.sh "$ARCH"
 if [ ! -f "dist/e2e/stress-ng-linux-$ARCH" ]; then

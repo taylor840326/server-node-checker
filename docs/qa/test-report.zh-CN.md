@@ -4,10 +4,10 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.5.0（runner 集中式成对检查 + `iperf2` 全网状以太网插件、插件协议/SDK `server`/`client` 操作与成对计划/结果、节点 `nics` 地址、按检查项 `--check-param <check>.enabled`；含 v0.4.0 外部工具清单迁入插件仓库、v0.3.0 外部插件仓库、v0.2.0 `snc clean`；提交见 GitHub `taylor840326/server-node-checker`） |
-| 验证日期 | 2026-12-26 |
-| 结论 | **通过（附未验证项）**：v0.5.0 完成 runner 集中式成对检查框架与 `iperf2` 全网状以太网插件（插件仓库 `plugins-v0.1.3`、场景 `v1.0.1`）；`snc` 带 `-race` 单测、`go vet`/`gofmt`、插件仓库竞态测试及本地容器 e2e（单节点 + 双节点，含 iperf2 配置错误路径）通过；真实多节点物理网卡 iperf2 打流与 iperf/ethtool 的 apt/dnf 安装尚未验证，列于下方 |
-| 环境 | macOS arm64（OrbStack），Go 1.27.1，Ubuntu 24.04 容器（arm64），stress-ng 0.18.07（源码静态构建），场景仓库 `taylor840326/server-node-scenarios` @ `0f4c396` / Release `v1.0.1`（example 1.0.2），插件仓库 `taylor840326/server-node-checker-plugins` @ `0237239` / Release `plugins-v0.1.3`（iperf2 1.0.0），主仓库 `taylor840326/server-node-checker` @ `53fdac2` / Release `v0.5.0`，生成物台账 `~/.local/state/snc/artifacts.json`（容器内） |
+| 版本 | v0.5.1（通过 `plugin.Data.Findings` 让外部单节点插件直接上报 findings；`plugins-v0.1.4` 新增十个插件：`amd-cpu`、`amd-memory`、`amd-numa`、`amd-iommu`、`sysdisk`、`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi`；`v1.1.0` 新增 `amd-epyc` 场景；含 v0.5.0 runner 集中式成对检查与 `iperf2`、v0.4.0 外部工具清单、v0.3.0 外部插件仓库、v0.2.0 `snc clean`；提交见 GitHub `taylor840326/server-node-checker`） |
+| 验证日期 | 2026-12-27 |
+| 结论 | **通过（附未验证项）**：v0.5.1 在插件结果协议中增加 `Data.Findings`，使外部单节点插件可上报逐规则 findings 与 SKIP 结论；新增十个插件（`plugins-v0.1.4`）和 `amd-epyc` 场景（`v1.1.0`）。`snc` 带 `-race` 单测、`go vet`/`gofmt`、15 插件仓库竞态/一致性测试、本地容器 e2e（单节点 + 双节点，example FAIL/PASS）以及非 AMD 主机上的 `amd-epyc` 容器运行（四个 AMD 检查经真实插件二进制报告 SKIP）均通过；真实 AMD/EPYC 硬件、真实 DMI/PCIe/IPMI/SMART 输出、新工具的 apt/dnf 安装和真实多节点 iperf2 打流尚未验证，列于下方 |
+| 环境 | macOS arm64（OrbStack），Go 1.27.1，Ubuntu 24.04 容器（arm64），stress-ng 0.18.07（源码静态构建），场景仓库 `taylor840326/server-node-scenarios` @ `aa43c72` / Release `v1.1.0`（example 1.0.2 + amd-epyc 1.0.0），插件仓库 `taylor840326/server-node-checker-plugins` @ `c2ce2f4` / Release `plugins-v0.1.4`（15 个插件），主仓库 `taylor840326/server-node-checker` @ `3254cb4` / Release `v0.5.1`，生成物台账 `~/.local/state/snc/artifacts.json`（容器内） |
 
 ## 1. 单元测试与覆盖率
 
@@ -23,7 +23,7 @@
 | `pkg/artifacts`（新增） | PASS | 81.8% | 台账路径（XDG）、哈希、记录/upsert/删除/并发、损坏台账、非法条目拒绝 |
 | `pkg/deps` | PASS | 48.5% | 版本比较、平台探测、`manifest.json` 解析/校验（asset 名、sha256、paths 绝对路径）、`CollectTools` 按插件来源仓库解析与冲突报错、`Probe` 的 paths/versionArgs/versionPattern 与 `unknown` 状态、资产 URL/校验和、安装优先级与失败路径（下载/回退单测）、版本无法解析时 `deps install` 拒绝覆盖 |
 | `pkg/plugin` | PASS | 67.1% | 判定等级排序/Worst、Base 默认 Analyze/Judge、注册表与重复注册 panic、协议 v1 编解码（含 `server`/`client` 操作与 ready 事件）、Provider 适配、成对计划/结果类型、`BuildFullMeshPlan`（网卡/网卡列表校验、显式控制节点、地址、端口/流数/阈值）、ethtool 输出解析、成对 finding |
-| `pkg/pluginrepo` | PASS | 50.9% | 仓库注册表（默认 official/增删/冲突/重复）、repo 地址解析、catalog 校验（含 `pairwise`）、manifest 可选拉取/校验/缓存/缺失或移除时清理与回滚、本地/HTTP 拉取、下载与 sha256 校验、update/remove、外部插件 Describe/Collect 事件解码、`LookupTool` 按插件来源仓库、成对宿主（`PlanPairwise`、并发安全的 server 启停、client 运行与事件解析） |
+| `pkg/pluginrepo` | PASS | 51.7% | 外部插件结果 findings 解码/Analyze（含 SKIP）、仓库注册表（默认 official/增删/冲突/重复）、repo 地址解析、catalog 校验（含 `pairwise`）、manifest 可选拉取/校验/缓存/缺失或移除时清理与回滚、本地/HTTP 拉取、下载与 sha256 校验、update/remove、外部插件 Describe/Collect 事件解码、`LookupTool` 按插件来源仓库、成对宿主（`PlanPairwise`、并发安全的 server 启停、client 运行与事件解析） |
 | `pkg/plugin/pluginmain`、`repotest` | 无单测（由插件仓库 conformance 与 e2e 覆盖） | — | — |
 | `pkg/api` | PASS | 73.1% | 鉴权 401/200、路由/方法、限流、安全头、SSE 事件、健康检查 |
 | `pkg/cli` | PASS | 79.7% | 子命令与参数、退出码、JSON 输出、dry-run 与错误提示、`clean` 参数/帮助 |
@@ -114,6 +114,16 @@
 | 单节点配置校验 | 容器 e2e 安装替身 `/usr/local/bin/iperf`（`iperf version 2.1.8`）与 `/usr/local/bin/ethtool`（`ethtool version 6.11`），执行 `snc check --scenario example --yes --no-tui --only-check iperf2 --check-param iperf2.enabled=true --duration 1m`；预检通过，检查退出码 **2**，输出 `ERROR iperf2 · iperf2 requires at least 2 nodes; got 1`（未启动 server 或打流） |
 | 默认禁用 | example 场景 1.0.2 的 iperf2 为 `enabled: false`；单节点 FAIL/PASS 与双节点 e2e 仅运行 connectivity/cpu/memory 并通过 |
 | 本环境未运行 | 真实 2+ 节点 iperf2 打流（显式可达 `role: control` 节点、按网卡 `nics` 地址、真实 `iperf >= 2.1.0`/`ethtool >= 1.0`）；见 §5 |
+
+### 2.7 插件上报 findings 与 `amd-epyc`（v0.5.1 新增）
+
+| 检查 | 结果 |
+|---|---|
+| 本地完整 e2e | `SNC_E2E_USE_LOCAL_SCENARIO=1 tests/e2e/run-local.sh arm64` 退出码 **0**；fixture 构建全部 15 个插件（amd64+arm64）；example FAIL/PASS、Web 认证/首页、clean 与 plugins 断言均通过；日志 `/tmp/snc-e2e-v051-local.log` 末尾为 `e2e OK: FAIL path exit=1, PASS path exit=0, web auth/index verified, clean verified, plugins verified`。e2e 辅助脚本改为构建 `v0.5.1-e2e`，使新拉取的 `amd-epyc` 场景（minSncVersion v0.5.1）能通过校验 |
+| 场景仓库 | `snc scenarios pull --repo /work/dist/e2e/scenarios-repo --force` 拉取 `example` 1.0.2 与 `amd-epyc` 1.0.0；`snc scenarios show amd-epyc` 列出 5 个启用检查（connectivity、amd-cpu、amd-memory、amd-numa、amd-iommu），profile fast 1m / durable 5m |
+| 依赖清单 | `snc deps check --scenario amd-epyc --json` 退出码 **0**，仅 `amd-memory` 需要 `dmidecode >= 3.0`；容器内替身 `dmidecode 3.3` 下 `summary.ok=1`、status `ok`、`found 3.3` |
+| 非 AMD 容器运行 | 通过 `snc plugins add /work/dist/e2e/plugins-repo --name local --yes` 安装 fixture 插件二进制（15 个）；Ubuntu 24.04 arm64 容器为 AMD 以外 CPU。`snc check --scenario amd-epyc --yes --no-tui --duration 1m --output /tmp/amd-epyc.json` 退出码 **0**；日志 `/tmp/snc-amd-epyc-v051.log`；报告 `/tmp/amd-epyc.json`：connectivity **PASS**；`amd-cpu`、`amd-memory`、`amd-numa`、`amd-iommu` **SKIP**；summary `checksPassed=1`、`checksSkipped=4`、`checksTotal=5`、`verdict=PASS`；findings `cpu_platform`、`x2apic`、`smt`、`governor`、`dimm_per_socket`、`nps_inference`、`l3_as_numa`、`hca_numa_affinity`、`pcie_numa`、`iommu_state` 全部 SKIP，消息 `non-AMD CPU (unknown)`（验证真实外部插件 `Data.Findings` 和 SKIP 汇总；未执行 AMD 检查逻辑） |
+| 真实 AMD 硬件 | 未运行，见 §5 |
 
 ## 3. Schema 与构建产物检查
 
