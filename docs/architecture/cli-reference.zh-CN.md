@@ -4,7 +4,7 @@
 
 > 状态：**v1.4 冻结**（2026-12-26，G2 增量：v1.0 + `snc clean` + 外部插件仓库管理 + 外部工具清单迁入插件仓库 + 以太网 iperf2 全互连检查）｜适用二进制：`snc`（Server Node Checker）
 > 关联：[需求分析](../product/requirements-analysis.zh-CN.md) v0.9 · [架构设计](architecture.zh-CN.md) v1.0 · [前端 Demo](../../design/demo/index.html)（iperf2 Demo：`design/demo/iperf2/`）
-> `x-status: frozen`。v1.0 契约已于 2026-12-25 冻结（§14）；v1.1 增量新增 `snc clean`（§15）；v1.2 增量新增外部插件仓库命令与 `plugins list` 来源字段（§16）；v1.3 增量将外部工具清单迁入插件仓库并扩展依赖探测字段（§17）；v1.4 增量新增以太网 iperf2 全互连检查、节点 NIC 地址映射与成对插件协议操作（§18），不改变既有命令语义。标 **♦** 的为初始子命令之外的**建议新增项**（用户未否决，按保留处理）。
+> `x-status: frozen`。v1.0 契约已于 2026-12-25 冻结（§14）；v1.1 增量新增 `snc clean`（§15）；v1.2 增量新增外部插件仓库命令与 `plugins list` 来源字段（§16）；v1.3 增量将外部工具清单迁入插件仓库并扩展依赖探测字段（§17）；v1.4 增量新增以太网 iperf2 全互连检查、节点 NIC 地址映射与成对插件协议操作（§18），不改变既有命令语义；v1.5 增量仅增加插件上报 findings 的协议扩展（§19），不改变 CLI 命令/参数。标 **♦** 的为初始子命令之外的**建议新增项**（用户未否决，按保留处理）。
 
 ## 0. 设计约定
 
@@ -894,3 +894,12 @@ snc check --scenario example --config nodes.yaml --only-check iperf2 \
   --check-param iperf2.enabled=true --check-param iperf2.nics=eth0,eth1 \
   --duration 1m --yes
 ```
+
+
+## 19. 插件上报判定结果（v0.5.1 增量，仅协议扩展）
+
+- 不新增命令或 CLI 参数。插件 `collect` 结果的 `Data` 增加可选 `findings` 数组（`pkg/plugin.Data.Findings`，JSON `findings,omitempty`）。
+- 插件结果中的 `findings` 非空时，宿主直接将其作为检查项 findings，不再按 `criteria.Rules` 求值；检查结论取最差 finding（`ERROR > FAIL > WARN > PASS`，SKIP rank 0，因此全 SKIP => SKIP，PASS+SKIP => PASS）。
+- 走该路径的插件必须为每个子项输出 finding（含 PASS/SKIP）；`metric`、`actual`、`expected`、`message`、`ruleFrom` 字段进入报告。
+- 成对结果（`Data.Pairs`）优先级保持不变：`pairs` 非空时仍由 `plugin.FindingsFromPairs` 转换（iperf2）。
+- 插件仓库 `plugins-v0.1.4` 是首批使用 `Data.Findings` 的插件：`amd-cpu`、`amd-memory`、`amd-numa`、`amd-iommu`（场景 `amd-epyc` 1.0.0，要求 snc `v0.5.1`），以及独立插件 `sysdisk`、`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi`。

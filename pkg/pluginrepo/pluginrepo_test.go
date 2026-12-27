@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/taylor840326/server-node-checker/pkg/artifacts"
+	"github.com/taylor840326/server-node-checker/pkg/criteria"
+	"github.com/taylor840326/server-node-checker/pkg/plugin"
 	"github.com/taylor840326/server-node-checker/pkg/pluginrepo/repotest"
 )
 
@@ -519,5 +521,41 @@ func TestDefaultManagerUsesXDG(t *testing.T) {
 	}
 	if m.ConfigDir != filepath.Join(cfg, "snc", "plugins") || m.DataDir != filepath.Join(data, "snc", "plugins") {
 		t.Errorf("default dirs = %q, %q", m.ConfigDir, m.DataDir)
+	}
+}
+
+func TestExternalPluginUsesDataFindings(t *testing.T) {
+	ep := &ExternalPlugin{desc: plugin.Descriptor{Name: "amd-demo", Version: "1.0.0", Checks: []string{"amd-demo"}}}
+	zero := 0.0
+	c := criteria.Criteria{APIVersion: "snc/v1", Kind: "Criteria", Spec: criteria.CriteriaSpec{Checks: map[string]criteria.CheckCriteria{
+		"amd-demo": {Rules: []criteria.Rule{{Metric: "errors", Op: "==", Value: &zero, Severity: criteria.SeverityFail}}},
+	}}}
+	data := plugin.Data{Metrics: map[string]float64{"errors": 5}, Findings: []plugin.Finding{
+		{Metric: "sub-a", Verdict: plugin.Pass, Message: "ok"},
+		{Metric: "sub-b", Verdict: plugin.Skip, Message: "non-AMD"},
+	}}
+	findings, err := ep.Analyze(context.Background(), data, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 2 || findings[1].Verdict != plugin.Skip {
+		t.Fatalf("Analyze = %+v, want plugin-reported findings", findings)
+	}
+	if v, _ := ep.Judge(context.Background(), findings, c); v != plugin.Pass {
+		t.Errorf("Judge(PASS+SKIP) = %q, want PASS", v)
+	}
+	allSkip := plugin.Data{Findings: []plugin.Finding{{Metric: "sub-b", Verdict: plugin.Skip}}}
+	findings, _ = ep.Analyze(context.Background(), allSkip, c)
+	if v, _ := ep.Judge(context.Background(), findings, c); v != plugin.Skip {
+		t.Errorf("Judge(all SKIP) = %q, want SKIP", v)
+	}
+	// Pair results still take precedence over Data.Findings.
+	pairData := plugin.Data{
+		Pairs:    []plugin.PairResult{{NIC: "eth0", From: "a", To: "b", Verdict: plugin.Fail, SumMbps: 10, BaselineMbps: 100, UtilizationPercent: 10}},
+		Findings: []plugin.Finding{{Metric: "ignored", Verdict: plugin.Pass}},
+	}
+	findings, _ = ep.Analyze(context.Background(), pairData, c)
+	if len(findings) != 1 || findings[0].Metric != "iperf2_pair" {
+		t.Errorf("pair findings = %+v, want iperf2_pair", findings)
 	}
 }

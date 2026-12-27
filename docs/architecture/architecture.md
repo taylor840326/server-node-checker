@@ -4,9 +4,9 @@ English | [简体中文](architecture.zh-CN.md)
 
 | Item | Content |
 |---|---|
-| Document version | v1.0 (G0–G5 complete + v0.2.0 `snc clean` increment + v0.3.0 external plugin repository increment + v0.4.0 external tool manifest moved into plugin repository increment + v0.5.0 Ethernet iperf2 full-mesh check increment + v0.1.2 memory default 80% adjustment) |
+| Document version | v1.0 (G0–G5 complete + v0.2.0 `snc clean` increment + v0.3.0 external plugin repository increment + v0.4.0 external tool manifest moved into plugin repository increment + v0.5.0 Ethernet iperf2 full-mesh check increment + v0.5.1 plugin-reported findings increment + v0.1.2 memory default 80% adjustment) |
 | Date | 2026-12-26 |
-| Status | **G0 requirements, G1 architecture, and G2 CLI contract confirmed and frozen** (increment v1.1: `snc clean`; v1.2: external plugin repository; v1.3: tool manifest moved into plugin repository; v1.4: Ethernet iperf2 full-mesh check); G3 implementation complete, G4 verification records in `docs/qa/test-report.md`, G5 release process in `.github/workflows/` (repositories `taylor840326/server-node-checker` and standalone plugin repository `taylor840326/server-node-checker-plugins`) |
+| Status | **G0 requirements, G1 architecture, and G2 CLI contract confirmed and frozen** (increment v1.1: `snc clean`; v1.2: external plugin repository; v1.3: tool manifest moved into plugin repository; v1.4: Ethernet iperf2 full-mesh check; v1.5: plugin-reported findings increment); G3 implementation complete, G4 verification records in `docs/qa/test-report.md`, G5 release process in `.github/workflows/` (repositories `taylor840326/server-node-checker` and standalone plugin repository `taylor840326/server-node-checker-plugins`) |
 | Input | `docs/product/requirements-analysis.md` v0.9 |
 | CLI contract reference | `docs/architecture/cli-reference.md` (**v1.4 frozen**: v1.0 + `snc clean` + external plugin repository increment + tool manifest moved into plugin repository increment + Ethernet iperf2 check increment) |
 | Visual baseline | `design/demo/index.html` (review-approved; the runtime console `pkg/web/index.html` follows the same visual design) |
@@ -95,7 +95,7 @@ server-node-checker/
 ```
 
 > `internal/` is no longer used; all internal implementations live under `pkg/`.
-> **Plugin implementations (connectivity/cpu/memory/example, and iperf2 since v0.5.0) have been maintained since v0.3.0 in the standalone GitHub repository `server-node-checker-plugins`** (ADR-014): `plugins/<name>/` source + `cmd/snc-plugin-<name>/` entry (`pluginmain.Main`) + `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/` (CI + `plugins-v*` Release + manual tool release `tools-release.yml`); this repository keeps the plugin SDK/protocol/host (`pkg/plugin`, `pkg/pluginrepo`) and the main flow. The main repository no longer compiles any built-in inspection plugins, nor embeds a tool manifest. The v0.5.0 `iperf2` plugin is declared `pairwise: true` in the catalog and its binary supports the `server`/`client` subcommands.
+> **Plugin implementations (connectivity/cpu/memory/example, and iperf2 since v0.5.0) have been maintained since v0.3.0 in the standalone GitHub repository `server-node-checker-plugins`** (ADR-014): `plugins/<name>/` source + `cmd/snc-plugin-<name>/` entry (`pluginmain.Main`) + `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/` (CI + `plugins-v*` Release + manual tool release `tools-release.yml`); this repository keeps the plugin SDK/protocol/host (`pkg/plugin`, `pkg/pluginrepo`) and the main flow. The main repository no longer compiles any built-in inspection plugins, nor embeds a tool manifest. The v0.5.0 `iperf2` plugin is declared `pairwise: true` in the catalog and its binary supports the `server`/`client` subcommands. v0.5.1 adds the `Data.Findings` protocol extension: external plugins may return their own findings/verdict (including SKIP) and the host uses them instead of criteria rules when present; plugin repo `plugins-v0.1.4` adds `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`, `sysdisk`, `datadisk`, `host-baseline`, `dmi`, `nic-link`, `ipmi`.
 > **Scenarios (scenario + default criteria) are maintained in the standalone GitHub repository `server-node-scenarios`** (D-22 / P-17), not placed in this repository and not embedded in the binary; this repository only keeps test samples under `tests/fixtures/scenarios/`.
 
 ---
@@ -135,8 +135,9 @@ type Env struct {
 type Data struct {            // Collect output
     Metrics  map[string]float64 // e.g. cpu_busy_percent, compute_errors, cpu_cores
     Labels   map[string]string  // e.g. cpu_model, stress_ng_version
-    Evidence []Evidence         // command, exit code, output summary, sampling series
+    Evidence string             // command output / evidence text
     Pairs    []PairResult       // pairwise checks (iperf2 since v0.5.0)
+    Findings []Finding          // plugin-computed findings (v0.5.1): non-empty => host uses directly
 }
 
 type Finding struct {         // Analyze output (single rule hit)
@@ -168,18 +169,18 @@ type Plugin interface {
 
 - `Descriptor` contains: `Name`, `Category` (dmi/cpu/memory/sysdisk/datadisk/ethernet/rdma/network…), `Version`, `Description`, `Requirements`, `Defaults map[Profile]ProfileSpec` (default duration, default options, default rules), `Order` (check order), and since v0.5.0 `Pairwise bool` (declares that the plugin is orchestrated as a runner-scheduled pairwise check).
 - Registration: in v0.1/v0.2, `cmd/snc/main.go` blank-imported `plugins/*` and registered via `plugin.Register`; since v0.3.0 plugin implementations moved to the standalone repository, the main repository registers no built-in plugins, and instead `plugin.Provider` resolves downloaded external plugins from `pkg/pluginrepo.Manager` (plugin names referenced by a scenario must be in the catalog of a registered plugin repository).
-- Common implementation: `plugin.Base` provides default `Analyze`/`Judge` based on `criteria.Rules`; plugins may implement only `Collect`; plugins needing special logic may override `Analyze`/`Judge`.
+- Common implementation: `plugin.Base` provides default `Analyze`/`Judge` based on `criteria.Rules`; since v0.5.1 `Base.Analyze` returns `Data.Findings` unchanged when non-empty (criteria are ignored; plugins must emit a finding for every sub-check including PASS/SKIP) and `Base.Judge` returns the worst finding verdict (all-SKIP => SKIP, mixed PASS+SKIP => PASS); plugins may implement only `Collect`; plugins needing special logic may override `Analyze`/`Judge`.
 - External plugins: `plugin.Provider` (`Get`/`List`) and `plugin.BinaryProvider` (`Binary(platform) (Binary, bool)`) are implemented by `pluginrepo.Manager`; `cmd/snc-plugin-<name>` exposes `describe`/`collect` subcommands via `pluginmain.Main(New)` and communicates with `snc` over the stdio NDJSON protocol v1 (§4.3); since v0.5.0 plugin binaries also accept `server`/`client` subcommands for runner-scheduled pairwise checks (§6.4).
-- Verdict aggregation rule: `Judge` returns the check verdict; recommendation priority is `ERROR > FAIL > WARN > PASS` (SKIP is used only when there is no valid data and an explicit skip).
+- Verdict aggregation rule: `Judge` returns the check verdict; severity priority is `ERROR > FAIL > WARN > PASS`; SKIP (rank 0) is used when all findings are SKIP (e.g. non-AMD node, missing optional tool, no device), while an explicit PASS finding wins over SKIP.
 - Conformance tests: `pkg/plugin/plugintest` provides `Conformance(t, plugin)`, verifying Descriptor completeness, that Collect returns within the timeout, that Analyze/Judge behave correctly on empty data/missing metrics, and that they do not panic.
 
 ### 4.2 Plugin Lifecycle
 
 ```
-Collect(ctx, env) ──► Data{Metrics, Labels, Evidence}
+Collect(ctx, env) ──► Data{Metrics, Labels, Evidence, Pairs?, Findings?}
         │  (long-running; periodically calls env.Report(Progress))
         ▼
-Analyze(ctx, data, criteria) ──► []Finding (each corresponds to one rule)
+Analyze(ctx, data, criteria) ──► []Finding (plugin Findings directly, or one per rule)
         │
         ▼
 Judge(ctx, findings, criteria) ──► Verdict

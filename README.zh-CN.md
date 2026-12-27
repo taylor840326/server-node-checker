@@ -4,13 +4,14 @@
 
 <img src="design/icon/snc-icon-128.png" width="100" align="right" alt="snc icon">
 
-**面向服务器交付前的硬件环境检查框架**：单个静态 Go 二进制，把「采集数据 → 按场景标准评判 → 给出 PASS/FAIL 结论」做成可扩展的插件体系；插件实现独立成仓库（`server-node-checker-plugins`），以预编译二进制在节点本地运行（连通性 / CPU / 内存 / 示例 / iperf2 网络插件），随工具提供多节点 SSH 编排、终端 TUI、状态 API 与只读 Web 控制台。
+**面向服务器交付前的硬件环境检查框架**：单个静态 Go 二进制，把「采集数据 → 按场景标准评判 → 给出 PASS/FAIL 结论」做成可扩展的插件体系；插件实现独立成仓库（`server-node-checker-plugins`），以预编译二进制在节点本地运行（连通性 / CPU / 内存 / 示例 / iperf2 网络插件，以及 v0.5.1 的 AMD-EPYC 与独立的存储/主机/硬件/BMC 插件），随工具提供多节点 SSH 编排、终端 TUI、状态 API 与只读 Web 控制台。
 
 - GitHub 仓库：<https://github.com/taylor840326/server-node-checker>
 - 场景仓库（公开）：<https://github.com/taylor840326/server-node-scenarios>
-- 插件仓库（公开）：<https://github.com/taylor840326/server-node-checker-plugins>（`connectivity`、`cpu`、`memory`、`example`、`iperf2` 源码 + `plugins-v*` Release 插件二进制）
+- 插件仓库（公开）：<https://github.com/taylor840326/server-node-checker-plugins>（`connectivity`、`cpu`、`memory`、`example`、`iperf2` 及 v0.5.1 的 `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`、`sysdisk`/`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi` 源码 + `plugins-v*` Release 插件二进制）
+- 场景仓库（公开）：<https://github.com/taylor840326/server-node-scenarios>（`example` 1.0.2 与 v0.5.1 的 `amd-epyc` 1.0.0）
 - 模块路径：`github.com/taylor840326/server-node-checker`，许可证 Apache-2.0（[LICENSE](LICENSE)）
-- 当前状态：**G0–G5 完成，v0.5.0 已发布**（[Release v0.5.0](https://github.com/taylor840326/server-node-checker/releases/tag/v0.5.0)）：v0.1.0 交付框架 + CPU/内存检查 + Example 场景；v0.2.0 新增 `snc clean` 清理命令；v0.2.1 修复远端清理的在用检测与命令输出流竞态；v0.3.0 将插件拆分为独立仓库，新增外部插件协议 v1、`snc plugins add/update/remove/list` 与插件仓库管理；v0.4.0 将外部工具清单 `manifest.json` 与 `tools-stress-ng-*` Release 迁入插件仓库，`snc deps` 从插件仓库解析工具规格并扩展路径/版本探测字段；v0.5.0 新增以太网 `iperf2` 全网吞吐检查（覆盖全部节点对、含控制节点、正向 + `-R`、`ethtool` 协商速率基线、90% 阈值、多网卡、runner 串行调度节点对）——作为新插件 `iperf2` 提供，依赖 `iperf >= 2.1.0`/`ethtool`，`nodes.yaml` 支持配置网卡地址，Web/TUI 增加节点对结果表，`example` 场景 1.0.2 默认禁用 `iperf2`（系统盘/数据盘/RDMA 检查仍为 v2 规划）
+- 当前状态：**G0–G5 完成，v0.5.1 已发布**（[Release v0.5.1](https://github.com/taylor840326/server-node-checker/releases/tag/v0.5.1)）：v0.5.1 扩展插件结果协议 `Data.Findings`（外部插件可上报自身生成的 findings 与 SKIP 判定；TUI/Web 无变化），配套发布插件 Release `plugins-v0.1.4`（新增 10 个 AMD-EPYC、存储、主机、DMI、网卡链路与 IPMI 插件）与场景 Release `v1.1.0`（`amd-epyc` 1.0.0）。历史：v0.1.0 交付框架 + CPU/内存检查 + Example 场景；v0.2.0 新增 `snc clean` 清理命令；v0.2.1 修复远端清理的在用检测与命令输出流竞态；v0.3.0 将插件拆分为独立仓库，新增外部插件协议 v1、`snc plugins add/update/remove/list` 与插件仓库管理；v0.4.0 将外部工具清单 `manifest.json` 与 `tools-stress-ng-*` Release 迁入插件仓库，`snc deps` 从插件仓库解析工具规格并扩展路径/版本探测字段；v0.5.0 新增以太网 `iperf2` 全网吞吐检查（覆盖全部节点对、含控制节点、正向 + `-R`、`ethtool` 协商速率基线、90% 阈值、多网卡、runner 串行调度节点对）——作为新插件 `iperf2` 提供，依赖 `iperf >= 2.1.0`/`ethtool`，`nodes.yaml` 支持配置网卡地址，Web/TUI 增加节点对结果表，`example` 场景 1.0.2 默认禁用 `iperf2`（系统盘/数据盘/RDMA 检查仍为 v2 规划）
 
 ## 为什么用它
 
@@ -25,22 +26,22 @@
 | 能力 | 说明 |
 | --- | --- |
 | 框架 | 插件协议 v1（外部静态二进制 + stdio NDJSON）、场景/评判 YAML、规则引擎（`== != > >= < <= in not_in between`、缺失策略、来源可追溯）、状态快照与事件总线、报告、退出码 `0/1/2` |
-| 插件（独立仓库） | `server-node-checker-plugins` 提供 `connectivity`（SSH 免密/提权/二进制分发预检）、`cpu`（stress-ng 全核压测，判定计算错误）、`memory`（stress-ng 填充整机 MemTotal 的 80%，持续换页，判定计算错误与 OOM）、`example` 与 `iperf2`（v0.5.0：全部节点对之间的全网 TCP 吞吐，含控制节点全部参与，串行执行，正向 + `-R`，发起节点 `ethtool` 速率基线，≥ 90% 通过，多网卡）；`snc plugins add/update/remove/list` 管理插件仓库与来源 |
+| 插件（独立仓库） | `server-node-checker-plugins` 提供 `connectivity`（SSH 免密/提权/二进制分发预检）、`cpu`（stress-ng 全核压测，判定计算错误）、`memory`（stress-ng 填充整机 MemTotal 的 80%，持续换页，判定计算错误与 OOM）、`example`、`iperf2`（v0.5.0：全部节点对之间的全网 TCP 吞吐，含控制节点全部参与，串行执行，正向 + `-R`，发起节点 `ethtool` 速率基线，≥ 90% 通过，多网卡）以及 v0.5.1 的 `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`、`sysdisk`/`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi`（插件 Release `plugins-v0.1.4`）；`snc plugins add/update/remove/list` 管理插件仓库与来源 |
 | 以太网 iperf2（v0.5.0） | 插件/检查项 `iperf2`：在 `nodes.yaml` 中显式配置可达的控制节点；节点 `nics: {eth0: IP, eth1: IP}` 地址映射；所有节点启动 `iperf -i1 -s` 服务端，runner 串行运行有向客户端（`i < j`，先正向再反向 `-R`），`-P 32`、端口 5001、单方向时长 = 检查时长，`nic`/`nics` 选项（默认 `eth0`）；以发起节点的 `ethtool` 协商速率为基线；恰好 90% 通过，速率无效 → SKIP 并提示复测，低于 90% → 继续全部测试后 FAIL；超时自动延长；Web/TUI 按节点对/方向列出全部结果并将失败项置前；工具 `iperf >= 2.1.0` + `ethtool` 来自插件清单 |
 | 外部插件管理（v0.3.0） | 默认预置官方仓库 `official`；支持添加私有/定制仓库（`snc plugins add <owner/repo|URL|local-dir> --yes`）、`update` 刷新、`remove` 只删登记与 catalog（不级联删已下载文件）、`list` 输出 `SOURCE/REPO`；下载需 `--yes`；多仓库同名冲突报错；二进制在每个目标节点本地分发并校验 sha256 执行 |
-| 场景 | `example` 1.0.2（`fast` 1h / `durable` 24h，均可 `--duration` 或场景内覆盖；v0.5.0 新增默认禁用的 `iperf2`，fast 每方向 1m / durable 每方向 5m，可用 `--check-param iperf2.enabled=true` 启用） |
+| 场景 | `example` 1.0.2（`fast` 1h / `durable` 24h，均可 `--duration` 或场景内覆盖；v0.5.0 新增默认禁用的 `iperf2`，fast 每方向 1m / durable 每方向 5m，可用 `--check-param iperf2.enabled=true` 启用）；v0.5.1 场景仓库 v1.1.0 新增 `amd-epyc` 1.0.0（connectivity + `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`，fast 1m / durable 5m） |
 | 多节点 | `--config nodes.yaml` 指定节点；支持 root 直接执行、普通用户免密 sudo、以及 **sudo 交互密码**（TTY 下掩码输入、仅存内存、可复用全部节点） |
-| 依赖 | `snc deps check|install --scenario example [--yes]`；安装优先级：GitHub 预编译静态资产 → apt → dnf(EPEL)；支持 `HTTPS_PROXY`/`HTTP_PROXY`；工具包括 `stress-ng >= 0.18.0`（CPU/内存），启用 `iperf2` 时还包括来自插件仓库 `manifest.json` 的 `iperf >= 2.1.0` + `ethtool` |
+| 依赖 | `snc deps check|install --scenario example [--yes]`；安装优先级：GitHub 预编译静态资产 → apt → dnf(EPEL)；支持 `HTTPS_PROXY`/`HTTP_PROXY`；工具包括 `stress-ng >= 0.18.0`（CPU/内存），启用 `iperf2` 时还包括 `iperf >= 2.1.0` + `ethtool >= 1.0`；v0.5.1 插件另外声明 `dmidecode >= 3.0`、`smartmontools >= 7.0`、`ipmitool >= 1.8.18`，均由插件仓库 `manifest.json` 提供 |
 | 呈现 | TUI（bubbletea/lipgloss，英文多色）、`--web` 只读 Web 控制台、状态 API、JSON 报告 + 终端摘要 |
 | 清理（v0.2.0，v0.2.1 修复，v0.3.0 默认含插件） | `snc clean`：按生成物台账清理报告/日志/拉取场景/插件二进制与缓存/本地临时残留；`--remote --config nodes.yaml` 清理远端临时目录，`--tools` 删除 `snc` 新装的工具二进制；`--dry-run` 预览、`--yes` 确认；修改过的文件需 `--force`；系统软件包与 `known_hosts` 永不清理 |
-| 预留 | `sysdisk` / `datadisk` / RDMA 等场景项已占位，v2 实现；以太网 `iperf2` 已在 v0.5.0 实现 |
+| 预留 | RDMA（`amd-rdma`/Mellanox）仍为后续工作；`sysdisk`/`datadisk` 已作为独立插件列入 catalog `plugins-v0.1.4`（不在 `example` 中）；以太网 `iperf2` 已在 v0.5.0 实现 |
 
 ## 安装
 
 从 GitHub Release 下载静态二进制（Linux）：
 
 ```bash
-curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.5.0/snc-linux-amd64
+curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.5.1/snc-linux-amd64
 # 或 snc-linux-arm64
 chmod +x snc-linux-amd64
 sudo mv snc-linux-amd64 /usr/local/bin/snc
@@ -51,7 +52,7 @@ snc version
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.5.0" \
+  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.5.1" \
   -o snc ./cmd/snc
 ```
 
@@ -168,7 +169,7 @@ server-node-scenarios/
 
 ## 外部工具与依赖分发
 
-- CPU/内存检查依赖 `stress-ng >= 0.18.0`；v0.5.0 的 `iperf2` 检查另需 `iperf >= 2.1.0`（用于 `-R`）与 `ethtool`（清单条目带 apt/dnf 包名）。`snc deps install --scenario example --yes` 会按顺序尝试：插件仓库 GitHub Release 静态资产（`server-node-checker-plugins` 的 `tools-stress-ng-<ver>`，带 sha256 校验）→ `apt` → `dnf`（RHEL 允许 EPEL）。也可在 `snc check` 时用 `--install-deps --yes` 自动安装。当 `iperf2` 禁用（example 默认）时，`iperf`/`ethtool` 不属于依赖集。
+- CPU/内存检查依赖 `stress-ng >= 0.18.0`；v0.5.0 的 `iperf2` 检查另需 `iperf >= 2.1.0`（用于 `-R`）与 `ethtool`（清单条目带 apt/dnf 包名）。v0.5.1 插件声明 `dmidecode >= 3.0`（`amd-memory`、`dmi`）、`smartmontools >= 7.0`（`sysdisk`、`datadisk`）、`ethtool >= 5.0`（`nic-link`）与 `ipmitool >= 1.8.18`（`ipmi`）；`amd-cpu`/`amd-numa`/`amd-iommu`/`host-baseline` 无外部工具依赖。`snc deps install --scenario example --yes` 会按顺序尝试：插件仓库 GitHub Release 静态资产（`server-node-checker-plugins` 的 `tools-stress-ng-<ver>`，带 sha256 校验）→ `apt` → `dnf`（RHEL 允许 EPEL）。也可在 `snc check` 时用 `--install-deps --yes` 自动安装。当 `iperf2` 禁用（example 默认）时，`iperf`/`ethtool` 不属于依赖集。
 - 外部工具清单 `manifest.json` 随插件仓库分发（v0.4.0 起）：`snc plugins add/update --yes` 在拉取插件 `catalog.yaml` 时一并拉取/校验并缓存到 `~/.local/share/snc/plugins/<repo>/manifest.json`；`snc deps` 按声明该依赖的插件所属仓库解析工具规格（多仓库不同定义会报错；缺失条目回退 PATH 与 apt/dnf）。manifest 可选 `paths`/`versionArgs`/`versionPattern` 探测字段；可执行文件存在但版本无法解析且要求最低版本时为 `unknown`，`deps install` 拒绝覆盖安装。
 - 清单与工具发布流程维护在 [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins)：其 `manifest.json` 钉扎 `repo/releaseTag/assets/sha256`，由插件仓库 `tools-release.yml` 构建（amd64/arm64）并回填校验和，构建脚本为插件仓库 `scripts/build-stress-ng.sh`。主仓库不再内嵌 `tools/manifest.json`；旧 `tools-stress-ng-0.18.07` 主仓库 Release 仅保留兼容 v0.3.0。
 - 所有依赖安装写入 `/usr/local/bin`（`--install-dir` 可改），临时目录与下载内容原子替换；支持 `HTTP_PROXY`/`HTTPS_PROXY`。
@@ -233,9 +234,9 @@ tests/e2e/          容器 e2e 脚本与缩短判定 fixture（含 build-plugin-
 - [前端 Demo](design/demo/index.html)（评审用，模拟数据；真实控制台为 `--web`；iperf2 Web/TUI 评审稿与截图见 [design/demo/iperf2/](design/demo/iperf2/)）
 - [图标资产](design/icon/README.md)（SVG / PNG 16–1024 / ICO / ICNS，`scripts/build-icons.sh` 重新生成）
 
-## 已知限制（v0.5.0）
+## 已知限制（v0.5.1）
 
-- 已实现检查：连通性、CPU、内存与以太网 iperf2（`example` 中默认禁用）；系统盘、数据盘与 RDMA 为 v2 规划（场景中已预留占位）。
+- 已实现检查：连通性、CPU、内存与以太网 iperf2（`example` 中默认禁用），以及 v0.5.1 插件 catalog 新增项（`amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu` 用于 `amd-epyc` 1.0.0 场景；`sysdisk`、`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi` 为独立插件，不包含在任何场景中）。RDMA 仍为后续工作；六个独立插件本轮仅有 mock/fixture 测试，未在真实 AMD/EPYC、IPMI、SMART 或 DMI 硬件上验证。
 - 完整执行 iperf2 需要至少 2 个节点、一个显式配置且地址可达（非回环）的 `role: control` 节点，以及每个被测网卡对应的 `nodes[].nics` 地址；启用 iperf2 的单节点运行在配置校验阶段失败，退出码 2。
 - `snc clean` 只清理有台账记录或能通过内容校验识别的本工具产物（v0.3.0 起默认包含插件二进制与 catalog）；apt/dnf 安装的系统软件包与 `~/.ssh/known_hosts` 永不清理；远端清理需要 `--remote --config nodes.yaml`。
 - 插件不再内嵌在 `snc` 二进制中：首次使用（或升级后）需执行 `snc plugins update --yes` 拉取官方仓库插件；场景引用的插件未下载时退出 2 并给出提示；插件仓库不可达时保留旧缓存。

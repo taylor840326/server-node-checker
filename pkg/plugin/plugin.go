@@ -115,6 +115,11 @@ type Data struct {
 	// Pairs carries per-direction results for runner-orchestrated pairwise
 	// checks such as iperf2.
 	Pairs []PairResult `json:"pairs,omitempty"`
+	// Findings carries plugin-computed findings. When non-empty the host uses
+	// them directly instead of evaluating criteria rules, allowing plugins to
+	// return detailed explanations and SKIP verdicts. The overall check
+	// verdict is the worst finding verdict (all-SKIP => SKIP).
+	Findings []Finding `json:"findings,omitempty"`
 }
 
 // Finding is one rule outcome reported to the user.
@@ -152,8 +157,12 @@ type Base struct {
 // Descriptor returns the embedded descriptor.
 func (b *Base) Descriptor() Descriptor { return b.Desc }
 
-// Analyze evaluates the criteria rules for the plugin's check id.
+// Analyze returns plugin-computed findings when present, otherwise evaluates
+// the criteria rules for the plugin's check id.
 func (b *Base) Analyze(_ context.Context, data Data, c criteria.Criteria) ([]Finding, error) {
+	if len(data.Findings) > 0 {
+		return data.Findings, nil
+	}
 	cc, ok := c.Check(b.Desc.Name)
 	if !ok || len(cc.Rules) == 0 {
 		return nil, nil

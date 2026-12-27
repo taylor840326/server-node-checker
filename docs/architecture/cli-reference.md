@@ -2,9 +2,9 @@ English | [简体中文](cli-reference.zh-CN.md)
 
 # snc Command-Line Arguments (CLI Reference)
 
-> Status: **v1.4 frozen** (2026-12-26, G2 increment: v1.0 + `snc clean` + external plugin repository management + external tool manifest moved into plugin repository + Ethernet iperf2 full-mesh check) | Applicable binary: `snc` (Server Node Checker)
+> Status: **v1.4 frozen + v1.5 protocol extension** (2026-12-27; v1.4 frozen 2026-12-26: v1.0 + `snc clean` + external plugin repository management + external tool manifest moved into plugin repository + Ethernet iperf2 full-mesh check; v1.5 adds §19 plugin-reported findings, no CLI option changes) | Applicable binary: `snc` (Server Node Checker)
 > Related: [Requirements Analysis](../product/requirements-analysis.md) v0.9 · [Architecture Design](architecture.md) v1.0 · [Frontend Demo](../../design/demo/index.html) (iperf2 demo: `design/demo/iperf2/`)
-> `x-status: frozen`. The v1.0 contract was frozen on 2026-12-25 (§14); v1.1 increment adds `snc clean` (§15); v1.2 increment adds external plugin repository commands and the `plugins list` source field (§16); v1.3 increment moves the external tool manifest into the plugin repository and extends dependency probe fields (§17); v1.4 increment adds the Ethernet iperf2 full-mesh check, node NIC address maps, and pairwise plugin protocol operations (§18), without changing the semantics of existing commands. Items marked **♦** are **proposed additions** beyond the initial subcommands (not rejected by the user; retained).
+> `x-status: frozen`. The v1.0 contract was frozen on 2026-12-25 (§14); v1.1 increment adds `snc clean` (§15); v1.2 increment adds external plugin repository commands and the `plugins list` source field (§16); v1.3 increment moves the external tool manifest into the plugin repository and extends dependency probe fields (§17); v1.4 increment adds the Ethernet iperf2 full-mesh check, node NIC address maps, and pairwise plugin protocol operations (§18); v1.5 increment adds only the plugin-reported findings protocol extension (§19), without changing CLI commands or flags. Items marked **♦** are **proposed additions** beyond the initial subcommands (not rejected by the user; retained).
 
 ## 0. Design Conventions
 
@@ -894,3 +894,12 @@ snc check --scenario example --config nodes.yaml --only-check iperf2 \
   --check-param iperf2.enabled=true --check-param iperf2.nics=eth0,eth1 \
   --duration 1m --yes
 ```
+
+
+## 19. Plugin-Reported Findings (v0.5.1 increment, protocol extension only)
+
+- No new command or CLI flag. The plugin `collect` result `Data` gains an optional `findings` array (`pkg/plugin.Data.Findings`, JSON `findings,omitempty`).
+- When a plugin's result contains a non-empty `findings` array, the host uses it directly as the check findings and does not evaluate `criteria.Rules`; the check verdict is the worst finding verdict (`ERROR > FAIL > WARN > PASS`; SKIP has rank 0, so all-SKIP => SKIP and PASS+SKIP => PASS).
+- Plugins using this path must emit a finding for every sub-check, including PASS and SKIP sub-checks; the `metric`, `actual`, `expected`, `message`, `ruleFrom` fields are carried into the report.
+- Pairwise results (`Data.Pairs`) keep their existing precedence: non-empty `pairs` are converted by `plugin.FindingsFromPairs`, as in iperf2.
+- Plugin repo `plugins-v0.1.4` publishes the first plugins using `Data.Findings`: `amd-cpu`, `amd-memory`, `amd-numa`, `amd-iommu` (scenario `amd-epyc` 1.0.0, requires snc `v0.5.1`) plus standalone `sysdisk`, `datadisk`, `host-baseline`, `dmi`, `nic-link`, `ipmi`.

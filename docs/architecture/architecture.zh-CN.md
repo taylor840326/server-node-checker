@@ -6,7 +6,7 @@
 |---|---|
 | 文档版本 | v1.0（G0–G5 完成 + v0.2.0 `snc clean` 增量 + v0.3.0 外部插件仓库增量 + v0.4.0 外部工具清单迁入插件仓库增量 + v0.5.0 以太网 iperf2 全互连检查增量 + v0.1.2 内存默认 80% 调整） |
 | 日期 | 2026-12-26 |
-| 状态 | **G0 需求、G1 架构、G2 CLI 契约已确认并冻结**（增量 v1.1：`snc clean`；v1.2：外部插件仓库；v1.3：工具清单迁入插件仓库；v1.4：以太网 iperf2 全互连检查）；G3 实现完成，G4 验证记录见 `docs/qa/test-report.md`，G5 发布流程见 `.github/workflows/`（仓库 `taylor840326/server-node-checker` 与独立插件仓库 `taylor840326/server-node-checker-plugins`） |
+| 状态 | **G0 需求、G1 架构、G2 CLI 契约已确认并冻结**（增量 v1.1：`snc clean`；v1.2：外部插件仓库；v1.3：工具清单迁入插件仓库；v1.4：以太网 iperf2 全互连检查；v1.5：插件上报判定结果增量）；G3 实现完成，G4 验证记录见 `docs/qa/test-report.md`，G5 发布流程见 `.github/workflows/`（仓库 `taylor840326/server-node-checker` 与独立插件仓库 `taylor840326/server-node-checker-plugins`） |
 | 输入 | `docs/product/requirements-analysis.zh-CN.md` v0.9 |
 | CLI 契约参考 | `docs/architecture/cli-reference.zh-CN.md`（**v1.4 冻结**：v1.0 + `snc clean` + 外部插件仓库增量 + 工具清单迁入插件仓库增量 + 以太网 iperf2 检查增量） |
 | 视觉基线 | `design/demo/index.html`（评审通过；运行时控制台 `pkg/web/index.html` 沿用同一视觉） |
@@ -95,7 +95,7 @@ server-node-checker/
 ```
 
 > `internal/` 不再使用；所有内部实现位于 `pkg/`。
-> **插件实现（connectivity/cpu/memory/example，v0.5.0 起新增 iperf2）自 v0.3.0 起维护在独立 GitHub 仓库 `server-node-checker-plugins`**（ADR-014）：`plugins/<name>/` 源码 + `cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）+ `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/`（CI + `plugins-v*` Release + 手动工具发布 `tools-release.yml`）；本仓库保留插件 SDK/协议/宿主（`pkg/plugin`、`pkg/pluginrepo`）与主流程。主仓库不再编译任何内置检查插件，也不再内嵌工具清单。v0.5.0 的 `iperf2` 插件在 catalog 中声明 `pairwise: true`，其二进制支持 `server`/`client` 子命令。
+> **插件实现（connectivity/cpu/memory/example，v0.5.0 起新增 iperf2）自 v0.3.0 起维护在独立 GitHub 仓库 `server-node-checker-plugins`**（ADR-014）：`plugins/<name>/` 源码 + `cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）+ `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/`（CI + `plugins-v*` Release + 手动工具发布 `tools-release.yml`）；本仓库保留插件 SDK/协议/宿主（`pkg/plugin`、`pkg/pluginrepo`）与主流程。主仓库不再编译任何内置检查插件，也不再内嵌工具清单。v0.5.0 的 `iperf2` 插件在 catalog 中声明 `pairwise: true`，其二进制支持 `server`/`client` 子命令。v0.5.1 增加 `Data.Findings` 协议扩展：外部插件可返回自身生成的 findings/判定（含 SKIP），宿主在非空时直接使用而不再按 criteria 规则求值；插件仓库 `plugins-v0.1.4` 新增 `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`、`sysdisk`、`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi`。
 > **场景（scenario + 默认 criteria）维护在独立 GitHub 仓库 `server-node-scenarios`**（D-22 / P-17），不放入本仓库、不内嵌进二进制；本仓库仅在 `tests/fixtures/scenarios/` 放测试用样例。
 
 ---
@@ -135,8 +135,9 @@ type Env struct {
 type Data struct {            // Collect 输出
     Metrics  map[string]float64 // 如 cpu_busy_percent, compute_errors, cpu_cores
     Labels   map[string]string  // 如 cpu_model, stress_ng_version
-    Evidence []Evidence         // 命令、退出码、输出摘要、采样序列
+    Evidence string             // 命令输出 / 证据文本
     Pairs    []PairResult       // 成对检查（v0.5.0 起为 iperf2）
+    Findings []Finding          // 插件上报的 findings（v0.5.1）：非空时宿主直接使用
 }
 
 type Finding struct {         // Analyze 输出（单条规则命中）
@@ -168,18 +169,18 @@ type Plugin interface {
 
 - `Descriptor` 包含：`Name`、`Category`（dmi/cpu/memory/sysdisk/datadisk/ethernet/rdma/network…）、`Version`、`Description`、`Requirements`、`Defaults map[Profile]ProfileSpec`（默认时长、默认选项、默认规则）、`Order`（检查顺序），以及自 v0.5.0 起的 `Pairwise bool`（声明该插件作为 runner 调度的成对检查来编排）。
 - 注册：v0.1/v0.2 由 `cmd/snc/main.go` 空导入 `plugins/*` 经 `plugin.Register` 注册；v0.3.0 起插件实现迁至独立仓库，主仓库不注册任何内置插件，改由 `plugin.Provider` 从 `pkg/pluginrepo.Manager` 解析已下载的外部插件（场景引用的插件名必须在已登记插件仓库的 catalog 中）。
-- 通用实现：`plugin.Base` 提供基于 `criteria.Rules` 的默认 `Analyze`/`Judge`，插件可只实现 `Collect`；需要特殊逻辑的插件可覆写 `Analyze`/`Judge`。
+- 通用实现：`plugin.Base` 提供基于 `criteria.Rules` 的默认 `Analyze`/`Judge`，插件可只实现 `Collect`；需要特殊逻辑的插件可覆写 `Analyze`/`Judge`。自 v0.5.1 起，若 `Data.Findings` 非空，`Base.Analyze` 原样返回该列表（忽略 criteria；插件须为每个子项输出 finding，包括 PASS/SKIP），`Base.Judge` 取最差结论（全 SKIP => SKIP，PASS+SKIP 混合 => PASS）。
 - 外部插件：`plugin.Provider`（`Get`/`List`）与 `plugin.BinaryProvider`（`Binary(platform) (Binary, bool)`）由 `pluginrepo.Manager` 实现；`cmd/snc-plugin-<name>` 通过 `pluginmain.Main(New)` 暴露 `describe`/`collect` 子命令，经 stdio NDJSON 协议 v1 与 `snc` 通信（§4.3）；自 v0.5.0 起插件二进制还接受 `server`/`client` 子命令，用于 runner 调度的成对检查（§6.4）。
-- 判定汇总规则：`Judge` 返回检查项结论；建议优先级 `ERROR > FAIL > WARN > PASS`（SKIP 仅在无有效数据且显式跳过时使用）。
+- 判定汇总规则：`Judge` 返回检查项结论；严重级别优先级 `ERROR > FAIL > WARN > PASS`；当全部 findings 为 SKIP 时（如非 AMD 节点、可选工具缺失、无设备）为 SKIP，存在显式 PASS finding 时 PASS 胜过 SKIP。
 - 一致性测试：`pkg/plugin/plugintest` 提供 `Conformance(t, plugin)`，验证 Descriptor 完整、Collect 可在超时内返回、Analyze/Judge 对空数据/缺指标行为正确、不 panic。
 
 ### 4.2 插件生命周期
 
 ```
-Collect(ctx, env) ──► Data{Metrics, Labels, Evidence}
+Collect(ctx, env) ──► Data{Metrics, Labels, Evidence, Pairs?, Findings?}
         │  (长耗时；周期性 env.Report(Progress))
         ▼
-Analyze(ctx, data, criteria) ──► []Finding（每条对应一条规则）
+Analyze(ctx, data, criteria) ──► []Finding（插件 Findings 直接返回，或每条规则一条）
         │
         ▼
 Judge(ctx, findings, criteria) ──► Verdict

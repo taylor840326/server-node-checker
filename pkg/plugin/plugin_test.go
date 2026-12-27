@@ -191,3 +191,33 @@ func TestEncodeDecodeRequest(t *testing.T) {
 		t.Errorf("bad version error = %v", err)
 	}
 }
+
+func TestBaseAnalyzeUsesDataFindings(t *testing.T) {
+	b := Base{Desc: Descriptor{Name: "findings-test", Version: "1.0.0", Checks: []string{"findings-test"}}}
+	zero := 0.0
+	c := criteria.Criteria{
+		APIVersion: "snc/v1", Kind: "Criteria",
+		Spec: criteria.CriteriaSpec{Checks: map[string]criteria.CheckCriteria{
+			"findings-test": {Rules: []criteria.Rule{{Metric: "errors", Op: "==", Value: &zero, Severity: criteria.SeverityFail}}},
+		}},
+	}
+	reported := []Finding{
+		{Metric: "sub-a", Verdict: Pass, Message: "ok"},
+		{Metric: "sub-b", Verdict: Skip, Message: "no hardware"},
+	}
+	got, err := b.Analyze(context.Background(), Data{Metrics: map[string]float64{"errors": 9}, Findings: reported}, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(reported) || got[0].Metric != "sub-a" || got[1].Metric != "sub-b" || got[1].Verdict != Skip {
+		t.Fatalf("Analyze findings = %+v, want plugin-reported findings", got)
+	}
+	// PASS + SKIP aggregates to PASS; all SKIP aggregates to SKIP.
+	if v, _ := b.Judge(context.Background(), got, c); v != Pass {
+		t.Errorf("Judge(PASS+SKIP) = %q, want PASS", v)
+	}
+	allSkip, _ := b.Analyze(context.Background(), Data{Findings: []Finding{{Metric: "sub-b", Verdict: Skip}}}, c)
+	if v, _ := b.Judge(context.Background(), allSkip, c); v != Skip {
+		t.Errorf("Judge(all SKIP) = %q, want SKIP", v)
+	}
+}
