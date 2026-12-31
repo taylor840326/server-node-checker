@@ -132,3 +132,117 @@ func TestFindingsFromPairs(t *testing.T) {
 		t.Errorf("skip finding = %+v", findings[1])
 	}
 }
+
+func TestBuildFullMeshPlanNICNameFormsAndCIDR(t *testing.T) {
+	nodes := []PairNode{
+		{Name: "a", Nics: map[string]string{"bond0": "10.0.10.1/24", "eth0@if7": "192.168.50.1/24", "eth1.3100": "10.0.30.1/24"}},
+		{Name: "b", Nics: map[string]string{"bond0": "10.0.10.2/24", "eth0@if7": "192.168.50.2/24", "eth1.3100": "10.0.30.2/24"}},
+	}
+	// Same-device with a bond, a veth display name and a VLAN; default /24
+	// when only an IP is given.
+	plan, err := BuildFullMeshPlan(nodes, map[string]any{"nics": []string{"bond0", "eth0@if7", "eth1.3100"}}, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.PairMode != "same-device" || len(plan.Tests) != 6 || len(plan.NICs) != 3 {
+		t.Fatalf("plan = %+v", plan)
+	}
+	// Plain IPs default to /24.
+	plain := []PairNode{
+		{Name: "a", Nics: map[string]string{"bond0": "10.9.0.1"}},
+		{Name: "b", Nics: map[string]string{"bond0": "10.9.0.2"}},
+	}
+	if p, err := BuildFullMeshPlan(plain, map[string]any{"nic": "bond0"}, time.Second); err != nil || len(p.Tests) != 2 {
+		t.Fatalf("plain IP plan: %v %+v", err, p)
+	}
+}
+
+func TestBuildFullMeshPlanCrossDevice(t *testing.T) {
+	nodes := []PairNode{
+		{Name: "a", Nics: map[string]string{"bond0": "10.0.10.1/24", "eth1.3100": "10.0.30.1/24"}},
+		{Name: "b", Nics: map[string]string{"bond0": "10.0.10.2/24", "eth1.3100": "10.0.20.2/24"}},
+	}
+	plan, err := BuildFullMeshPlan(nodes, map[string]any{"pairMode": "cross-device"}, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.PairMode != "cross-device" || len(plan.Tests) != 4 {
+		t.Fatalf("plan = %+v (tests=%d)", plan, len(plan.Tests))
+	}
+	if len(plan.NICs) != 2 || plan.NICs[0] != "bond0" || plan.NICs[1] != "eth1.3100" {
+		t.Errorf("nics = %v", plan.NICs)
+	}
+	// bond0(a) -> eth1.3100(b) forward/reverse, then eth1.3100(a) -> bond0(b).
+	if t0 := plan.Tests[0]; t0.ClientNIC != "bond0" || t0.ServerNIC != "eth1.3100" || t0.NIC != "bond0" || t0.Reverse || t0.Source() != "a" || t0.Target() != "b" {
+		t.Errorf("test[0] = %+v", t0)
+	} else if !strings.Contains(t0.Command, "-c 10.0.20.2 -B 10.0.10.1") {
+		t.Errorf("test[0] command = %q", t0.Command)
+	}
+	if t1 := plan.Tests[1]; t1.ClientNIC != "bond0" || t1.ServerNIC != "eth1.3100" || t1.NIC != "eth1.3100" || !t1.Reverse || t1.Source() != "b" || t1.Target() != "a" {
+		t.Errorf("test[1] = %+v", t1)
+	}
+	if t2 := plan.Tests[2]; t2.ClientNIC != "eth1.3100" || t2.ServerNIC != "bond0" || t2.NIC != "eth1.3100" || t2.Reverse || t2.Source() != "a" {
+		t.Errorf("test[2] = %+v", t2)
+	}
+	if t3 := plan.Tests[3]; t3.ClientNIC != "eth1.3100" || t3.ServerNIC != "bond0" || t3.NIC != "bond0" || !t3.Reverse || t3.Source() != "b" {
+		t.Errorf("test[3] = %+v", t3)
+	}
+	// Explicit nics subset in cross mode.
+	sub, err := BuildFullMeshPlan(nodes, map[string]any{"pairMode": "cross-device", "nics": []string{"bond0", "eth1.3100"}}, time.Second)
+	if err != nil || len(sub.Tests) != 4 {
+		t.Fatalf("explicit cross plan: %v %+v", err, sub)
+	}
+}
+
+func TestBuildFullMeshPlanNewValidation(t *testing.T) {
+	nodes := pairTestNodes()
+	cases := []struct {
+		name    string
+		nodes   []PairNode
+		options map[string]any
+		want    string
+	}{
+		{"bad pairMode", nodes, map[string]any{"pairMode": "mesh"}, "unsupported pairMode"},
+		{"bad baseline", nodes, map[string]any{"baselineMbps": -1}, "baselineMbps must be > 0"},
+		{"bad baseline map", nodes, map[string]any{"baselineMbps": map[string]any{"eth0": "fast"}}, "baselineMbps.eth0"},
+		{"same-device subnet mismatch", []PairNode{
+			{Name: "a", Nics: map[string]string{"eth0": "10.0.1.1/24"}},
+			{Name: "b", Nics: map[string]string{"eth0": "10.0.2.1/24"}},
+		}, map[string]any{"nic": "eth0"}, "not in the same subnet"},
+		{"cross no distinct pairs", []PairNode{
+			{Name: "a", Nics: map[string]string{"eth0": "10.0.1.1/24"}},
+			{Name: "b", Nics: map[string]string{"eth0": "10.0.1.2/24"}},
+		}, map[string]any{"pairMode": "cross-device"}, "no NIC pairs found"},
+		{"cross selected nic missing", []PairNode{
+			{Name: "a", Nics: map[string]string{"eth0": "10.0.1.1/24", "eth1": "10.0.2.1/24"}},
+			{Name: "b", Nics: map[string]string{"eth0": "10.0.1.2/24"}},
+		}, map[string]any{"pairMode": "cross-device", "nics": []string{"eth1"}}, "none of the selected NICs"},
+		{"cross node no configured nics", []PairNode{
+			{Name: "a", Nics: map[string]string{"eth0": "10.0.1.1/24"}},
+			{Name: "b"},
+		}, map[string]any{"pairMode": "cross-device"}, "has no configured nics"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := BuildFullMeshPlan(tc.nodes, tc.options, time.Second)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestBaselineOverride(t *testing.T) {
+	if _, ok, err := BaselineOverride(map[string]any{}, "eth0"); err != nil || ok {
+		t.Fatalf("absent = %v %v", ok, err)
+	}
+	if v, ok, err := BaselineOverride(map[string]any{"baselineMbps": 25000}, "eth0"); err != nil || !ok || v != 25000 {
+		t.Fatalf("scalar = %v %v %v", v, ok, err)
+	}
+	if v, ok, err := BaselineOverride(map[string]any{"baselineMbps": map[string]any{"eth0@if7": 10000}}, "eth0"); err != nil || !ok || v != 10000 {
+		t.Fatalf("normalized lookup = %v %v %v", v, ok, err)
+	}
+	if _, _, err := BaselineOverride(map[string]any{"baselineMbps": map[string]any{"eth0": 0}}, "eth0"); err == nil {
+		t.Fatalf("zero map value should fail")
+	}
+}

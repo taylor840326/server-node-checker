@@ -50,17 +50,41 @@ type ethtoolProbe struct {
 	note string
 }
 
-// probePairSpeeds runs `ethtool <nic>` on every node for every NIC in the plan
-// and parses the advertised negotiated Speed. An unparseable/failed probe is
-// recorded as note and makes any direction initiated by that node SKIP.
-func (r *run) probePairSpeeds(ctx context.Context, plan plugin.PairPlan) map[string]map[string]ethtoolProbe {
+// probePairSpeeds resolves the initiator baseline for every source node/NIC
+// used by the plan: an explicit baselineMbps option wins, otherwise it runs
+// `ethtool <nic>` and parses the negotiated Speed. An unparseable/failed
+// probe is recorded as note and makes any direction initiated by that
+// node/NIC SKIP.
+func (r *run) probePairSpeeds(ctx context.Context, plan plugin.PairPlan, opts map[string]any) map[string]map[string]ethtoolProbe {
 	out := map[string]map[string]ethtoolProbe{}
+	needed := map[string]map[string]bool{}
+	for _, t := range plan.Tests {
+		if needed[t.Source()] == nil {
+			needed[t.Source()] = map[string]bool{}
+		}
+		needed[t.Source()][t.NIC] = true
+	}
 	for _, rt := range r.rts {
 		out[rt.node.Name] = map[string]ethtoolProbe{}
-		for _, nic := range plan.NICs {
+		var nics []string
+		for nic := range needed[rt.node.Name] {
+			nics = append(nics, nic)
+		}
+		sort.Strings(nics)
+		for _, nic := range nics {
 			p := ethtoolProbe{}
 			if rt.err != nil || rt.exec == nil {
 				p.note = fmt.Sprintf("ethtool: node %s unavailable", rt.node.Name)
+				out[rt.node.Name][nic] = p
+				continue
+			}
+			if override, ok, oerr := plugin.BaselineOverride(opts, nic); oerr != nil {
+				p.note = fmt.Sprintf("baselineMbps: %v", oerr)
+				out[rt.node.Name][nic] = p
+				continue
+			} else if ok {
+				p.mbps = override
+				r.log("OK", "iperf2 baselineMbps override %s on %s = %.0f Mb/s", nic, rt.node.Name, override)
 				out[rt.node.Name][nic] = p
 				continue
 			}
@@ -101,7 +125,8 @@ func (r *run) runPairCheck(ctx context.Context, idx int, c scenario.CheckSpec, p
 	pairs := make([]state.PairInfo, total)
 	for i, t := range plan.Tests {
 		pairs[i] = state.PairInfo{
-			Index: t.Index, NIC: t.NIC, From: t.Source(), To: t.Target(),
+			Index: t.Index, NIC: t.NIC, ClientNIC: t.ClientNIC, ServerNIC: t.ServerNIC,
+			From: t.Source(), To: t.Target(),
 			Reverse: t.Reverse, Client: t.Client, Server: t.Server,
 			State: "pending", Command: t.Command,
 		}
@@ -202,7 +227,7 @@ func (r *run) runPairCheck(ctx context.Context, idx int, c scenario.CheckSpec, p
 
 	// Probe the initiator's negotiated NIC speed once per node/NIC. The
 	// baseline belongs to the source node of each direction.
-	speeds := r.probePairSpeeds(ctx, plan)
+	speeds := r.probePairSpeeds(ctx, plan, opts)
 
 	var pstate struct {
 		mu       sync.Mutex
@@ -259,7 +284,7 @@ func (r *run) runPairCheck(ctx context.Context, idx int, c scenario.CheckSpec, p
 						totalPairs = 1
 					}
 					msg = fmt.Sprintf("NIC %s · pair %d/%d · %s (%s → %s) · %d/%d directions done",
-						curTest.NIC, pairNum, totalPairs, curTest.Direction(), curTest.Source(), curTest.Target(), done, total)
+						pairTestNICLabel(curTest), pairNum, totalPairs, curTest.Direction(), curTest.Source(), curTest.Target(), done, total)
 				}
 				r.st.Update(func(s *state.Snapshot) {
 					ci := &s.Checks[idx]
@@ -297,6 +322,8 @@ func (r *run) runPairCheck(ctx context.Context, idx int, c scenario.CheckSpec, p
 			}
 			p := &ci.Pairs[i]
 			p.State = "done"
+			p.ClientNIC = res.ClientNIC
+			p.ServerNIC = res.ServerNIC
 			p.SumMbps = res.SumMbps
 			p.BaselineMbps = res.BaselineMbps
 			p.UtilizationPercent = res.UtilizationPercent
@@ -340,7 +367,7 @@ func (r *run) runPairCheck(ctx context.Context, idx int, c scenario.CheckSpec, p
 				ci.Pairs[i].State = "running"
 			}
 			ci.Message = fmt.Sprintf("NIC %s · pair %d/%d · %s (%s → %s) · %d/%d directions done",
-				t.NIC, ((t.Index-1)%perNIC)/2+1, max(1, perNIC/2), t.Direction(), t.Source(), t.Target(), i, total)
+				pairTestNICLabel(t), ((t.Index-1)%perNIC)/2+1, max(1, perNIC/2), t.Direction(), t.Source(), t.Target(), i, total)
 			for ni := range s.Nodes {
 				if s.Nodes[ni].CurrentCheck == c.Name {
 					s.Nodes[ni].Message = ci.Message
@@ -403,6 +430,12 @@ func (r *run) runPairCheck(ctx context.Context, idx int, c scenario.CheckSpec, p
 		if res.NIC == "" {
 			res.NIC = t.NIC
 		}
+		if res.ClientNIC == "" {
+			res.ClientNIC = t.ClientNIC
+		}
+		if res.ServerNIC == "" {
+			res.ServerNIC = t.ServerNIC
+		}
 		if res.Client == "" {
 			res.Client = t.Client
 		}
@@ -434,14 +467,14 @@ func (r *run) runPairCheck(ctx context.Context, idx int, c scenario.CheckSpec, p
 		switch res.Verdict {
 		case plugin.Pass:
 			r.log("OK", "iperf2 %s · %s → %s · %s · %.2f Gbps (%.1f%% of %.0f Mbps) · PASS",
-				t.NIC, t.Source(), t.Target(), t.Direction(), res.SumMbps/1000, res.UtilizationPercent, res.BaselineMbps)
+				pairTestNICLabel(t), t.Source(), t.Target(), t.Direction(), res.SumMbps/1000, res.UtilizationPercent, res.BaselineMbps)
 		case plugin.Fail:
 			r.log("FAIL", "iperf2 %s · %s → %s · %s · %.2f Gbps (%.1f%% of %.0f Mbps) · FAIL below %.0f%% target",
-				t.NIC, t.Source(), t.Target(), t.Direction(), res.SumMbps/1000, res.UtilizationPercent, res.BaselineMbps, plan.ThresholdPercent)
+				pairTestNICLabel(t), t.Source(), t.Target(), t.Direction(), res.SumMbps/1000, res.UtilizationPercent, res.BaselineMbps, plan.ThresholdPercent)
 		case plugin.Skip:
-			r.log("SKIP", "iperf2 %s · %s → %s · %s · %s", t.NIC, t.Source(), t.Target(), t.Direction(), res.Note)
+			r.log("SKIP", "iperf2 %s · %s → %s · %s · %s", pairTestNICLabel(t), t.Source(), t.Target(), t.Direction(), res.Note)
 		default:
-			r.log("ERROR", "iperf2 %s · %s → %s · %s · %s", t.NIC, t.Source(), t.Target(), t.Direction(), res.Note)
+			r.log("ERROR", "iperf2 %s · %s → %s · %s · %s", pairTestNICLabel(t), t.Source(), t.Target(), t.Direction(), res.Note)
 		}
 		if ctx.Err() != nil {
 			for j := i + 1; j < total; j++ {
@@ -510,6 +543,8 @@ func (r *run) runPairCheck(ctx context.Context, idx int, c scenario.CheckSpec, p
 	// Final result order: low-bandwidth / failures first, then SKIP, then PASS.
 	sortedPairs := append([]state.PairInfo(nil), pairs...)
 	for i, res := range results {
+		sortedPairs[i].ClientNIC = res.ClientNIC
+		sortedPairs[i].ServerNIC = res.ServerNIC
 		sortedPairs[i].SumMbps = res.SumMbps
 		sortedPairs[i].BaselineMbps = res.BaselineMbps
 		sortedPairs[i].UtilizationPercent = res.UtilizationPercent
@@ -614,14 +649,22 @@ func pairProgressMessage(t plugin.PairTest, res plugin.PairResult, done, total, 
 		totalPairs = 1
 	}
 	return fmt.Sprintf("NIC %s · pair %d/%d · %s (%s → %s) · %d/%d directions done",
-		t.NIC, pairNum, totalPairs, t.Direction(), t.Source(), t.Target(), done, total)
+		pairTestNICLabel(t), pairNum, totalPairs, t.Direction(), t.Source(), t.Target(), done, total)
 }
 
 func pairBaseResult(t plugin.PairTest, threshold float64) plugin.PairResult {
 	return plugin.PairResult{
-		NIC: t.NIC, From: t.Source(), To: t.Target(), Reverse: t.Reverse,
+		NIC: t.NIC, ClientNIC: t.ClientNIC, ServerNIC: t.ServerNIC,
+		From: t.Source(), To: t.Target(), Reverse: t.Reverse,
 		Client: t.Client, Server: t.Server, ThresholdPercent: threshold,
 	}
+}
+
+func pairTestNICLabel(t plugin.PairTest) string {
+	if t.ClientNIC != "" && t.ServerNIC != "" && t.ClientNIC != t.ServerNIC {
+		return t.ClientNIC + "→" + t.ServerNIC
+	}
+	return t.NIC
 }
 
 // pairResultFromData extracts the PairResult from the plugin client's Data,
@@ -632,6 +675,12 @@ func pairResultFromData(t plugin.PairTest, data plugin.Data, threshold float64) 
 		pr := data.Pairs[0]
 		if pr.NIC == "" {
 			pr.NIC = t.NIC
+		}
+		if pr.ClientNIC == "" {
+			pr.ClientNIC = t.ClientNIC
+		}
+		if pr.ServerNIC == "" {
+			pr.ServerNIC = t.ServerNIC
 		}
 		if pr.Client == "" {
 			pr.Client = t.Client

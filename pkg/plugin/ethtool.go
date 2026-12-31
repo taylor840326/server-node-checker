@@ -50,22 +50,71 @@ func ProbeEthtoolSpeed(ctx context.Context, exec node.Executor, nodeName, nic st
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-	res, err := exec.Run(ctx, []string{"ethtool", nic}, node.RunOptions{Sudo: true, Timeout: timeout})
-	if err != nil {
-		return 0, fmt.Sprintf("ethtool on %s %s failed: %v", nodeName, nic, err)
-	}
-	if res.ExitCode != 0 {
-		msg := strings.TrimSpace(res.Stderr)
-		if msg == "" {
-			msg = strings.TrimSpace(res.Stdout)
+	display := strings.TrimSpace(nic)
+	candidates := ethtoolCandidates(display)
+	var notes []string
+	for _, candidate := range candidates {
+		res, err := exec.Run(ctx, []string{"ethtool", candidate}, node.RunOptions{Sudo: true, Timeout: timeout})
+		if err != nil {
+			notes = append(notes, fmt.Sprintf("ethtool on %s %s failed: %v", nodeName, display, err))
+			continue
 		}
-		if msg == "" {
-			msg = fmt.Sprintf("exit %d", res.ExitCode)
+		if res.ExitCode != 0 {
+			msg := strings.TrimSpace(res.Stderr)
+			if msg == "" {
+				msg = strings.TrimSpace(res.Stdout)
+			}
+			if msg == "" {
+				msg = fmt.Sprintf("exit %d", res.ExitCode)
+			}
+			notes = append(notes, fmt.Sprintf("ethtool on %s %s failed: %s", nodeName, display, msg))
+			continue
 		}
-		return 0, fmt.Sprintf("ethtool on %s %s failed: %s", nodeName, nic, msg)
+		if mbps, ok := ParseEthtoolSpeed(res.Stdout); ok {
+			return mbps, ""
+		}
+		notes = append(notes, fmt.Sprintf("ethtool: no valid Speed on %s %s", nodeName, display))
 	}
-	if mbps, ok := ParseEthtoolSpeed(res.Stdout); ok {
-		return mbps, ""
+	if len(notes) == 1 {
+		return 0, notes[0]
+	}
+	if len(notes) > 1 {
+		return 0, fmt.Sprintf("%s (tried %s)", notes[len(notes)-1], strings.Join(candidates, ", "))
 	}
 	return 0, fmt.Sprintf("ethtool: no valid Speed on %s %s", nodeName, nic)
+}
+
+// ethtoolCandidates returns the kernel interface names to probe for a
+// user-supplied NIC name. veth names such as eth0@if7 strip their @ifN suffix;
+// VLAN subinterfaces such as eth0.3100 try themselves first and then their
+// parent interface; bonds and plain names are probed directly.
+func ethtoolCandidates(nic string) []string {
+	base := NormalizeNICName(nic)
+	out := []string{base}
+	seen := map[string]bool{base: true}
+	cur := base
+	for {
+		idx := strings.LastIndex(cur, ".")
+		if idx <= 0 || idx == len(cur)-1 {
+			break
+		}
+		suffix := cur[idx+1:]
+		allDigits := true
+		for i := 0; i < len(suffix); i++ {
+			if suffix[i] < '0' || suffix[i] > '9' {
+				allDigits = false
+				break
+			}
+		}
+		if !allDigits {
+			break
+		}
+		parent := cur[:idx]
+		if !seen[parent] {
+			out = append(out, parent)
+			seen[parent] = true
+		}
+		cur = parent
+	}
+	return out
 }

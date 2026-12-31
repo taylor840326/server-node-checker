@@ -1,6 +1,6 @@
-// Package report renders the final run result as a versioned JSON document
-// and derives the process exit code. This is the single place where exit code
-// mapping lives (architecture §6.3 step 6).
+// Package report renders the final run result as a versioned Markdown or JSON
+// document and derives the process exit code. This is the single place where
+// exit code mapping lives (architecture §6.3 step 5).
 package report
 
 import (
@@ -129,16 +129,42 @@ func Build(snap state.Snapshot, runID string, startedAt, finishedAt time.Time) R
 	}
 }
 
-// DefaultName returns the default report filename for a scenario.
-func DefaultName(scenario string, now time.Time) string {
-	return fmt.Sprintf("snc-%s-%s.json", scenario, now.Format("20060102-150405"))
+// Report formats accepted by --report-format. Markdown is the default.
+const (
+	FormatMarkdown = "markdown"
+	FormatJSON     = "json"
+	DefaultFormat  = FormatMarkdown
+)
+
+// NormalizeFormat validates a report format. Empty selects the default
+// (markdown).
+func NormalizeFormat(format string) (string, error) {
+	f := strings.ToLower(strings.TrimSpace(format))
+	if f == "" {
+		return DefaultFormat, nil
+	}
+	switch f {
+	case FormatMarkdown, FormatJSON:
+		return f, nil
+	default:
+		return "", fmt.Errorf("invalid report format %q (want markdown or json)", format)
+	}
+}
+
+// DefaultName returns the default report filename for a scenario and format.
+func DefaultName(scenario string, now time.Time, format string) string {
+	ext := ".md"
+	if n, err := NormalizeFormat(format); err == nil && n == FormatJSON {
+		ext = ".json"
+	}
+	return fmt.Sprintf("snc-%s-%s%s", scenario, now.Format("20060102-150405"), ext)
 }
 
 // ResolveOutputPath interprets --output: "" => default in cwd; "-" => stdout
 // (returned as "-"); a directory or a path ending in "/" => default name in
 // that directory; otherwise the path as given.
-func ResolveOutputPath(output, scenario string, now time.Time) string {
-	name := DefaultName(scenario, now)
+func ResolveOutputPath(output, scenario string, now time.Time, format string) string {
+	name := DefaultName(scenario, now, format)
 	if output == "" {
 		return name
 	}
@@ -154,6 +180,22 @@ func ResolveOutputPath(output, scenario string, now time.Time) string {
 	return output
 }
 
+// Render serialises the report in the selected format.
+func Render(format string, r Report) ([]byte, error) {
+	f, err := NormalizeFormat(format)
+	if err != nil {
+		return nil, err
+	}
+	if f == FormatJSON {
+		data, err := json.MarshalIndent(r, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		return append(data, '\n'), nil
+	}
+	return []byte(Markdown(r)), nil
+}
+
 // WriteJSON writes the report atomically to path (0644), or to stdout when
 // path is "-". Returns the path written ("-" for stdout).
 func WriteJSON(path string, r Report) (string, error) {
@@ -162,6 +204,25 @@ func WriteJSON(path string, r Report) (string, error) {
 		return "", err
 	}
 	data = append(data, '\n')
+	return writeReportData(path, data)
+}
+
+// WriteMarkdown writes the Markdown report atomically to path (0644), or to
+// stdout when path is "-". Returns the path written ("-" for stdout).
+func WriteMarkdown(path string, r Report) (string, error) {
+	return WriteReport(path, FormatMarkdown, r)
+}
+
+// WriteReport writes the report in the selected format.
+func WriteReport(path, format string, r Report) (string, error) {
+	data, err := Render(format, r)
+	if err != nil {
+		return "", err
+	}
+	return writeReportData(path, data)
+}
+
+func writeReportData(path string, data []byte) (string, error) {
 	if path == "-" {
 		if _, err := os.Stdout.Write(data); err != nil {
 			return "", err
@@ -196,6 +257,69 @@ func WriteJSON(path string, r Report) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// FailureLines returns terminal lines for every FAIL/ERROR check. The lines
+// are written to stderr in real time (non-TUI) and replayed at the end of a
+// run. SummaryText remains the stdout/stderr summary.
+func FailureLines(r Report) []string {
+	var lines []string
+	for _, c := range r.Checks {
+		lines = append(lines, FailureLinesForCheck(c)...)
+	}
+	return lines
+}
+
+// FailureLinesForCheck returns terminal lines for one FAIL or ERROR check.
+func FailureLinesForCheck(c state.CheckInfo) []string {
+	verdict := strings.ToUpper(c.Verdict)
+	if verdict != string(plugin.Fail) && verdict != string(plugin.Error) {
+		return nil
+	}
+	reason := checkFailureReason(c, verdict)
+	name := nonEmpty(c.Name, c.ID)
+	if c.ID != "" && c.Name != "" && c.ID != c.Name {
+		return []string{fmt.Sprintf("[%s] %s (%s): %s", verdict, name, c.ID, reason)}
+	}
+	return []string{fmt.Sprintf("[%s] %s: %s", verdict, name, reason)}
+}
+
+func checkFailureReason(c state.CheckInfo, verdict string) string {
+	if verdict == string(plugin.Error) && strings.TrimSpace(c.Error) != "" {
+		return strings.TrimSpace(c.Error)
+	}
+	first := ""
+	total := 0
+	for _, f := range c.Findings {
+		if strings.ToUpper(f.Verdict) != verdict {
+			continue
+		}
+		msg := strings.TrimSpace(f.Message)
+		if msg == "" {
+			msg = f.Metric
+		}
+		if msg == "" {
+			continue
+		}
+		total++
+		if first == "" {
+			first = msg
+		}
+	}
+	if first != "" {
+		first = strings.SplitN(first, "\n", 2)[0]
+		if total > 1 {
+			return fmt.Sprintf("%s (+%d more; see report)", first, total-1)
+		}
+		return first
+	}
+	if strings.TrimSpace(c.Message) != "" {
+		return strings.TrimSpace(c.Message)
+	}
+	if strings.TrimSpace(c.Error) != "" {
+		return strings.TrimSpace(c.Error)
+	}
+	return "check failed"
 }
 
 // SummaryText renders the human-readable terminal summary.

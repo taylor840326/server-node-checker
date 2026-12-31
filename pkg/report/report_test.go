@@ -98,21 +98,27 @@ func TestBuild(t *testing.T) {
 
 func TestResolveOutputPath(t *testing.T) {
 	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
-	if got := ResolveOutputPath("", "example", now); got != "snc-example-20261225-100000.json" {
+	if got := ResolveOutputPath("", "example", now, ""); got != "snc-example-20261225-100000.md" {
 		t.Errorf("default = %q", got)
 	}
-	if got := ResolveOutputPath("-", "example", now); got != "-" {
+	if got := ResolveOutputPath("", "example", now, FormatJSON); got != "snc-example-20261225-100000.json" {
+		t.Errorf("json default = %q", got)
+	}
+	if got := ResolveOutputPath("-", "example", now, ""); got != "-" {
 		t.Errorf("stdout = %q", got)
 	}
 	dir := t.TempDir()
-	if got := ResolveOutputPath(dir+"/", "example", now); got != filepath.Join(dir, "snc-example-20261225-100000.json") {
+	if got := ResolveOutputPath(dir+"/", "example", now, ""); got != filepath.Join(dir, "snc-example-20261225-100000.md") {
 		t.Errorf("dir slash = %q", got)
 	}
-	if got := ResolveOutputPath(dir, "example", now); got != filepath.Join(dir, "snc-example-20261225-100000.json") {
+	if got := ResolveOutputPath(dir, "example", now, FormatJSON); got != filepath.Join(dir, "snc-example-20261225-100000.json") {
 		t.Errorf("existing dir = %q", got)
 	}
-	if got := ResolveOutputPath(filepath.Join(dir, "out.json"), "example", now); got != filepath.Join(dir, "out.json") {
+	if got := ResolveOutputPath(filepath.Join(dir, "out.json"), "example", now, ""); got != filepath.Join(dir, "out.json") {
 		t.Errorf("explicit file = %q", got)
+	}
+	if _, err := NormalizeFormat("yaml"); err == nil {
+		t.Errorf("yaml format should be rejected")
 	}
 }
 
@@ -171,5 +177,58 @@ func TestSummaryText(t *testing.T) {
 	r.ExitCode = 2
 	if out := SummaryText(r); !strings.Contains(out, "verdict=ERROR") {
 		t.Errorf("exit 2 should show ERROR:\n%s", out)
+	}
+}
+
+func TestMarkdownReport(t *testing.T) {
+	r := Report{
+		SchemaVersion: SchemaVersion, RunID: "run-<1>", Scenario: ScenarioInfo{Name: "example", Version: "1.0.0"},
+		Profile: "fast", Verdict: "FAIL", ExitCode: 1, DurationSecond: 60,
+		Checks: []state.CheckInfo{{
+			ID: "cpu", Name: "CPU Stress", Verdict: "FAIL", DurationSeconds: 60,
+			Evidence: "kernel | pipe", Metrics: []state.MetricInfo{{Key: "usage", Value: 12.345, Display: "12.3%", State: "done"}},
+			Findings: []state.FindingInfo{{Metric: "compute_errors", Verdict: "FAIL", Actual: 2, ActualOK: true, Expected: "== 0", Message: "two | errors"}},
+			Pairs:    []state.PairInfo{{Index: 1, NIC: "bond0", ClientNIC: "bond0", ServerNIC: "eth1.3100", From: "a", To: "b", SumMbps: 95000, UtilizationPercent: 95, Verdict: "PASS"}},
+		}},
+	}
+	md := Markdown(r)
+	for _, want := range []string{MarkdownReportMarker, "run=run-<1>", "| cpu |", "two \\| errors", "kernel | pipe", "bond0", "eth1.3100"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("markdown missing %q:\n%s", want, md)
+		}
+	}
+	data, err := Render(FormatJSON, r)
+	if err != nil || !json.Valid(data) {
+		t.Errorf("Render json: %v %q", err, data)
+	}
+	path := filepath.Join(t.TempDir(), "nested", "report.md")
+	if got, err := WriteMarkdown(path, r); err != nil || got != path {
+		t.Fatalf("WriteMarkdown: %q, %v", got, err)
+	}
+	if data, err := os.ReadFile(path); err != nil || !strings.HasPrefix(string(data), MarkdownReportMarker) {
+		t.Errorf("markdown file: %v", err)
+	}
+}
+
+func TestFailureLines(t *testing.T) {
+	r := Report{Checks: []state.CheckInfo{
+		{ID: "ok", Name: "OK", Verdict: "PASS"},
+		{ID: "warn", Name: "Warn", Verdict: "WARN"},
+		{ID: "amd-numa", Name: "Amd-numa", Verdict: "WARN"},
+		{ID: "cpu", Name: "CPU Stress", Verdict: "FAIL", Findings: []state.FindingInfo{
+			{Metric: "a", Verdict: "FAIL", Message: "first failure"},
+			{Metric: "b", Verdict: "FAIL", Message: "second failure"},
+		}},
+		{ID: "err", Name: "Error Check", Verdict: "ERROR", Error: "boom"},
+	}}
+	lines := FailureLines(r)
+	if len(lines) != 2 {
+		t.Fatalf("lines = %v", lines)
+	}
+	if !strings.Contains(lines[0], "[FAIL] CPU Stress (cpu): first failure (+1 more") || !strings.Contains(lines[1], "[ERROR] Error Check (err): boom") {
+		t.Errorf("lines = %v", lines)
+	}
+	if got := FailureLinesForCheck(r.Checks[0]); len(got) != 0 {
+		t.Errorf("pass should have no failure lines: %v", got)
 	}
 }

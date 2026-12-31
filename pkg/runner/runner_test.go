@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -441,5 +442,29 @@ func TestRunnerExternalPluginDispatchAndCollect(t *testing.T) {
 		if len(fe.starts) == 0 || fe.starts[0][1] != "collect" {
 			t.Errorf("start calls = %v", fe.starts)
 		}
+	}
+}
+
+func TestPrintFailuresWritesFailureAndErrorReason(t *testing.T) {
+	sc := testScenario(map[string]any{"error": true})
+	nodes := []node.Node{{Name: "local", Address: "127.0.0.1", Role: node.RoleControl}}
+	r := newTestRun(sc, testCriteria(10), nodes, "fast")
+	var errBuf bytes.Buffer
+	r.opts.Err = &errBuf
+	if v := r.runCheck(context.Background(), sc.Spec.Checks[0]); v != plugin.Error {
+		t.Fatalf("verdict = %s, want ERROR", v)
+	}
+	r.printFailures("probe")
+	got := errBuf.String()
+	if !strings.Contains(got, "[ERROR]") || !strings.Contains(got, "collect boom") {
+		t.Fatalf("error output = %q", got)
+	}
+	// A PASS check produces no output.
+	r2 := newTestRun(sc, testCriteria(10), nodes, "fast")
+	r2.opts.Err = &errBuf
+	errBuf.Reset()
+	r2.printFailures("probe")
+	if errBuf.Len() != 0 {
+		t.Fatalf("pass output = %q", errBuf.String())
 	}
 }

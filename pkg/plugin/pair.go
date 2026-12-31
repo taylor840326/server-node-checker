@@ -33,9 +33,12 @@ type PairNode struct {
 
 // PairTest is one directed traffic test in a pair plan.
 type PairTest struct {
-	Index         int    `json:"index"`
-	Total         int    `json:"total"`
+	Index int `json:"index"`
+	Total int `json:"total"`
+	// NIC is the initiator (source) NIC, used for baseline lookup.
 	NIC           string `json:"nic"`
+	ClientNIC     string `json:"clientNIC,omitempty"`
+	ServerNIC     string `json:"serverNIC,omitempty"`
 	Client        string `json:"client"`
 	Server        string `json:"server"`
 	ClientAddress string `json:"clientAddress"`
@@ -80,6 +83,8 @@ func (t PairTest) Direction() string {
 // PairResult is the measured outcome of one directed test.
 type PairResult struct {
 	NIC                string  `json:"nic"`
+	ClientNIC          string  `json:"clientNIC,omitempty"`
+	ServerNIC          string  `json:"serverNIC,omitempty"`
 	From               string  `json:"from"`
 	To                 string  `json:"to"`
 	Reverse            bool    `json:"reverse,omitempty"`
@@ -96,6 +101,7 @@ type PairResult struct {
 // PairPlan is the runner-orchestrated list of pairwise traffic tests.
 type PairPlan struct {
 	NICs             []string   `json:"nics"`
+	PairMode         string     `json:"pairMode,omitempty"`
 	Tests            []PairTest `json:"tests"`
 	ThresholdPercent float64    `json:"thresholdPercent"`
 	Port             int        `json:"port"`
@@ -251,12 +257,201 @@ func OptionFloat(options map[string]any, key string) (float64, bool, error) {
 	}
 }
 
-// BuildFullMeshPlan builds the default full-mesh, serial pair plan:
-// for every NIC (default eth0), every pair i<j in node order, forward then
-// reverse. Nodes include the control node. A loopback / missing NIC address is
-// rejected because the iperf server on another node could not be reached.
+// nicAddress is one parsed nodes[].nics[<nic>] value (IP or IP/prefix).
+type nicAddress struct {
+	raw    string
+	ip     string
+	ipNet  *net.IPNet
+	prefix string
+}
+
+// parseNICAddress accepts IP, IP/prefix (IPv4 or IPv6). When the prefix is
+// omitted it defaults to /24 for IPv4 (per documented contract) and /64 for
+// IPv6.
+func parseNICAddress(raw string) (nicAddress, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nicAddress{}, fmt.Errorf("empty address")
+	}
+	if strings.Contains(raw, "/") {
+		ip, ipnet, err := net.ParseCIDR(raw)
+		if err != nil {
+			return nicAddress{}, fmt.Errorf("address %q is not a valid IP/CIDR: %w", raw, err)
+		}
+		return nicAddress{raw: raw, ip: ip.String(), ipNet: ipnet, prefix: raw}, nil
+	}
+	ip := net.ParseIP(raw)
+	if ip == nil {
+		return nicAddress{}, fmt.Errorf("address %q is not a valid IP", raw)
+	}
+	bits := 128
+	prefix := 64
+	if ip.To4() != nil {
+		bits = 32
+		prefix = 24
+	}
+	ipnet := &net.IPNet{IP: ip.Mask(net.CIDRMask(prefix, bits)), Mask: net.CIDRMask(prefix, bits)}
+	return nicAddress{raw: raw, ip: ip.String(), ipNet: ipnet, prefix: raw + fmt.Sprintf("/%d", prefix)}, nil
+}
+
+func (a nicAddress) isLoopbackOrUnspecified() bool {
+	ip := net.ParseIP(a.ip)
+	return ip == nil || ip.IsLoopback() || ip.IsUnspecified()
+}
+
+func sameSubnet(a, b nicAddress) bool {
+	if a.ipNet == nil || b.ipNet == nil {
+		return false
+	}
+	return a.ipNet.String() == b.ipNet.String()
+}
+
+// NormalizeNICName returns the kernel-facing name used for ethtool probes:
+// veth peer suffixes such as "eth0@if7" become "eth0"; bond/VLAN names are
+// kept as entered (VLAN parent fallback is handled by ProbeEthtoolSpeed).
+func NormalizeNICName(nic string) string {
+	nic = strings.TrimSpace(nic)
+	if i := strings.Index(nic, "@"); i >= 0 {
+		return nic[:i]
+	}
+	return nic
+}
+
+func parsePositiveFloat(v any, key string) (float64, error) {
+	switch t := v.(type) {
+	case int:
+		if t <= 0 {
+			return 0, fmt.Errorf("%s must be > 0", key)
+		}
+		return float64(t), nil
+	case int64:
+		if t <= 0 {
+			return 0, fmt.Errorf("%s must be > 0", key)
+		}
+		return float64(t), nil
+	case float64:
+		if t <= 0 || math.IsNaN(t) || math.IsInf(t, 0) {
+			return 0, fmt.Errorf("%s must be > 0", key)
+		}
+		return t, nil
+	case float32:
+		return parsePositiveFloat(float64(t), key)
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(t), 64)
+		if err != nil || f <= 0 || math.IsNaN(f) || math.IsInf(f, 0) {
+			return 0, fmt.Errorf("%s must be a positive number", key)
+		}
+		return f, nil
+	default:
+		return 0, fmt.Errorf("%s must be a positive number", key)
+	}
+}
+
+// BaselineOverride reads the optional baselineMbps option. It accepts either
+// one positive number (applies to every NIC, useful with --check-param) or a
+// map of NIC name -> positive number (YAML/JSON scenario options). Lookup
+// tries the exact name first, then the normalized runtime name.
+func BaselineOverride(options map[string]any, nic string) (float64, bool, error) {
+	v, ok := options["baselineMbps"]
+	if !ok || v == nil {
+		return 0, false, nil
+	}
+	switch m := v.(type) {
+	case map[string]any:
+		for _, key := range []string{nic, NormalizeNICName(nic)} {
+			if key == "" {
+				continue
+			}
+			if val, found := m[key]; found {
+				f, err := parsePositiveFloat(val, "baselineMbps"+key)
+				if err != nil {
+					return 0, true, err
+				}
+				return f, true, nil
+			}
+		}
+		for key, val := range m {
+			if NormalizeNICName(key) == NormalizeNICName(nic) {
+				f, err := parsePositiveFloat(val, "baselineMbps"+key)
+				if err != nil {
+					return 0, true, err
+				}
+				return f, true, nil
+			}
+		}
+		return 0, false, nil
+	case map[string]string:
+		anymap := make(map[string]any, len(m))
+		for k, val := range m {
+			anymap[k] = val
+		}
+		return BaselineOverride(map[string]any{"baselineMbps": anymap}, nic)
+	default:
+		f, err := parsePositiveFloat(v, "baselineMbps")
+		if err != nil {
+			return 0, true, err
+		}
+		return f, true, nil
+	}
+}
+
+func validateBaselineOption(options map[string]any) error {
+	v, ok := options["baselineMbps"]
+	if !ok || v == nil {
+		return nil
+	}
+	switch m := v.(type) {
+	case map[string]any:
+		for k, val := range m {
+			if _, err := parsePositiveFloat(val, "baselineMbps."+k); err != nil {
+				return err
+			}
+		}
+		return nil
+	case map[string]string:
+		for k, val := range m {
+			if _, err := parsePositiveFloat(val, "baselineMbps."+k); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		_, err := parsePositiveFloat(v, "baselineMbps")
+		return err
+	}
+}
+
+func selectPlanNICs(options map[string]any) ([]string, bool, error) {
+	_, hasNic := options["nic"]
+	_, hasNics := options["nics"]
+	if hasNic && hasNics {
+		return nil, false, fmt.Errorf("iperf2: options nic and nics are mutually exclusive")
+	}
+	if hasNics {
+		list, _, err := OptionStrings(options, "nics")
+		if err != nil {
+			return nil, false, fmt.Errorf("iperf2: %w", err)
+		}
+		return list, len(list) > 0, nil
+	}
+	if hasNic {
+		list, _, err := OptionStrings(options, "nic")
+		if err != nil {
+			return nil, false, fmt.Errorf("iperf2: %w", err)
+		}
+		return list, len(list) > 0, nil
+	}
+	return nil, false, nil
+}
+
+// BuildFullMeshPlan builds the serial pair plan. pairMode same-device (the
+// default) pairs nodes on the same NIC name in the same subnet; pairMode
+// cross-device enumerates pairs of differently named NICs whose subnets
+// differ. Every pair is tested forward then reverse. Nodes include the
+// control node. A loopback / missing NIC address is rejected because the
+// iperf server on another node could not be reached.
 func BuildFullMeshPlan(nodes []PairNode, options map[string]any, duration time.Duration) (PairPlan, error) {
-	plan := PairPlan{ThresholdPercent: 90, Port: 5001, Streams: 32}
+	plan := PairPlan{ThresholdPercent: 90, Port: 5001, Streams: 32, PairMode: "same-device"}
 	if len(nodes) < 2 {
 		return plan, fmt.Errorf("iperf2 requires at least 2 nodes; got %d", len(nodes))
 	}
@@ -264,45 +459,38 @@ func BuildFullMeshPlan(nodes []PairNode, options map[string]any, duration time.D
 	if mode != "" && mode != "full-mesh-serial" {
 		return plan, fmt.Errorf("iperf2: unsupported mode %q (want full-mesh-serial)", mode)
 	}
-	var nics []string
-	nicOne, hasNic := options["nic"]
-	_, hasNics := options["nics"]
-	if hasNic && hasNics {
-		return plan, fmt.Errorf("iperf2: options nic and nics are mutually exclusive")
+	pairMode := strings.TrimSpace(OptionString(options, "pairMode"))
+	switch pairMode {
+	case "", "same-device":
+		pairMode = "same-device"
+	case "cross-device":
+	default:
+		return plan, fmt.Errorf("iperf2: unsupported pairMode %q (want same-device|cross-device)", pairMode)
 	}
-	if hasNics {
-		list, _, err := OptionStrings(options, "nics")
-		if err != nil {
-			return plan, fmt.Errorf("iperf2: %w", err)
+	plan.PairMode = pairMode
+	if err := validateBaselineOption(options); err != nil {
+		return plan, fmt.Errorf("iperf2: %w", err)
+	}
+	selected, explicitNICs, err := selectPlanNICs(options)
+	if err != nil {
+		return plan, err
+	}
+	if pairMode == "same-device" {
+		if !explicitNICs {
+			selected = []string{"eth0"}
 		}
-		nics = list
-	} else if hasNic {
-		s := OptionString(options, "nic")
-		if s == "" {
-			if ss, ok := nicOne.([]any); ok {
-				list, _, err := OptionStrings(options, "nic")
-				if err != nil {
-					return plan, fmt.Errorf("iperf2: %w", err)
-				}
-				nics = list
-				_ = ss
+	}
+	if pairMode == "same-device" || explicitNICs {
+		seenNIC := map[string]bool{}
+		for _, nic := range selected {
+			if nic == "" {
+				return plan, fmt.Errorf("iperf2: NIC name must not be empty")
 			}
-		} else {
-			nics = []string{s}
+			if seenNIC[nic] {
+				return plan, fmt.Errorf("iperf2: duplicate NIC %q", nic)
+			}
+			seenNIC[nic] = true
 		}
-	}
-	if len(nics) == 0 {
-		nics = []string{"eth0"}
-	}
-	seenNIC := map[string]bool{}
-	for _, nic := range nics {
-		if nic == "" {
-			return plan, fmt.Errorf("iperf2: NIC name must not be empty")
-		}
-		if seenNIC[nic] {
-			return plan, fmt.Errorf("iperf2: duplicate NIC %q", nic)
-		}
-		seenNIC[nic] = true
 	}
 	if port, ok, err := OptionInt(options, "port"); err != nil {
 		return plan, fmt.Errorf("iperf2: %w", err)
@@ -333,43 +521,139 @@ func BuildFullMeshPlan(nodes []PairNode, options map[string]any, duration time.D
 		secs = 1
 	}
 	plan.DurationSec = secs
-	plan.NICs = nics
-	plan.Tests = make([]PairTest, 0, len(nics)*len(nodes)*(len(nodes)-1))
-	for _, nic := range nics {
-		addr := make([]string, len(nodes))
+
+	lookupAddr := func(n PairNode, nic string) (nicAddress, error) {
+		raw := strings.TrimSpace(n.Nics[nic])
+		if raw == "" {
+			if n.Address == "127.0.0.1" || n.Address == "::1" || n.Address == "localhost" {
+				return nicAddress{}, fmt.Errorf("iperf2: node %q has no address for NIC %s; configure a control node in nodes.yaml with a reachable address and nodes[].nics.%s (the auto-added control node at 127.0.0.1 cannot run pairwise traffic tests)", n.Name, nic, nic)
+			}
+			return nicAddress{}, fmt.Errorf("iperf2: node %q has no address for NIC %s; configure nodes[].nics.%s", n.Name, nic, nic)
+		}
+		a, perr := parseNICAddress(raw)
+		if perr != nil {
+			return nicAddress{}, fmt.Errorf("iperf2: node %q NIC %s %v", n.Name, nic, perr)
+		}
+		if a.isLoopbackOrUnspecified() {
+			if n.IsControl {
+				return nicAddress{}, fmt.Errorf("iperf2: control node %q NIC %s address %q is loopback/unreachable; configure an explicit control node with a reachable address in nodes.yaml", n.Name, nic, raw)
+			}
+			return nicAddress{}, fmt.Errorf("iperf2: node %q NIC %s address %q is loopback/unreachable; iperf2 requires a reachable address on every node", n.Name, nic, raw)
+		}
+		return a, nil
+	}
+
+	if pairMode == "same-device" {
+		plan.NICs = selected
+		for _, nic := range selected {
+			addrs := make([]nicAddress, len(nodes))
+			for i, n := range nodes {
+				a, aerr := lookupAddr(n, nic)
+				if aerr != nil {
+					return plan, aerr
+				}
+				addrs[i] = a
+			}
+			for i := 0; i < len(nodes); i++ {
+				for j := i + 1; j < len(nodes); j++ {
+					if !sameSubnet(addrs[i], addrs[j]) {
+						return plan, fmt.Errorf("iperf2: pairMode=same-device: NIC %s on %q (%s) and %q (%s) are not in the same subnet; configure matching IP/prefix or use pairMode=cross-device for different NICs/subnets", nic, nodes[i].Name, addrs[i].prefix, nodes[j].Name, addrs[j].prefix)
+					}
+					for _, rev := range []bool{false, true} {
+						t := PairTest{
+							NIC: nic, ClientNIC: nic, ServerNIC: nic,
+							Client: nodes[i].Name, Server: nodes[j].Name,
+							ClientAddress: addrs[i].ip, ServerAddress: addrs[j].ip,
+							Reverse: rev, Port: plan.Port, Streams: plan.Streams, DurationSec: secs,
+						}
+						t.Command = clientCommand(t)
+						plan.Tests = append(plan.Tests, t)
+					}
+				}
+			}
+		}
+	} else {
+		// cross-device: each node contributes either the explicitly selected
+		// NICs it has, or all NICs configured for it. Only combinations with
+		// different NIC names and different subnets are paired.
+		nodeNICs := make([][]string, len(nodes))
+		nodeAddrs := make([]map[string]nicAddress, len(nodes))
+		usedNICs := map[string]bool{}
 		for i, n := range nodes {
-			a := strings.TrimSpace(n.Nics[nic])
-			if a == "" {
-				if n.Address == "127.0.0.1" || n.Address == "::1" || n.Address == "localhost" {
-					return plan, fmt.Errorf("iperf2: node %q has no address for NIC %s; configure a control node in nodes.yaml with a reachable address and nodes[].nics.%s (the auto-added control node at 127.0.0.1 cannot run pairwise traffic tests)", n.Name, nic, nic)
+			var names []string
+			if explicitNICs {
+				for _, want := range selected {
+					if _, ok := n.Nics[want]; ok {
+						names = append(names, want)
+					}
 				}
-				return plan, fmt.Errorf("iperf2: node %q has no address for NIC %s; configure nodes[].nics.%s", n.Name, nic, nic)
-			}
-			ip := net.ParseIP(a)
-			if ip == nil {
-				return plan, fmt.Errorf("iperf2: node %q NIC %s address %q is not a valid IP", n.Name, nic, a)
-			}
-			if ip.IsLoopback() || ip.IsUnspecified() {
-				if n.IsControl {
-					return plan, fmt.Errorf("iperf2: control node %q NIC %s address %q is loopback/unreachable; configure an explicit control node with a reachable address in nodes.yaml", n.Name, nic, a)
+				if len(names) == 0 {
+					return plan, fmt.Errorf("iperf2: pairMode=cross-device: node %q has none of the selected NICs (%s)", n.Name, strings.Join(selected, ", "))
 				}
-				return plan, fmt.Errorf("iperf2: node %q NIC %s address %q is loopback/unreachable; iperf2 requires a reachable address on every node", n.Name, nic, a)
+			} else {
+				for name := range n.Nics {
+					names = append(names, name)
+				}
+				if len(names) == 0 {
+					return plan, fmt.Errorf("iperf2: pairMode=cross-device: node %q has no configured nics", n.Name)
+				}
+				for x := 1; x < len(names); x++ {
+					for y := x; y > 0 && names[y] < names[y-1]; y-- {
+						names[y], names[y-1] = names[y-1], names[y]
+					}
+				}
 			}
-			addr[i] = a
+			nodeNICs[i] = names
+			nodeAddrs[i] = map[string]nicAddress{}
+			for _, nic := range names {
+				a, aerr := lookupAddr(n, nic)
+				if aerr != nil {
+					return plan, aerr
+				}
+				nodeAddrs[i][nic] = a
+			}
 		}
 		for i := 0; i < len(nodes); i++ {
 			for j := i + 1; j < len(nodes); j++ {
-				for _, rev := range []bool{false, true} {
-					idx := len(plan.Tests) + 1
-					t := PairTest{
-						Index: idx, Total: len(nics) * len(nodes) * (len(nodes) - 1),
-						NIC: nic, Client: nodes[i].Name, Server: nodes[j].Name,
-						ClientAddress: addr[i], ServerAddress: addr[j],
-						Reverse: rev, Port: plan.Port, Streams: plan.Streams, DurationSec: secs,
+				for _, nicA := range nodeNICs[i] {
+					for _, nicB := range nodeNICs[j] {
+						if nicA == nicB {
+							continue
+						}
+						a := nodeAddrs[i][nicA]
+						b := nodeAddrs[j][nicB]
+						if sameSubnet(a, b) {
+							continue
+						}
+						usedNICs[nicA] = true
+						usedNICs[nicB] = true
+						for _, rev := range []bool{false, true} {
+							sourceNIC := nicA
+							if rev {
+								sourceNIC = nicB
+							}
+							t := PairTest{
+								NIC: sourceNIC, ClientNIC: nicA, ServerNIC: nicB,
+								Client: nodes[i].Name, Server: nodes[j].Name,
+								ClientAddress: a.ip, ServerAddress: b.ip,
+								Reverse: rev, Port: plan.Port, Streams: plan.Streams, DurationSec: secs,
+							}
+							t.Command = clientCommand(t)
+							plan.Tests = append(plan.Tests, t)
+						}
 					}
-					t.Command = clientCommand(t)
-					plan.Tests = append(plan.Tests, t)
 				}
+			}
+		}
+		if len(plan.Tests) == 0 {
+			return plan, fmt.Errorf("iperf2: pairMode=cross-device: no NIC pairs found with different NIC names and different subnets across nodes")
+		}
+		for name := range usedNICs {
+			plan.NICs = append(plan.NICs, name)
+		}
+		for x := 1; x < len(plan.NICs); x++ {
+			for y := x; y > 0 && plan.NICs[y] < plan.NICs[y-1]; y-- {
+				plan.NICs[y], plan.NICs[y-1] = plan.NICs[y-1], plan.NICs[y]
 			}
 		}
 	}
@@ -424,7 +708,11 @@ func FindingsFromPairs(pairs []PairResult) []Finding {
 		}
 		msg := p.Note
 		if msg == "" {
-			msg = fmt.Sprintf("%s %s → %s (%s): %.2f%% of %.1f Mbps", p.NIC, p.From, p.To, direction(p.Reverse), p.UtilizationPercent, p.BaselineMbps)
+			label := p.NIC
+			if p.ClientNIC != "" && p.ServerNIC != "" && p.ClientNIC != p.ServerNIC {
+				label = p.ClientNIC + "→" + p.ServerNIC
+			}
+			msg = fmt.Sprintf("%s %s → %s (%s): %.2f%% of %.1f Mbps", label, p.From, p.To, direction(p.Reverse), p.UtilizationPercent, p.BaselineMbps)
 		}
 		findings = append(findings, Finding{
 			Metric: "iperf2_pair", Actual: p.UtilizationPercent, ActualOK: p.BaselineMbps > 0,

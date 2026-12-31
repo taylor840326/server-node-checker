@@ -392,6 +392,8 @@ func TestCleanReportsScan(t *testing.T) {
 	valid := f.write("work/snc-example-20261225-100000.json", `{"schemaVersion":"1","runId":"20261225-100000-abcd","tool":{"name":"snc"},"scenario":{"name":"example"}}`)
 	invalid := f.write("work/snc-other.json", `{"schemaVersion":"1","runId":"x","tool":{"name":"other"},"scenario":{"name":"example"}}`)
 	badJSON := f.write("work/snc-broken.json", `not json`)
+	validMD := f.write("work/snc-example-20261225-100000.md", "<!-- snc-report schema=1 run=20261225-100000-abcd -->\n# snc Inspection Report\n")
+	unrelatedMD := f.write("work/snc-notes.md", "# my notes\n")
 
 	var out, errw strings.Builder
 	code := Clean(context.Background(), f.opts(func(o *CleanOptions) {
@@ -407,11 +409,14 @@ func TestCleanReportsScan(t *testing.T) {
 	if fileExists(valid) {
 		t.Fatal("valid report should be removed")
 	}
-	if !fileExists(invalid) || !fileExists(badJSON) {
-		t.Fatal("non-snc JSON files must not be removed")
+	if fileExists(validMD) {
+		t.Fatal("valid Markdown report should be removed")
+	}
+	if !fileExists(invalid) || !fileExists(badJSON) || !fileExists(unrelatedMD) {
+		t.Fatal("non-snc files must not be removed")
 	}
 	rep := parseCleanJSON(t, out.String())
-	if !hasPath(rep.Removed, valid) || len(rep.Removed) != 1 {
+	if !hasPath(rep.Removed, valid) || !hasPath(rep.Removed, validMD) || len(rep.Removed) != 2 {
 		t.Fatalf("removed = %+v", rep.Removed)
 	}
 }

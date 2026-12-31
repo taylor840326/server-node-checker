@@ -104,6 +104,8 @@ type CheckInfo struct {
 type PairInfo struct {
 	Index              int     `json:"index"`
 	NIC                string  `json:"nic"`
+	ClientNIC          string  `json:"clientNIC,omitempty"`
+	ServerNIC          string  `json:"serverNIC,omitempty"`
 	From               string  `json:"from"`
 	To                 string  `json:"to"`
 	Reverse            bool    `json:"reverse,omitempty"`

@@ -106,8 +106,14 @@ func ParseConfig(data []byte, path string) (*Config, error) {
 			if strings.TrimSpace(nic) == "" {
 				return nil, fmt.Errorf("node config %s: nodes[%d]: nics: NIC name must not be empty", path, i)
 			}
-			if net.ParseIP(addr) == nil {
-				return nil, fmt.Errorf("node config %s: nodes[%d]: nics[%s]: address %q is not a valid IP", path, i, nic, addr)
+			okAddr := net.ParseIP(strings.TrimSpace(addr)) != nil
+			if !okAddr && strings.Contains(addr, "/") {
+				if _, _, err := net.ParseCIDR(strings.TrimSpace(addr)); err == nil {
+					okAddr = true
+				}
+			}
+			if !okAddr {
+				return nil, fmt.Errorf("node config %s: nodes[%d]: nics[%s]: address %q is not a valid IP or IP/CIDR", path, i, nic, addr)
 			}
 		}
 	}

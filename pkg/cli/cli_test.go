@@ -97,6 +97,7 @@ func TestCheckValidationErrors(t *testing.T) {
 		{"missing scenario", []string{"check"}, "--scenario is required"},
 		{"mutually exclusive skip/only", []string{"check", "-s", "x", "--skip-check", "a", "--only-check", "b"}, "mutually exclusive"},
 		{"install-deps needs yes", []string{"check", "-s", "x", "--install-deps"}, "--install-deps requires --yes"},
+		{"bad report format", []string{"check", "-s", "x", "--report-format", "yaml"}, "invalid report format"},
 		{"bad duration range", []string{"check", "-s", "x", "--duration", "999h"}, "out of range"},
 		{"bad duration format", []string{"check", "-s", "x", "--duration", "abc"}, "invalid --duration"},
 		{"verbose and quiet", []string{"-v", "-q", "version"}, "mutually exclusive"},

@@ -439,6 +439,7 @@ type CheckOptions struct {
 	FailFast        bool
 	NodeConcurrency int
 	Output          string
+	ReportFormat    string
 	NoReport        bool
 	NoTUI           bool
 	Web             bool
@@ -475,6 +476,10 @@ func Run(ctx context.Context, o *CheckOptions) int {
 	fail := func(err error) int {
 		fmt.Fprintln(errw, "snc: error:", err)
 		return CodeOf(err)
+	}
+	reportFormat, err := report.NormalizeFormat(o.ReportFormat)
+	if err != nil {
+		return fail(Usagef("%v", err))
 	}
 
 	sc, err := LoadScenario(o.ScenarioArg, o.ScenarioDir)
@@ -608,6 +613,10 @@ func Run(ctx context.Context, o *CheckOptions) int {
 	useTUI := o.IsTTY && o.StdoutTTY && !o.NoTUI && o.Output != "-"
 	if useTUI {
 		tuiProg = tui.NewProgram(st, cancelRun)
+	} else {
+		// Live FAIL/ERROR lines go to stderr even in quiet mode. In TUI mode
+		// they are replayed after the terminal is restored instead.
+		ropts.Err = errw
 	}
 
 	codeCh := make(chan int, 1)
@@ -628,7 +637,7 @@ func Run(ctx context.Context, o *CheckOptions) int {
 		if o.Output == "-" {
 			outPath = "-"
 		} else {
-			outPath = report.ResolveOutputPath(o.Output, sc.Metadata.Name, startedAt)
+			outPath = report.ResolveOutputPath(o.Output, sc.Metadata.Name, startedAt, reportFormat)
 		}
 	}
 	if outPath != "" && outPath != "-" {
@@ -638,23 +647,35 @@ func Run(ctx context.Context, o *CheckOptions) int {
 	rep := report.Build(snap, runID, startedAt, finishedAt)
 	rep.ExitCode = code
 	if outPath == "-" {
-		data, mErr := json.MarshalIndent(rep, "", "  ")
+		data, mErr := report.Render(reportFormat, rep)
 		if mErr != nil {
 			fmt.Fprintln(errw, "snc: error: encode report:", mErr)
 			code = 2
 		} else {
-			fmt.Fprintln(out, string(data))
+			if _, wErr := out.Write(data); wErr != nil {
+				fmt.Fprintln(errw, "snc: error: write report:", wErr)
+				code = 2
+			}
 		}
 	} else if outPath != "" {
 		_, statErr := os.Stat(outPath)
 		existed := statErr == nil
-		if _, wErr := report.WriteJSON(outPath, rep); wErr != nil {
+		if _, wErr := report.WriteReport(outPath, reportFormat, rep); wErr != nil {
 			fmt.Fprintln(errw, "snc: error: write report:", wErr)
 			code = 2
 		} else if rErr := artifacts.Record(artifacts.DefaultPath(), artifacts.Entry{
 			Type: artifacts.KindReport, Path: outPath, RunID: runID, ExistedBefore: existed,
 		}); rErr != nil {
 			fmt.Fprintln(errw, "snc: warning: record artifact:", rErr)
+		}
+	}
+
+	// Non-TUI runs print each FAIL/ERROR line live via runner Options.Err.
+	// TUI owns the terminal while running, so replay the completed run's
+	// FAIL/ERROR lines here after it has been restored.
+	if useTUI {
+		for _, line := range report.FailureLines(rep) {
+			fmt.Fprintln(errw, line)
 		}
 	}
 

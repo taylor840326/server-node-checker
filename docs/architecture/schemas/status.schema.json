@@ -92,6 +92,8 @@
       "properties": {
         "index": { "type": "integer", "minimum": 1 },
         "nic": { "type": "string" },
+        "clientNIC": { "type": "string" },
+        "serverNIC": { "type": "string" },
         "from": { "type": "string" },
         "to": { "type": "string" },
         "reverse": { "type": "boolean" },

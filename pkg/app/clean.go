@@ -860,7 +860,9 @@ func (p *cleanPlan) scanReports() {
 	}
 	for _, de := range entries {
 		name := de.Name()
-		if !strings.HasPrefix(name, "snc-") || !strings.HasSuffix(name, ".json") {
+		isJSON := strings.HasSuffix(name, ".json")
+		isMarkdown := strings.HasSuffix(name, ".md")
+		if !strings.HasPrefix(name, "snc-") || (!isJSON && !isMarkdown) {
 			continue
 		}
 		full := filepath.Join(work, name)
@@ -876,6 +878,19 @@ func (p *cleanPlan) scanReports() {
 		}
 		data, err := os.ReadFile(full)
 		if err != nil {
+			continue
+		}
+		if isMarkdown {
+			if !isSNCMarkdownReport(data) {
+				continue
+			}
+			p.seen[planKey("report", full)] = true
+			p.addRemove(CleanItem{Type: "report", Path: full}, artifacts.Entry{}, false, func(context.Context) ([]string, error) {
+				if err := os.Remove(full); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return nil, err
+				}
+				return []string{full}, nil
+			})
 			continue
 		}
 		var hdr struct {
@@ -902,6 +917,21 @@ func (p *cleanPlan) scanReports() {
 			return nil, nil
 		})
 	}
+}
+
+// isSNCMarkdownReport reports whether data starts with the snc Markdown
+// report marker written by report.Markdown and carries a non-empty run id.
+func isSNCMarkdownReport(data []byte) bool {
+	const prefix = "<!-- snc-report schema=1 run="
+	line := data
+	if i := bytes.IndexByte(data, '\n'); i >= 0 {
+		line = data[:i]
+	}
+	if !bytes.HasPrefix(line, []byte(prefix)) || !bytes.HasSuffix(line, []byte(" -->")) {
+		return false
+	}
+	run := strings.TrimSpace(string(line[len(prefix) : len(line)-len(" -->")]))
+	return run != ""
 }
 
 var scenarioNameRx = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)

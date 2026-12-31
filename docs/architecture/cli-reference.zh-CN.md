@@ -2,9 +2,9 @@
 
 # snc 命令行参数说明（CLI Reference）
 
-> 状态：**v1.4 冻结**（2026-12-26，G2 增量：v1.0 + `snc clean` + 外部插件仓库管理 + 外部工具清单迁入插件仓库 + 以太网 iperf2 全互连检查）｜适用二进制：`snc`（Server Node Checker）
+> 状态：**v1.4 冻结 + v1.5/v1.6 扩展**（2026-12-31；v1.4 冻结于 2026-12-26：v1.0 + `snc clean` + 外部插件仓库管理 + 外部工具清单迁入插件仓库 + 以太网 iperf2 全互连检查；v1.5 增加 §19 插件上报 findings；v1.6 增加 §20 Markdown 默认报告、`--report-format`、`iperf2.pairMode`/网卡格式/`baselineMbps` 与 stderr 失败行；CLI 参数变化为 `--report-format`）｜适用二进制：`snc`（Server Node Checker）
 > 关联：[需求分析](../product/requirements-analysis.zh-CN.md) v0.9 · [架构设计](architecture.zh-CN.md) v1.0 · [前端 Demo](../../design/demo/index.html)（iperf2 Demo：`design/demo/iperf2/`）
-> `x-status: frozen`。v1.0 契约已于 2026-12-25 冻结（§14）；v1.1 增量新增 `snc clean`（§15）；v1.2 增量新增外部插件仓库命令与 `plugins list` 来源字段（§16）；v1.3 增量将外部工具清单迁入插件仓库并扩展依赖探测字段（§17）；v1.4 增量新增以太网 iperf2 全互连检查、节点 NIC 地址映射与成对插件协议操作（§18），不改变既有命令语义；v1.5 增量仅增加插件上报 findings 的协议扩展（§19），不改变 CLI 命令/参数。标 **♦** 的为初始子命令之外的**建议新增项**（用户未否决，按保留处理）。
+> `x-status: frozen`。v1.0 契约已于 2026-12-25 冻结（§14）；v1.1 增量新增 `snc clean`（§15）；v1.2 增量新增外部插件仓库命令与 `plugins list` 来源字段（§16）；v1.3 增量将外部工具清单迁入插件仓库并扩展依赖探测字段（§17）；v1.4 增量新增以太网 iperf2 全互连检查、节点 NIC 地址映射与成对插件协议操作（§18）；v1.5 增量仅增加插件上报 findings 的协议扩展（§19）；v1.6 新增 Markdown 默认报告、`--report-format`、iperf2 NIC/配对选项与终端失败行（§20）。标 **♦** 的为初始子命令之外的**建议新增项**（用户未否决，按保留处理）。
 
 ## 0. 设计约定
 
@@ -100,8 +100,9 @@ snc check --scenario <name> [--config nodes.yaml] [--criteria custom.yaml] [flag
 
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
-| `--output <path>` | `./snc-<scenario>-<YYYYMMDD-HHMMSS>.json` | JSON 报告路径；`<path>` 为目录或以 `/` 结尾时写入该目录下的默认文件名；`-` 表示输出到 stdout（自动关闭 TUI） |
-| `--no-report` ♦ | 关 | 不写 JSON 报告文件（仅终端摘要） |
+| `--output <path>` | `./snc-<scenario>-<YYYYMMDD-HHMMSS>.md`（`--report-format json` 时为 `.json`） | 报告路径；`<path>` 为目录或以 `/` 结尾时写入该目录下的默认文件名（扩展名随 `--report-format`）；`-` 表示输出到 stdout（自动关闭 TUI） |
+| `--report-format <markdown\|json>` | `markdown` | 报告格式；非法值报错（退出 `2`）。v1.6 起默认 Markdown；JSON 保持 schema 兼容 |
+| `--no-report` ♦ | 关 | 不写报告文件（仅终端摘要） |
 | `--no-tui` ♦ | 非 TTY 自动关闭 | 关闭 TUI，逐行输出 |
 | `--web` | 关 | 开启 Web 控制台 + `/api/v1/*` HTTP API（含 Basic Auth） |
 | `--web-addr <host:port>` | `127.0.0.1:8787` | 监听地址；`0.0.0.0:8787` 需显式指定（暴露风险自负） |
@@ -118,10 +119,10 @@ snc check --scenario <name> [--config nodes.yaml] [--criteria custom.yaml] [flag
    - 终端不可交互（stdin 非 TTY / CI / 管道）时**不提示**，直接 FAIL（退出 `2`）并提示配置 NOPASSWD；`--no-tui` 只影响界面渲染，不改变是否可提示（取决于 stdin 是否为 TTY）。
 4. 各检查执行前按插件依赖探测节点；缺失且未给 `--install-deps --yes` → 退出 `2`，提示 `snc deps install --scenario <name> ...`。
 5. 检查项之间串行；FAIL 不自动中断后续检查（除非 `--fail-fast`）；节点在检查中途失联 → 该节点该检查记为 ERROR。
-5a. 成对检查（`iperf2`，v1.4）：runner 集中地在所有节点并行启动 `iperf -i1 -s` 服务端，按 `nodes.yaml` 顺序串行运行配对客户端（每个 NIC、`i < j`、先正向再反向 `-R`），探测发起端 `ethtool <nic>` 协商速率，记录全部配对结果，结束时停止全部服务端。缺少显式可达控制节点 / NIC 地址 / 节点少于 2 个 / 端口占用 → 打流前即 ERROR 且退出 `2`；低于阈值的配对继续执行其余测试并使检查项 FAIL（退出 `1`）；`ethtool` 速率非法为 SKIP；检查超时 = `全部有向测试总时长 + 启动/清理缓冲（每 NIC 约 3 分钟）`。
+5a. 成对检查（`iperf2`，v1.4）：runner 集中地在所有节点并行启动 `iperf -i1 -s` 服务端，按 `nodes.yaml` 顺序串行运行配对客户端（默认 `pairMode: same-device`：每个 NIC、`i < j`、先正向再反向 `-R`；`pairMode: cross-device`：只测网卡名不同且网段不同的配对，先正向再反向 `-R`），探测发起端 `ethtool <nic>` 协商速率（或用 `baselineMbps` 覆盖），记录全部配对结果，结束时停止全部服务端。缺少显式可达控制节点 / NIC 地址 / 节点少于 2 个 / 端口占用 / 无有效配对 → 打流前即 ERROR 且退出 `2`；低于阈值的配对继续执行其余测试并使检查项 FAIL（退出 `1`）；`ethtool` 速率非法为 SKIP；检查超时 = `全部有向测试总时长 + 启动/清理缓冲（每 NIC 约 3 分钟）`。
 6. 结束或 Ctrl-C：清理远端临时目录与残留 stress-ng/iperf 进程；Ctrl-C 视为执行异常，退出 `2`。
 7. Web 开启后：检查结束后保留服务，直到 Ctrl-C。
-8. 终端结束时打印摘要（每检查 PASS/FAIL/ERROR、每节点关键指标、报告路径）。
+8. 终端结束时打印摘要（每检查 PASS/FAIL/ERROR、每节点关键指标、报告路径）。任一检查项到达 FAIL 或 ERROR 时，还会立即向 **stderr** 写出 `[FAIL]`/`[ERROR]` 行（检查名、节点、失败原因）；TUI 退出后补打一次；`--quiet` 不会抑制失败行。
 
 ### 3.6 退出码（`check`）
 
@@ -636,7 +637,7 @@ snc clean [--dry-run] [--yes] [--json] [--force]
 
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
-| `--reports` | 默认类别 | 清理 `snc check` 生成的 JSON 报告 |
+| `--reports` | 默认类别 | 清理 `snc check` 生成的 Markdown/JSON 报告 |
 | `--logs` | 默认类别 | 清理 `--log-file` 写入的日志 |
 | `--scenarios` | 默认类别 | 清理 `snc scenarios pull` 拉取的场景（只删未改动文件） |
 | `--plugins` | 默认类别 | 清理 `snc plugins add/update` 下载的插件二进制、catalog 与 manifest（只删未改动且 sha256 一致的文件；v1.2 起默认清理包含） |
@@ -662,7 +663,7 @@ snc clean [--dry-run] [--yes] [--json] [--force]
 - 工具仅删台账记录为 `snc` 新装（`existedBefore=false`）且 sha256 未变化的二进制；本地先尝试普通 `rm`，失败才用 sudo；远端非 root 节点按需使用 sudo/交互密码（TTY）；apt/dnf 安装的系统包永不卸载；
 - 远端临时目录只接受台账登记且严格匹配 `/tmp/snc-<version>-<runId>` 的路径，并检查是否仍被进程占用；
 - `~/.ssh/known_hosts` 永不修改；
-- 旧产物（无台账）：接受台账 + 内容校验安全扫描（当前目录 `snc-*.json` 且 JSON 内 `tool.name=="server-node-checker"` 的报告；默认场景目录中 `catalog.yaml` 可解析且 name/version 匹配的场景；默认临时目录严格命名残留）；
+- 旧产物（无台账）：接受台账 + 内容校验安全扫描（当前目录 `snc-*.md` 且带 `<!-- snc-report schema=1 run=... -->` 标记的报告，或 `snc-*.json` 且 JSON 内 `tool.name=="server-node-checker"` 的报告；默认场景目录中 `catalog.yaml` 可解析且 name/version 匹配的场景；默认临时目录严格命名残留）；
 - 台账清空后删除台账文件及其空目录。
 
 ### 15.3 退出码
@@ -827,6 +828,8 @@ snc clean --yes --plugins
     durable: { duration: 5m }
   options:
     nic: eth0                    # 默认；或 nics: [eth0, eth1]（二者互斥）
+    pairMode: same-device        # 默认；cross-device 表示跨设备跨网段配对
+    baselineMbps: 25000          # 可选基线覆盖（单个数值或按 NIC 映射）；默认：发起端 ethtool Speed
     port: 5001                   # 默认 TCP 端口
     streams: 32                  # 默认 -P
     thresholdPercent: 90         # 默认通过阈值（恰好 90 通过）
@@ -835,8 +838,10 @@ snc clean --yes --plugins
 
 | 选项 | 默认 | 说明 |
 | --- | --- | --- |
-| `nic` | `eth0` | 单个被测 NIC 名称 |
-| `nics` | — | NIC 名称列表；与 `nic` 互斥；空/重复名称报错；每个 NIC 依次做全互连串行测试 |
+| `nic` | `eth0`（`same-device`）；`cross-device` 未指定时为全部已配置 NIC | 单个被测 NIC 名称；支持 bond（`bond0`）、VLAN（`eth0.3100`）以及 veth 风格（`eth0@if7`）名称 |
+| `nics` | — | NIC 名称列表；与 `nic` 互斥；空/重复名称报错；`same-device` 对每个 NIC 依次做全互连串行测试；`cross-device` 将候选限制在该列表 |
+| `pairMode` | `same-device` | `same-device`：两节点必须配置相同 NIC 名且同网段；`cross-device`：只测客户端 NIC 名与服务端 NIC 名不同**且**网段不同的配对（CIDR 判定；不带前缀的 IP 按 IPv4 `/24`、IPv6 `/64` 处理） |
+| `baselineMbps` | 发起端 `ethtool` Speed | 可选正数 Mbps 基线覆盖：单个数值用于所有配对，或映射 `{<nic>: <mbps>}`；显式 `PairTest.BaselineMbps` 优先级最高 |
 | `port` | `5001` | iperf TCP 端口（1–65535）；端口占用/服务端启动失败为 ERROR |
 | `streams` | `32` | iperf `-P` 并行流数（>= 1） |
 | `thresholdPercent` | `90` | 通过所需的最低 SUM/基线利用率（0 < x <= 100；恰好等于阈值通过） |
@@ -846,18 +851,18 @@ snc clean --yes --plugins
 
 ### 18.2 参与者、顺序与执行
 
-- 所有节点（含控制节点）均参与。节点顺序即 `nodes.yaml` 中的顺序。配对为所有 `i < j`；每对先测正向（`i` 客户端 → `j` 服务端）再测反向（`-R`，客户端/服务端方向互换）。测试**全局串行**，一次一个方向，按 `nodes.yaml` 顺序；配置多个 NIC 时按 NIC 依次进行。
+- 所有节点（含控制节点）均参与。节点顺序即 `nodes.yaml` 中的顺序。测试**全局串行**，一次一个方向。`same-device` 模式（默认）下按每个被测 NIC 对所有 `i < j` 配对，每对先测正向（`i` 客户端 → `j` 服务端）再测反向（`-R`）；`cross-device` 模式下候选为客户节点 `i`、服务节点 `j` 以及客户端 NIC ≠ 服务端 NIC 且网段不同的 NIC 组合，只为这些组合生成正反方向测试。每个测试记录客户端 NIC 与服务端 NIC（`clientNIC`/`serverNIC`）。
 - runner 集中编排（方案 B）：在**所有节点并行**启动 `iperf -i1 -s` 服务端（插件 `server` 操作在监听后报告 `ready`）；通过插件 `client` 操作运行每个客户端（`iperf -c <serverAddress> -B <clientAddress> -i 1 -t <duration> -P <streams> -p <port> -f m`，反向加 `-R`）；收集 SUM 带宽；结束时停止全部服务端（出错/中断时同样停止）。服务端在整个检查期间保持存活。
-- 打流前的校验错误（退出 2 / 检查项 ERROR）：节点少于 2 个；缺少显式 `role: control` 节点或其地址为回环（自动加入的 `127.0.0.1`）；节点缺少 `nics.<nic>`；NIC 地址为回环；NIC 重复；端口/流数/阈值/模式非法；端口占用/服务端启动失败。
+- 打流前的校验错误（退出 2 / 检查项 ERROR）：节点少于 2 个；缺少显式 `role: control` 节点或其地址为回环（自动加入的 `127.0.0.1`）；节点缺少 `nics.<nic>`；NIC 地址为回环；IP/CIDR 非法；NIC 重复；同时设置 `nic` 和 `nics`；`same-device` 下某个被测 NIC 在任一节点缺失或网段不一致；`cross-device` 下不存在不同 NIC/不同网段配对，或显式选择的 NIC 在所有节点都缺失；端口/流数/阈值/模式/`pairMode`/`baselineMbps` 非法；端口占用/服务端启动失败。
 - 进度：NIC → 节点对 → 方向（`done/total`），显示当前命令与发起端基线；检查超时 = `有向测试数 × 每方向时长 + 启动/清理缓冲（每 NIC 约 3 分钟）`。
 
 ### 18.3 基线、结论、指标与报告
 
-- 基线：发起节点的 `ethtool <nic>` `Speed:` 行（Mb/s；`Gb/s` 自动换算）。利用率 = iperf SUM Mbps / 基线 Mbps × 100。
+- 基线：显式 `baselineMbps`（映射/标量）或发起节点的 `ethtool <nic>` `Speed:` 行（Mb/s；`Gb/s` 自动换算）。VLAN/veth 风格名称（`eth0.3100`、`eth0@if7`）在字面名称失败时回退探测规范化/父接口（`eth0`）。利用率 = iperf SUM Mbps / 基线 Mbps × 100。
 - 每方向结论：利用率 >= thresholdPercent（恰好相等通过）为 PASS；低于则 FAIL（继续跑完其余测试；低带宽配对会报告供复测）；`ethtool` Speed 缺失/非法/`Unknown!` 时为 SKIP（不打流，备注 `retest required`）；命令/超时/服务端失败或结果非法为 ERROR。
 - 检查项结论：存在 ERROR 则 ERROR；否则存在 FAIL 则 FAIL；否则存在 SKIP 则 SKIP；否则 PASS。全 SKIP 的检查项本身不会使进程以非零退出（无 FAIL/ERROR）。
 - 指标：`pairs_total`、`pairs_passed`、`pairs_failed`、`pairs_skipped`、`pairs_error`；findings：`iperf2_pair`，expected 为 `>= <threshold>% of negotiated link speed`。
-- 状态/报告字段：`checks[].thresholdPercent`、`checks[].nics`、`nodes[].nics` 与 `checks[].pairs[]`（`index`、`nic`、`from`、`to`、`reverse`、`client`、`server`、`state`、`sumMbps`、`baselineMbps`、`utilizationPercent`、`verdict`、`note`、`command`）。行排序为 ERROR → FAIL → WARN → SKIP → PASS（失败/低带宽优先）；节点结论反映参与健康度（已完成参与的节点即使某个配对失败仍为 PASS）。
+- 状态/报告字段：`checks[].thresholdPercent`、`checks[].nics`、`nodes[].nics` 与 `checks[].pairs[]`（`index`、`nic`、`clientNIC`、`serverNIC`、`from`、`to`、`reverse`、`client`、`server`、`state`、`sumMbps`、`baselineMbps`、`utilizationPercent`、`verdict`、`note`、`command`）。行排序为 ERROR → FAIL → WARN → SKIP → PASS（失败/低带宽优先）；节点结论反映参与健康度（已完成参与的节点即使某个配对失败仍为 PASS）。
 - Web/TUI：检查表显示 `Network Throughput` / `iperf2`；详情卡片显示阈值、NIC、配对、完成情况与结果表；TUI 显示 `IPERF2 RESULTS` 以及当前命令/基线；多 NIC 地址显示在节点卡片中。
 
 ### 18.4 依赖与版本
@@ -893,6 +898,11 @@ snc deps install --scenario example --config nodes.yaml --yes
 snc check --scenario example --config nodes.yaml --only-check iperf2 \
   --check-param iperf2.enabled=true --check-param iperf2.nics=eth0,eth1 \
   --duration 1m --yes
+
+# 跨设备跨网段模式（nodes.yaml 中各节点配置不同 NIC 名/网段）
+snc check --scenario example --config nodes.yaml --only-check iperf2 \
+  --check-param iperf2.enabled=true --check-param iperf2.pairMode=cross-device \
+  --duration 1m --yes
 ```
 
 
@@ -903,3 +913,12 @@ snc check --scenario example --config nodes.yaml --only-check iperf2 \
 - 走该路径的插件必须为每个子项输出 finding（含 PASS/SKIP）；`metric`、`actual`、`expected`、`message`、`ruleFrom` 字段进入报告。
 - 成对结果（`Data.Pairs`）优先级保持不变：`pairs` 非空时仍由 `plugin.FindingsFromPairs` 转换（iperf2）。
 - 插件仓库 `plugins-v0.1.4` 是首批使用 `Data.Findings` 的插件：`amd-cpu`、`amd-memory`、`amd-numa`、`amd-iommu`（场景 `amd-epyc` 1.0.0，要求 snc `v0.5.1`），以及独立插件 `sysdisk`、`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi`。
+
+
+## 20. Markdown 报告、报告格式参数与终端失败行（v1.6）
+
+- `snc check` 默认输出 Markdown（`--report-format markdown`，默认文件名 `snc-<scenario>-<YYYYMMDD-HHMMSS>.md`）。`--report-format json` 保留原 JSON 报告（默认 `.json`）；其他值退出 `2`。`--output <file|dir|->` 对两种格式均有效；`--no-report` 对两种格式均不写文件。
+- Markdown 报告以 `<!-- snc-report schema=1 run=<runId> -->` 开头，随后是 `# snc Inspection Report`，包含 Overview、Summary、Nodes、Checks（方法/时长/指标/findings/evidence，以及存在时的配对表）和运行日志。JSON schema 除配对行可新增 `clientNIC`/`serverNIC` 外保持不变。
+- 任一检查项以 FAIL 或 ERROR 结束时（含预检 connectivity 错误），runner 在该检查完成后立即向 stderr 写入 `[<VERDICT>] <检查名> (<check-id>): <原因>`（多节点包含节点名），并附带其他失败 finding 提示。该行为独立于 `--quiet`；常规终端摘要仍会在结束时输出（TUI 退出后补打一次）。`--output -` 时 stdout 保持纯净的 Markdown/JSON，失败行写到 stderr。
+- `snc clean --reports` 与旧报告扫描接受带上述 marker 的 Markdown 报告，也继续接受 `tool.name=="server-node-checker"` 的 JSON 报告。
+- 节点 `nics` 值接受 `IP` 或 `IP/CIDR`；CIDR 用于同网段判断与 `cross-device` 配对选择。`iperf2` 的 `pairMode` 接受 `same-device`（默认）与 `cross-device`；`baselineMbps` 接受正数或按 NIC 映射。配对状态/报告行携带 `clientNIC`/`serverNIC`（`nic` 表示当前方向源 NIC）。

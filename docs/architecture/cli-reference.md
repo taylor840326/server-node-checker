@@ -2,9 +2,9 @@ English | [简体中文](cli-reference.zh-CN.md)
 
 # snc Command-Line Arguments (CLI Reference)
 
-> Status: **v1.4 frozen + v1.5 protocol extension** (2026-12-27; v1.4 frozen 2026-12-26: v1.0 + `snc clean` + external plugin repository management + external tool manifest moved into plugin repository + Ethernet iperf2 full-mesh check; v1.5 adds §19 plugin-reported findings, no CLI option changes) | Applicable binary: `snc` (Server Node Checker)
+> Status: **v1.4 frozen + v1.5/v1.6 extensions** (2026-12-31; v1.4 frozen 2026-12-26: v1.0 + `snc clean` + external plugin repository management + external tool manifest moved into plugin repository + Ethernet iperf2 full-mesh check; v1.5 adds §19 plugin-reported findings; v1.6 adds §20 Markdown default report, `--report-format`, `iperf2.pairMode`/NIC formats/`baselineMbps`, and stderr failure lines; CLI option change is `--report-format`) | Applicable binary: `snc` (Server Node Checker)
 > Related: [Requirements Analysis](../product/requirements-analysis.md) v0.9 · [Architecture Design](architecture.md) v1.0 · [Frontend Demo](../../design/demo/index.html) (iperf2 demo: `design/demo/iperf2/`)
-> `x-status: frozen`. The v1.0 contract was frozen on 2026-12-25 (§14); v1.1 increment adds `snc clean` (§15); v1.2 increment adds external plugin repository commands and the `plugins list` source field (§16); v1.3 increment moves the external tool manifest into the plugin repository and extends dependency probe fields (§17); v1.4 increment adds the Ethernet iperf2 full-mesh check, node NIC address maps, and pairwise plugin protocol operations (§18); v1.5 increment adds only the plugin-reported findings protocol extension (§19), without changing CLI commands or flags. Items marked **♦** are **proposed additions** beyond the initial subcommands (not rejected by the user; retained).
+> `x-status: frozen`. The v1.0 contract was frozen on 2026-12-25 (§14); v1.1 increment adds `snc clean` (§15); v1.2 increment adds external plugin repository commands and the `plugins list` source field (§16); v1.3 increment moves the external tool manifest into the plugin repository and extends dependency probe fields (§17); v1.4 increment adds the Ethernet iperf2 full-mesh check, node NIC address maps, and pairwise plugin protocol operations (§18); v1.5 increment adds only the plugin-reported findings protocol extension (§19); v1.6 adds the default Markdown report, `--report-format`, iperf2 NIC/pair options, and terminal failure lines (§20). Items marked **♦** are **proposed additions** beyond the initial subcommands (not rejected by the user; retained).
 
 ## 0. Design Conventions
 
@@ -100,8 +100,9 @@ Run one scenario check. Checks execute serially in the order defined by the scen
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--output <path>` | `./snc-<scenario>-<YYYYMMDD-HHMMSS>.json` | JSON report path; if `<path>` is a directory or ends with `/`, write to the default filename under that directory; `-` outputs to stdout (automatically disables TUI) |
-| `--no-report` ♦ | off | Do not write a JSON report file (terminal summary only) |
+| `--output <path>` | `./snc-<scenario>-<YYYYMMDD-HHMMSS>.md` (or `.json` with `--report-format json`) | Report path; if `<path>` is a directory or ends with `/`, write to the default filename (extension follows `--report-format`) under that directory; `-` outputs the report to stdout (automatically disables TUI) |
+| `--report-format <markdown\|json>` | `markdown` | Report format; invalid values error (exit `2`). Markdown is the default since v1.6; JSON remains schema-compatible |
+| `--no-report` ♦ | off | Do not write a report file (terminal summary only) |
 | `--no-tui` ♦ | auto-off when not a TTY | Disable TUI, output line by line |
 | `--web` | off | Enable the Web console + `/api/v1/*` HTTP API (with Basic Auth) |
 | `--web-addr <host:port>` | `127.0.0.1:8787` | Listen address; `0.0.0.0:8787` must be specified explicitly (exposure at your own risk) |
@@ -118,10 +119,10 @@ Run one scenario check. Checks execute serially in the order defined by the scen
    - When the terminal is non-interactive (stdin not a TTY / CI / pipe), **do not prompt**, directly FAIL (exit `2`) and hint to configure NOPASSWD; `--no-tui` only affects UI rendering and does not change whether prompting is possible (depends on whether stdin is a TTY).
 4. Before each check, probe node dependencies according to plugins; missing and `--install-deps --yes` not given → exit `2`, hinting `snc deps install --scenario <name> ...`.
 5. Checks run serially; FAIL does not automatically abort subsequent checks (unless `--fail-fast`); if a node becomes unreachable mid-check → that check for that node is recorded as ERROR.
-5a. Pairwise check (`iperf2`, v1.4): the runner centrally starts `iperf -i1 -s` servers on all nodes in parallel, runs serial pair clients in `nodes.yaml` order (per NIC, `i < j`, forward then reverse `-R`), probes the initiator's `ethtool <nic>` negotiated speed, records all pair results, and stops all servers at the end. Missing explicit reachable control node / NIC addresses / fewer than 2 nodes / busy port → ERROR with exit `2` before traffic; below-threshold pairs continue the remaining tests and make the check FAIL (exit `1`); invalid ethtool speed is SKIP; check timeout is `total directed test time + startup/cleanup buffer (~3 min per NIC)`.
+5a. Pairwise check (`iperf2`, v1.4): the runner centrally starts `iperf -i1 -s` servers on all nodes in parallel, runs serial pair clients in `nodes.yaml` order (`pairMode: same-device` default: per NIC, `i < j`, forward then reverse `-R`; `pairMode: cross-device`: only different-NIC/different-subnet pairs, forward then reverse `-R`), probes the initiator's `ethtool <nic>` negotiated speed (or uses `baselineMbps`), records all pair results, and stops all servers at the end. Missing explicit reachable control node / NIC addresses / fewer than 2 nodes / busy port / no valid pair → ERROR with exit `2` before traffic; below-threshold pairs continue the remaining tests and make the check FAIL (exit `1`); invalid ethtool speed is SKIP; check timeout is `total directed test time + startup/cleanup buffer (~3 min per NIC)`.
 6. On completion or Ctrl-C: clean up remote temporary directories and leftover stress-ng/iperf processes; Ctrl-C is treated as an execution error, exit `2`.
 7. With Web enabled: keep the service running after checks finish until Ctrl-C.
-8. At the end print the summary to the terminal (PASS/FAIL/ERROR per check, key metrics per node, report path).
+8. At the end print the summary to the terminal (PASS/FAIL/ERROR per check, key metrics per node, report path). Whenever a check reaches FAIL or ERROR, its `[FAIL]`/`[ERROR]` line with check name, node, and failure reason is also written immediately to **stderr** (and replayed after TUI exit); `--quiet` does not suppress these failure lines.
 
 ### 3.6 Exit Codes (`check`)
 
@@ -636,7 +637,7 @@ Clean artifacts generated by `snc` itself. Based on the local artifact ledger `$
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--reports` | default category | Clean JSON reports generated by `snc check` |
+| `--reports` | default category | Clean Markdown/JSON reports generated by `snc check` |
 | `--logs` | default category | Clean logs written by `--log-file` |
 | `--scenarios` | default category | Clean scenarios pulled by `snc scenarios pull` (only unmodified files are deleted) |
 | `--plugins` | default category | Clean plugin binaries, catalogs, and manifests downloaded by `snc plugins add/update` (only unmodified files with matching sha256 are deleted; included in default cleanup since v1.2) |
@@ -662,7 +663,7 @@ When no category flags (`--reports/--logs/--scenarios/--plugins/--temp/--tools`)
 - Tools: only delete binaries recorded in the ledger as newly installed by `snc` (`existedBefore=false`) whose sha256 is unchanged; locally try plain `rm` first and use sudo only on failure; remote non-root nodes use sudo/interactive password as needed (TTY); system packages installed via apt/dnf are never uninstalled;
 - Remote temporary directories: only accept ledger-registered paths strictly matching `/tmp/snc-<version>-<runId>`, and check whether they are still in use by processes;
 - `~/.ssh/known_hosts` is never modified;
-- Old artifacts (no ledger): accept ledger + content-validated safety scanning (reports in the current directory matching `snc-*.json` whose JSON has `tool.name=="server-node-checker"`; scenarios in the default scenario directory whose `catalog.yaml` parses and whose name/version match; strictly named leftovers in the default temporary directory);
+- Old artifacts (no ledger): accept ledger + content-validated safety scanning (reports in the current directory matching `snc-*.md` with the `<!-- snc-report schema=1 run=... -->` marker or `snc-*.json` whose JSON has `tool.name=="server-node-checker"`; scenarios in the default scenario directory whose `catalog.yaml` parses and whose name/version match; strictly named leftovers in the default temporary directory);
 - After the ledger is emptied, delete the ledger file and its empty directory.
 
 ### 15.3 Exit Codes
@@ -827,6 +828,8 @@ Scenarios reference the plugin with check name and plugin name `iperf2`. Catalog
     durable: { duration: 5m }
   options:
     nic: eth0                    # default; or nics: [eth0, eth1] (mutually exclusive)
+    pairMode: same-device        # default; cross-device for different-NIC/different-subnet pairs
+    baselineMbps: 25000          # optional override (scalar or per-NIC map); default: initiator ethtool Speed
     port: 5001                   # default TCP port
     streams: 32                  # default -P
     thresholdPercent: 90         # default pass threshold (exactly 90 passes)
@@ -835,8 +838,10 @@ Scenarios reference the plugin with check name and plugin name `iperf2`. Catalog
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `nic` | `eth0` | Single tested NIC name |
-| `nics` | — | List of NIC names; mutually exclusive with `nic`; empty/duplicate names error; each NIC is tested full-mesh serially |
+| `nic` | `eth0` (`same-device`); all configured NICs (`cross-device` when omitted) | Single tested NIC name; supports bond (`bond0`), VLAN (`eth0.3100`) and veth-style (`eth0@if7`) names |
+| `nics` | — | List of NIC names; mutually exclusive with `nic`; empty/duplicate names error; `same-device` tests each NIC full-mesh serially; `cross-device` restricts candidates to this list |
+| `pairMode` | `same-device` | `same-device`: both nodes must configure the same NIC key with the same subnet; `cross-device`: test only pairs where client NIC name differs from server NIC name **and** their subnets differ (CIDR-aware; IP without prefix uses `/24` for IPv4 and `/64` for IPv6) |
+| `baselineMbps` | initiator `ethtool` Speed | Optional positive Mbps baseline override: one number for all pairs, or a map `{<nic>: <mbps>}`; explicit `PairTest.BaselineMbps` wins first |
 | `port` | `5001` | iperf TCP port (1–65535); a busy port/server startup failure is an ERROR |
 | `streams` | `32` | iperf `-P` parallel streams (>= 1) |
 | `thresholdPercent` | `90` | Minimum SUM/baseline utilization to PASS (0 < x <= 100; exactly the threshold passes) |
@@ -846,18 +851,18 @@ Per-direction duration is the existing check duration (scenario profile duration
 
 ### 18.2 Participants, Order, and Execution
 
-- All nodes including the control node participate. Node order is the order in `nodes.yaml`. Pairs are all `i < j`; each pair is tested forward (`i` client → `j` server) and reverse (`-R`, same client/server direction reversed). Tests run **serially globally**, one direction at a time, in `nodes.yaml` order; per NIC when multiple NICs are configured.
+- All nodes including the control node participate. Node order is the order in `nodes.yaml`. Tests run **serially globally**, one direction at a time. In `same-device` mode (default) pairs are all `i < j` for each tested NIC key present on both nodes with the same subnet; each pair is tested forward (`i` client → `j` server) and reverse (`-R`). In `cross-device` mode, candidates are ordered client node `i`, server node `j`, and NIC combinations where client NIC ≠ server NIC and their CIDRs are different; only those pairs/directions are generated. Every test records which NIC is on the client and which on the server (`clientNIC`/`serverNIC`).
 - The runner orchestrates centrally (scheme B): start `iperf -i1 -s` servers on **all nodes in parallel** (plugin `server` operation reports `ready` when listening); run each client via the plugin `client` operation (`iperf -c <serverAddress> -B <clientAddress> -i 1 -t <duration> -P <streams> -p <port> -f m`, add `-R` for reverse); collect SUM bandwidth; stop all servers at the end (also on error/interrupt). Servers stay alive for the whole check.
-- Validation errors before traffic (exit 2 / check ERROR): fewer than 2 nodes; missing explicit `role: control` node or its address is loopback (auto-added `127.0.0.1`); node missing `nics.<nic>`; loopback NIC address; duplicate NICs; invalid port/streams/threshold/mode; port busy/server startup failure.
+- Validation errors before traffic (exit 2 / check ERROR): fewer than 2 nodes; missing explicit `role: control` node or its address is loopback (auto-added `127.0.0.1`); node missing `nics.<nic>`; loopback NIC address; invalid IP/CIDR; duplicate NICs; `nic` and `nics` both set; in `same-device` mode a tested NIC missing on either node or subnet mismatch; in `cross-device` mode no different-NIC/different-subnet pair exists or an explicitly selected NIC is missing on all nodes; invalid port/streams/threshold/mode/pairMode/baselineMbps; port busy/server startup failure.
 - Progress: NIC → node pair → direction (`done/total`), showing current command and initiator baseline; check timeout = `num_directed_tests × per-direction duration + startup/cleanup buffer (~3 min per NIC)`.
 
 ### 18.3 Baseline, Verdicts, Metrics, and Report
 
-- Baseline: initiator node's `ethtool <nic>` `Speed:` line (Mb/s; `Gb/s` converted). Utilization = iperf SUM Mbps / baseline Mbps × 100.
+- Baseline: explicit `baselineMbps` (map/scalar) or initiator node's `ethtool <nic>` `Speed:` line (Mb/s; `Gb/s` converted). For VLAN/veth-style names (`eth0.3100`, `eth0@if7`), ethtool probes the normalized/parent interface (`eth0`) if the literal name fails. Utilization = iperf SUM Mbps / baseline Mbps × 100.
 - Per-direction verdict: PASS when utilization >= thresholdPercent (exact equality passes); FAIL when below (run continues through all remaining tests; low pairs are reported for retest); SKIP when ethtool Speed is missing/invalid/`Unknown!` (no traffic, note `retest required`); ERROR on command/timeout/server failure or invalid result.
 - Check verdict: ERROR if any ERROR; else FAIL if any FAIL; else SKIP if any SKIP; else PASS. An all-SKIP check does not make the process exit non-zero by itself (no FAIL/ERROR).
 - Metrics: `pairs_total`, `pairs_passed`, `pairs_failed`, `pairs_skipped`, `pairs_error`; findings: `iperf2_pair` with expected `>= <threshold>% of negotiated link speed`.
-- State/report fields: `checks[].thresholdPercent`, `checks[].nics`, `nodes[].nics`, and `checks[].pairs[]` (`index`, `nic`, `from`, `to`, `reverse`, `client`, `server`, `state`, `sumMbps`, `baselineMbps`, `utilizationPercent`, `verdict`, `note`, `command`). Rows are sorted ERROR → FAIL → WARN → SKIP → PASS (failures/low bandwidth first); node verdicts reflect participation health (nodes stay PASS for completed participation even when a pair fails).
+- State/report fields: `checks[].thresholdPercent`, `checks[].nics`, `nodes[].nics`, and `checks[].pairs[]` (`index`, `nic`, `clientNIC`, `serverNIC`, `from`, `to`, `reverse`, `client`, `server`, `state`, `sumMbps`, `baselineMbps`, `utilizationPercent`, `verdict`, `note`, `command`). Rows are sorted ERROR → FAIL → WARN → SKIP → PASS (failures/low bandwidth first); node verdicts reflect participation health (nodes stay PASS for completed participation even when a pair fails).
 - Web/TUI: the check table shows `Network Throughput` / `iperf2`; detail card shows threshold, NICs, pairs, completion and the results table; TUI shows `IPERF2 RESULTS` with current command/baseline; multi-NIC addresses appear in node cards.
 
 ### 18.4 Dependencies and Versions
@@ -893,6 +898,11 @@ snc deps install --scenario example --config nodes.yaml --yes
 snc check --scenario example --config nodes.yaml --only-check iperf2 \
   --check-param iperf2.enabled=true --check-param iperf2.nics=eth0,eth1 \
   --duration 1m --yes
+
+# Cross-device / cross-subnet mode (nodes.yaml maps different NIC names/subnets per node)
+snc check --scenario example --config nodes.yaml --only-check iperf2 \
+  --check-param iperf2.enabled=true --check-param iperf2.pairMode=cross-device \
+  --duration 1m --yes
 ```
 
 
@@ -903,3 +913,12 @@ snc check --scenario example --config nodes.yaml --only-check iperf2 \
 - Plugins using this path must emit a finding for every sub-check, including PASS and SKIP sub-checks; the `metric`, `actual`, `expected`, `message`, `ruleFrom` fields are carried into the report.
 - Pairwise results (`Data.Pairs`) keep their existing precedence: non-empty `pairs` are converted by `plugin.FindingsFromPairs`, as in iperf2.
 - Plugin repo `plugins-v0.1.4` publishes the first plugins using `Data.Findings`: `amd-cpu`, `amd-memory`, `amd-numa`, `amd-iommu` (scenario `amd-epyc` 1.0.0, requires snc `v0.5.1`) plus standalone `sysdisk`, `datadisk`, `host-baseline`, `dmi`, `nic-link`, `ipmi`.
+
+
+## 20. Markdown Report, Report Format Flag, and Terminal Failure Lines (v1.6)
+
+- `snc check` now defaults to Markdown (`--report-format markdown`, default filename `snc-<scenario>-<YYYYMMDD-HHMMSS>.md`). `--report-format json` keeps the previous JSON report (default filename `.json`); any other value exits `2`. `--output <file|dir|->` works for both formats; `--no-report` suppresses the file for both.
+- Markdown report begins with `<!-- snc-report schema=1 run=<runId> -->`, followed by `# snc Inspection Report` with Overview, Summary, Nodes, Checks (method/duration/metrics/findings/evidence, and pair tables when present), and run logs. JSON schema is unchanged except pairwise rows may include `clientNIC`/`serverNIC`.
+- For every check that ends FAIL or ERROR (including preflight connectivity errors), the runner writes a line to stderr as soon as the check completes: `[<VERDICT>] <Check Name> (<check-id>): <reason>`; multi-node failures include the node name. Additional failure findings are appended as hints. This is independent of `--quiet`; the normal terminal summary is still printed at the end (or replayed after TUI exits). When `--output -` is used, report stdout stays clean Markdown/JSON and failure lines go to stderr.
+- `snc clean --reports` / legacy report scanning accepts Markdown reports carrying the marker above and JSON reports with `tool.name=="server-node-checker"`.
+- Node `nics` values accept `IP` or `IP/CIDR`; CIDR is used for same-subnet checks and `cross-device` pair selection. `iperf2` `pairMode` accepts `same-device` (default) and `cross-device`; `baselineMbps` accepts a positive number or per-NIC map. Pair state/report rows carry `clientNIC`/`serverNIC` (with `nic` reflecting the active direction source NIC).

@@ -51,6 +51,8 @@ type Options struct {
 	AskSudo func(nodes []string) (password string, reuseAll bool, err error)
 	// Out receives plain progress lines (non-TUI output); may be nil.
 	Out io.Writer
+	// Err receives live FAIL/ERROR check lines (stderr in the CLI); may be nil.
+	Err io.Writer
 	// LedgerPath records generated remote artifacts so `snc clean --remote`
 	// can remove leftovers; empty disables recording.
 	LedgerPath string
@@ -103,6 +105,7 @@ func Run(ctx context.Context, opts Options) int {
 	// 1. Preflight (SSH auth, sudo, binary distribution, dependencies).
 	if !r.preflight(ctx) {
 		r.finish(ctx, true)
+		r.printFailures("")
 		r.cleanup()
 		return report.ExitCode(r.st.Snapshot())
 	}
@@ -119,6 +122,9 @@ func Run(ctx context.Context, opts Options) int {
 			break
 		}
 		verdict := r.runCheck(ctx, c)
+		if verdict == plugin.Fail || verdict == plugin.Error {
+			r.printFailures(c.Name)
+		}
 		if ctx.Err() != nil {
 			interrupted = true
 			break
@@ -131,6 +137,22 @@ func Run(ctx context.Context, opts Options) int {
 	r.finish(ctx, interrupted)
 	r.cleanup()
 	return report.ExitCode(r.st.Snapshot())
+}
+
+// printFailures writes FAIL/ERROR lines for one check (or every check when
+// name is empty) to the terminal error stream.
+func (r *run) printFailures(name string) {
+	if r.opts.Err == nil {
+		return
+	}
+	for _, ci := range r.st.Snapshot().Checks {
+		if name != "" && ci.ID != name {
+			continue
+		}
+		for _, line := range report.FailureLinesForCheck(ci) {
+			fmt.Fprintln(r.opts.Err, line)
+		}
+	}
 }
 
 func (r *run) log(level, format string, args ...any) {

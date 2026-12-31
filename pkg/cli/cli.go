@@ -16,6 +16,7 @@ import (
 	"github.com/taylor840326/server-node-checker/pkg/app"
 	"github.com/taylor840326/server-node-checker/pkg/node"
 	"github.com/taylor840326/server-node-checker/pkg/pluginrepo"
+	"github.com/taylor840326/server-node-checker/pkg/report"
 	"github.com/taylor840326/server-node-checker/pkg/scenario"
 	"github.com/taylor840326/server-node-checker/pkg/version"
 )
@@ -66,7 +67,7 @@ func NewRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "snc",
 		Short:         "Server Node Checker — stress and health checks for server nodes",
-		Long:          "snc runs scriptable, bounded stress and health checks on server nodes\nand produces a verdict, a terminal console and a JSON report.",
+		Long:          "snc runs scriptable, bounded stress and health checks on server nodes\nand produces a verdict, a terminal console and a Markdown or JSON report.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       version.String(),
@@ -102,9 +103,10 @@ func stdoutTTY() bool { return term.IsTerminal(int(os.Stdout.Fd())) }
 func newCheckCmd(g *globals) *cobra.Command {
 	opts := &app.CheckOptions{}
 	var (
-		durationStr string
-		sshTimeout  string
-		sshPolicy   string
+		durationStr  string
+		sshTimeout   string
+		sshPolicy    string
+		reportFormat string
 	)
 	cmd := &cobra.Command{
 		Use:   "check",
@@ -119,6 +121,9 @@ func newCheckCmd(g *globals) *cobra.Command {
 			}
 			if opts.InstallDeps && !opts.Yes && !opts.DryRun {
 				return &exitError{code: 2, msg: "--install-deps requires --yes"}
+			}
+			if _, err := report.NormalizeFormat(reportFormat); err != nil {
+				return &exitError{code: 2, msg: err.Error()}
 			}
 			if durationStr != "" {
 				d, err := scenario.ParseDuration(durationStr)
@@ -138,6 +143,7 @@ func newCheckCmd(g *globals) *cobra.Command {
 				opts.SSH.Timeout = d
 			}
 			opts.SSH.HostKeyPolicy = sshPolicy
+			opts.ReportFormat = reportFormat
 			opts.Quiet = g.quiet
 			opts.Verbose = g.verbose
 			opts.LogFile = g.logFile
@@ -178,6 +184,7 @@ func newCheckCmd(g *globals) *cobra.Command {
 	f.BoolVar(&opts.FailFast, "fail-fast", false, "stop after the first failed check")
 	f.IntVar(&opts.NodeConcurrency, "node-concurrency", 0, "max nodes stressed concurrently (0 = all)")
 	f.StringVar(&opts.Output, "output", "", "report path, directory, or '-' for stdout")
+	f.StringVar(&reportFormat, "report-format", "markdown", "report format: markdown|json")
 	f.BoolVar(&opts.NoReport, "no-report", false, "do not write a report file")
 	f.BoolVar(&opts.NoTUI, "no-tui", false, "disable the terminal console")
 	f.BoolVar(&opts.Web, "web", false, "serve the read-only web console")
