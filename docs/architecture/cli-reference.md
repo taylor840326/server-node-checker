@@ -373,7 +373,7 @@ snc scenarios show <name> [--scenario-dir <dir>] [--json]
 ## 7. `snc version`
 
 ```
-snc version [--json]
+snc version [--json] [--check] [--upgrade]
 ```
 
 ```text
@@ -384,7 +384,26 @@ snc v0.1.0 (commit 1a2b3c4, built 2026-12-25T17:00:00Z, go1.27.1 linux/amd64)
 { "version": "v0.1.0", "commit": "1a2b3c4", "buildDate": "2026-12-25T17:00:00Z", "goVersion": "go1.27.1", "platform": "linux/amd64" }
 ```
 
-Exit codes: `0` success; `2` internal error.
+- Without flags: print build information (version, commit, build date, Go version, platform).
+- `--json`: machine-readable output; with `--check`/`--upgrade` it includes the build information plus the fields listed below.
+- `--check`: query the GitHub Releases API (`taylor840326/server-node-checker`) immediately, bypassing the cache. Human output prints the current version, `latest release: <tag>` and either `snc is up to date`, or `update available: <latest> (current <current>)`, `upgrade: run 'snc version --upgrade'` and the release URL. JSON adds `latestVersion`, `updateAvailable`, `releaseUrl`, `checkedAt` and `source`.
+- `--upgrade`: check immediately; if a newer release exists, download `snc-linux-<amd64|arm64>` and `SHA256SUMS` for that tag, verify the asset's SHA-256 entry and ELF header, and atomically replace the running executable (temporary file in the same directory, fsync, preserve permissions, rename; no backup file is kept). Success prints `upgraded: <current> -> <latest> (<installPath>)` and reminds you to run `snc version` again; if already current it prints `already up to date (<latest>)`. JSON adds `latestVersion`, `updateAvailable`, `releaseUrl`, `checkedAt`, `source`, `upgraded` (true only when replaced) and `installPath`. Supported on Linux amd64/arm64 only; other platforms/architectures fail with a manual-download hint. If the binary directory is not writable the error suggests `sudo snc version --upgrade`.
+- `--check` and `--upgrade` are mutually exclusive (exit `2`).
+- Automatic update notice: when an interactive command completes and stderr is a terminal, `snc` checks with a 1.5 s network timeout and a 24 h cache, and prints one line to stderr when a newer release exists: `snc: new version <latest> is available (current <current>); upgrade with 'snc version --upgrade' or see <releaseUrl>`. It is skipped for `--quiet`, help/completion invocations, commands whose first argument is a flag, explicit `snc version --check`/`--upgrade`, and when `SNC_NO_UPDATE_CHECK` is set to `1`/`true`/`yes`/`on`. Check failures are silent, never change the exit code, and are cached for 24 h so offline hosts do not wait on every command. The cache file is `$XDG_CACHE_HOME/snc/update-check.json` (otherwise the OS user cache directory, typically `~/.cache/snc/update-check.json` on Linux).
+
+JSON fields with `--check`/`--upgrade`:
+
+| Field | Description |
+| --- | --- |
+| `version`, `commit`, `buildDate`, `goVersion`, `platform` | Current build information |
+| `latestVersion` | Latest GitHub Release tag |
+| `updateAvailable` | `true` when the latest release is newer than the current version |
+| `releaseUrl` | HTML release page URL |
+| `checkedAt` | RFC 3339 timestamp of the successful check (UTC) |
+| `source` | `network` (fresh query) or `cache` (cached result) |
+| `upgraded`, `installPath` | `--upgrade` only: whether the executable was replaced, and its resolved path |
+
+Exit codes: `0` success (including “already up to date”); `1` `--check` failed (network/HTTP/invalid version) or `--upgrade` failed (download/checksum/ELF check/unsupported platform/write permission); `2` flag conflict or internal error.
 
 ## 8. Scenario Repository and Scenario Resolution
 
@@ -538,6 +557,7 @@ Rules:
 | `SNC_SCENARIO_DIR` | check / deps / scenarios | Default scenario search directory (`--scenario-dir` takes precedence) |
 | `SNC_SCENARIO_REPO` | scenarios pull / list --remote | Scenario repository address (default `https://github.com/taylor840326/server-node-scenarios`) |
 | `SNC_WEB_PASSWORD` | check --web | Web Basic Auth password (`--web-password` takes precedence) |
+| `SNC_NO_UPDATE_CHECK` | all (automatic update notice) | Disable automatic release checks when set to `1`/`true`/`yes`/`on` (case-insensitive); explicit `snc version --check`/`--upgrade` still works |
 | `GITHUB_TOKEN` | deps install / scenarios pull / plugins add / plugins update | Optional; access GitHub API / download Release assets and private plugin repositories (rate limits or private repos) |
 | `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` (including lowercase) | deps / scenarios / check --install-deps | Downloads go through the proxy; passed through via `sudo env` when calling remote apt/dnf |
 | `SSH_AUTH_SOCK` | check / deps | Use ssh-agent when no `--ssh-key` is given |
@@ -545,6 +565,7 @@ Rules:
 | `XDG_STATE_HOME` | check / deps / scenarios / clean | Artifact ledger directory; ledger is `$XDG_STATE_HOME/snc/artifacts.json` (`~/.local/state/snc/artifacts.json` when unset) |
 | `XDG_CONFIG_HOME` | plugins / clean | Plugin repository registry `$XDG_CONFIG_HOME/snc/plugins/repos.yaml` (default `~/.config/snc/plugins/repos.yaml`) |
 | `XDG_DATA_HOME` | plugins / deps / check / clean | Plugin catalog, manifest, and binary cache `$XDG_DATA_HOME/snc/plugins/<repo>/...` (default `~/.local/share/snc/plugins/`) |
+| `XDG_CACHE_HOME` | all (update check) | Update-check cache directory; cache file `$XDG_CACHE_HOME/snc/update-check.json` (default OS user cache directory) |
 
 ## 11. Exit Code Summary
 
@@ -554,6 +575,7 @@ Rules:
 | `deps check` | All dependencies satisfied | Any missing / outdated / unsupported platform | Execution error |
 | `deps install` | All satisfied | Partial installation failure | Execution error (including missing `--yes`) |
 | `plugins list` / `scenarios list` / `version` | Success | — | Execution error |
+| `version --check` / `version --upgrade` | Success (including already up to date, or upgraded) | Check or upgrade failed (network, invalid version, download/checksum/permission, unsupported platform) | Flag conflict (`--check` + `--upgrade`) or internal error |
 | `plugins add` / `plugins update` | Success | Repository does not exist / duplicate registration | Usage error (including missing `--yes`), network/download/verification failure, invalid catalog or manifest |
 | `check` with `iperf2` | All enabled checks PASS / all-SKIP has no FAIL/ERROR | Any check FAIL (including any iperf2 pair below threshold) | Configuration error (missing explicit control node, missing NIC address/loopback, <2 nodes, port busy), server/client failure, timeout, interrupted |
 | `plugins remove` | Success | Repository does not exist | Usage/execution error |
@@ -587,6 +609,7 @@ snc clean --tools --remote --config nodes.yaml --yes
 
 # 6) Version
 snc version
+snc version --check
 ```
 
 ## 13. Changes in This Revision (relative to Requirements Analysis v0.1)

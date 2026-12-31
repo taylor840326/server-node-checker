@@ -373,7 +373,7 @@ snc scenarios show <name> [--scenario-dir <dir>] [--json]
 ## 7. `snc version`
 
 ```
-snc version [--json]
+snc version [--json] [--check] [--upgrade]
 ```
 
 ```text
@@ -384,7 +384,26 @@ snc v0.1.0 (commit 1a2b3c4, built 2026-12-25T17:00:00Z, go1.27.1 linux/amd64)
 { "version": "v0.1.0", "commit": "1a2b3c4", "buildDate": "2026-12-25T17:00:00Z", "goVersion": "go1.27.1", "platform": "linux/amd64" }
 ```
 
-退出码：`0` 成功；`2` 内部错误。
+- 不带参数：输出构建信息（版本、提交、构建时间、Go 版本、平台）。
+- `--json`：机器可读输出；与 `--check`/`--upgrade` 一起使用时，在构建信息之外附带下列字段。
+- `--check`：立即查询 GitHub Releases API（`taylor840326/server-node-checker`），绕过缓存。人类可读输出打印当前版本、`latest release: <tag>`，以及 `snc is up to date` 或 `update available: <latest> (current <current>)` 并附 `upgrade: run 'snc version --upgrade'` 与 Release 页面地址。JSON 额外包含 `latestVersion`、`updateAvailable`、`releaseUrl`、`checkedAt`、`source`。
+- `--upgrade`：立即检查；若有更新版本，则下载该 tag 的 `snc-linux-<amd64|arm64>` 与 `SHA256SUMS`，校验资产的 SHA-256 与 ELF 头，然后原子替换当前可执行文件（同目录临时文件、fsync、保留权限、rename；不保留备份）。成功时输出 `upgraded: <current> -> <latest> (<installPath>)` 并提示重新执行 `snc version` 确认；已是最新版本时输出 `already up to date (<latest>)`。JSON 额外包含 `latestVersion`、`updateAvailable`、`releaseUrl`、`checkedAt`、`source`、`upgraded`（仅当确实替换时为 true）与 `installPath`。仅支持 Linux amd64/arm64；其他平台/架构会报错并提示手动下载。二进制所在目录不可写时，错误信息会建议执行 `sudo snc version --upgrade`。
+- `--check` 与 `--upgrade` 互斥（退出码 `2`）。
+- 自动更新提示：交互式命令结束时若 stderr 是终端，`snc` 以 1.5 秒网络超时与 24 小时缓存执行检查，发现新版本时向 stderr 打印一行提示：`snc: new version <latest> is available (current <current>); upgrade with 'snc version --upgrade' or see <releaseUrl>`。使用 `--quiet`、help/completion、首个参数为选项的命令，以及显式执行 `snc version --check`/`--upgrade` 时会跳过；设置 `SNC_NO_UPDATE_CHECK` 为 `1`/`true`/`yes`/`on` 时禁用。检查失败完全静默，不影响退出码，失败结果也缓存 24 小时，避免离线主机每条命令都等待超时。缓存文件为 `$XDG_CACHE_HOME/snc/update-check.json`（未设置时使用系统用户缓存目录，Linux 通常为 `~/.cache/snc/update-check.json`）。
+
+`--check`/`--upgrade` 的 JSON 字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `version`、`commit`、`buildDate`、`goVersion`、`platform` | 当前构建信息 |
+| `latestVersion` | GitHub 最新 Release tag |
+| `updateAvailable` | 最新 Release 比当前版本新时为 `true` |
+| `releaseUrl` | Release 页面地址 |
+| `checkedAt` | 成功检查的 RFC 3339 时间戳（UTC） |
+| `source` | `network`（实时查询）或 `cache`（缓存结果） |
+| `upgraded`、`installPath` | 仅 `--upgrade`：是否已替换可执行文件及其解析后的路径 |
+
+退出码：`0` 成功（含“已是最新”或升级成功）；`1` `--check` 失败（网络/HTTP/版本号非法）或 `--upgrade` 失败（下载/校验和/ELF 检查/平台不支持/写权限）；`2` 参数冲突或内部错误。
 
 ## 8. 场景仓库与场景解析
 
@@ -538,6 +557,7 @@ nodes:
 | `SNC_SCENARIO_DIR` | check / deps / scenarios | 默认场景搜索目录（`--scenario-dir` 优先） |
 | `SNC_SCENARIO_REPO` | scenarios pull / list --remote | 场景仓库地址（默认 `https://github.com/taylor840326/server-node-scenarios`） |
 | `SNC_WEB_PASSWORD` | check --web | Web Basic Auth 密码（`--web-password` 优先） |
+| `SNC_NO_UPDATE_CHECK` | 全部（自动更新提示） | 设为 `1`/`true`/`yes`/`on`（不区分大小写）时禁用自动版本检查；显式 `snc version --check`/`--upgrade` 仍可用 |
 | `GITHUB_TOKEN` | deps install / scenarios pull / plugins add / plugins update | 可选；访问 GitHub API / 下载 Release 资产与私有插件仓库（限流或私有库） |
 | `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`（含小写） | deps / scenarios / check --install-deps | 下载走代理；调用远端 apt/dnf 时通过 `sudo env` 透传 |
 | `SSH_AUTH_SOCK` | check / deps | 无 `--ssh-key` 时使用 ssh-agent |
@@ -545,6 +565,7 @@ nodes:
 | `XDG_STATE_HOME` | check / deps / scenarios / clean | 生成物台账目录；台账为 `$XDG_STATE_HOME/snc/artifacts.json`（未设置时 `~/.local/state/snc/artifacts.json`） |
 | `XDG_CONFIG_HOME` | plugins / clean | 插件仓库注册表 `$XDG_CONFIG_HOME/snc/plugins/repos.yaml`（默认 `~/.config/snc/plugins/repos.yaml`） |
 | `XDG_DATA_HOME` | plugins / deps / check / clean | 插件 catalog、manifest 与二进制缓存 `$XDG_DATA_HOME/snc/plugins/<repo>/...`（默认 `~/.local/share/snc/plugins/`） |
+| `XDG_CACHE_HOME` | 全部（版本更新检查） | 更新检查缓存目录；缓存文件 `$XDG_CACHE_HOME/snc/update-check.json`（默认系统用户缓存目录） |
 
 ## 11. 退出码汇总
 
@@ -554,6 +575,7 @@ nodes:
 | `deps check` | 依赖全部满足 | 存在缺失 / 过旧 / 平台不支持 | 执行异常 |
 | `deps install` | 全部满足 | 部分安装失败 | 执行异常（含缺 `--yes`） |
 | `plugins list` / `scenarios list` / `version` | 成功 | — | 执行异常 |
+| `version --check` / `version --upgrade` | 成功（含已是最新或升级成功） | 检查或升级失败（网络、版本号非法、下载/校验和/权限、平台不支持） | 参数冲突（`--check` + `--upgrade`）或内部错误 |
 | `plugins add` / `plugins update` | 成功 | 仓库不存在 / 重复登记 | 用法错误（含缺 `--yes`）、网络/下载/校验失败、catalog 或 manifest 非法 |
 | `check` 且启用 `iperf2` | 所有启用检查项 PASS / 全 SKIP 且无 FAIL/ERROR | 任一检查项 FAIL（含任一 iperf2 配对低于阈值） | 配置错误（缺显式控制节点、缺 NIC 地址/回环、节点 <2、端口占用）、服务端/客户端失败、超时、被中断 |
 | `plugins remove` | 成功 | 仓库不存在 | 用法/执行异常 |
@@ -587,6 +609,7 @@ snc clean --tools --remote --config nodes.yaml --yes
 
 # 6) 版本
 snc version
+snc version --check
 ```
 
 ## 13. 本次变更点（相对需求分析 v0.1）

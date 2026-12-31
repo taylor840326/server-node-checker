@@ -11,8 +11,9 @@ English | [简体中文](README.zh-CN.md)
 - Plugin repository (public): <https://github.com/taylor840326/server-node-checker-plugins> (`connectivity`, `cpu`, `memory`, `example`, `iperf2`, plus v0.5.1 `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`, `sysdisk`/`datadisk`, `host-baseline`, `dmi`, `nic-link`, `ipmi` sources + `plugins-v*` Release plugin binaries)
 - Scenario repository (public): <https://github.com/taylor840326/server-node-scenarios> (`example` 1.0.2 and v0.5.1 `amd-epyc` 1.0.0)
 - Module path: `github.com/taylor840326/server-node-checker`, license Apache-2.0 ([LICENSE](LICENSE))
-- Current status: **G0–G5 complete, v0.6.0 released** ([Release v0.6.0](https://github.com/taylor840326/server-node-checker/releases/tag/v0.6.0)): v0.6.0 makes Markdown the default report format (`--report-format markdown|json`), prints per-check FAIL/ERROR reasons to stderr (replayed after TUI exit), and extends `iperf2` with bond/VLAN/veth NIC names, per-NIC `baselineMbps` overrides and `pairMode` (`same-device` default, `cross-device` for different-NIC/different-subnet pairs); plugin release `plugins-v0.1.5`. v0.5.1 extends the plugin result protocol with `Data.Findings` (external plugins can report their own findings and SKIP verdicts; no TUI/Web changes) and is accompanied by plugin release `plugins-v0.1.4` (10 new AMD-EPYC, storage, host, DMI, NIC-link and IPMI plugins) and scenario release `v1.1.0` (`amd-epyc` 1.0.0). History: v0.1.0 delivered the framework + CPU/memory checks + the Example scenario; v0.2.0 added the `snc clean` cleanup command; v0.2.1 fixed remote cleanup in-use detection and the command output stream race; v0.3.0 split plugins into an independent repository and added the external plugin protocol v1, `snc plugins add/update/remove/list`, and plugin repository management; v0.4.0 moved the external tool manifest `manifest.json` and the `tools-stress-ng-*` Release into the plugin repository, with `snc deps` resolving tool specs from plugin repositories and expanded path/version probe fields; v0.5.0 adds the Ethernet `iperf2` full-mesh throughput check (all node pairs, control node included, forward + `-R`, `ethtool` negotiated-speed baseline, 90% threshold, multi-NIC, runner-scheduled serial pairs) in a new `iperf2` plugin with `iperf >= 2.1.0`/`ethtool` dependencies, configurable NIC addresses in `nodes.yaml`, Web/TUI pair result tables, and the `example` scenario 1.0.2 with `iperf2` disabled by default (system disk/data disk/RDMA checks remain planned for v2)
+- Current status: **G0–G5 complete, v0.6.1 released** ([Release v0.6.1](https://github.com/taylor840326/server-node-checker/releases/tag/v0.6.1)): v0.6.1 adds release update checks and self-upgrade (`snc version --check` / `snc version --upgrade`, one-line automatic notices, 24-hour check cache, Linux amd64/arm64), and each plugin now ships English/Chinese READMEs plus a bilingual Agent Skill (`skills/<name>/SKILL.md`). v0.6.0 made Markdown the default report format (`--report-format markdown|json`), printed per-check FAIL/ERROR reasons to stderr (replayed after TUI exit), and extended `iperf2` with bond/VLAN/veth NIC names, per-NIC `baselineMbps` overrides and `pairMode` (`same-device` default, `cross-device` for different-NIC/different-subnet pairs); plugin release `plugins-v0.1.5`. v0.5.1 extends the plugin result protocol with `Data.Findings` (external plugins can report their own findings and SKIP verdicts; no TUI/Web changes) and is accompanied by plugin release `plugins-v0.1.4` (10 new AMD-EPYC, storage, host, DMI, NIC-link and IPMI plugins) and scenario release `v1.1.0` (`amd-epyc` 1.0.0). History: v0.1.0 delivered the framework + CPU/memory checks + the Example scenario; v0.2.0 added the `snc clean` cleanup command; v0.2.1 fixed remote cleanup in-use detection and the command output stream race; v0.3.0 split plugins into an independent repository and added the external plugin protocol v1, `snc plugins add/update/remove/list`, and plugin repository management; v0.4.0 moved the external tool manifest `manifest.json` and the `tools-stress-ng-*` Release into the plugin repository, with `snc deps` resolving tool specs from plugin repositories and expanded path/version probe fields; v0.5.0 adds the Ethernet `iperf2` full-mesh throughput check (all node pairs, control node included, forward + `-R`, `ethtool` negotiated-speed baseline, 90% threshold, multi-NIC, runner-scheduled serial pairs) in a new `iperf2` plugin with `iperf >= 2.1.0`/`ethtool` dependencies, configurable NIC addresses in `nodes.yaml`, Web/TUI pair result tables, and the `example` scenario 1.0.2 with `iperf2` disabled by default (system disk/data disk/RDMA checks remain planned for v2)
   - v0.6.0: `snc check` reports default to Markdown (`.md`) and support `--report-format markdown|json`; per-check FAIL/ERROR reasons are printed to stderr (and replayed after TUI exit); the `iperf2` plugin accepts bond/VLAN/veth-style NIC names (`bond0`, `eth0.3100`, `eth0@if7`), supports per-NIC `baselineMbps` overrides, and adds `pairMode` (`same-device` default, or `cross-device` for different-NIC/different-subnet pairs).
+- Plugin documentation: every plugin in `server-node-checker-plugins` has `plugins/<name>/README.md` (English) and `plugins/<name>/README.zh-CN.md` covering purpose, checks/verdicts, dependencies, options and usage examples, plus a bilingual Agent Skill at `skills/<name>/SKILL.md`.
 
 ## Why use it
 
@@ -42,18 +43,20 @@ English | [简体中文](README.zh-CN.md)
 Download static binaries (Linux) from GitHub Releases:
 
 ```bash
-curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.5.1/snc-linux-amd64
+curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.6.1/snc-linux-amd64
 # or snc-linux-arm64
 chmod +x snc-linux-amd64
 sudo mv snc-linux-amd64 /usr/local/bin/snc
 snc version
+snc version --check     # ask GitHub Releases whether a newer version exists
+snc version --upgrade   # download, verify SHA-256 and replace the current binary (Linux amd64/arm64)
 ```
 
 Build from source (Go ≥ 1.24):
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.5.1" \
+  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.6.1" \
   -o snc ./cmd/snc
 ```
 

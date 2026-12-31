@@ -2,10 +2,12 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
@@ -18,6 +20,7 @@ import (
 	"github.com/taylor840326/server-node-checker/pkg/pluginrepo"
 	"github.com/taylor840326/server-node-checker/pkg/report"
 	"github.com/taylor840326/server-node-checker/pkg/scenario"
+	"github.com/taylor840326/server-node-checker/pkg/updatecheck"
 	"github.com/taylor840326/server-node-checker/pkg/version"
 )
 
@@ -41,10 +44,41 @@ type globals struct {
 	logFile string
 }
 
+const annotationUpdateChecked = "snc.update-checked"
+
+// checkForUpdate is a variable so tests can stub the network call.
+var checkForUpdate = updatecheck.Check
+
+// upgradeToLatest is a variable so tests can stub the upgrade call.
+var upgradeToLatest = updatecheck.Upgrade
+
+// stderrIsTerminal is a variable so tests can simulate an interactive stderr.
+var stderrIsTerminal = func() bool { return term.IsTerminal(int(os.Stderr.Fd())) }
+
+// versionCheckOutput is the JSON form of `snc version --check|--upgrade`.
+type versionCheckOutput struct {
+	version.Info
+	LatestVersion   string `json:"latestVersion"`
+	UpdateAvailable bool   `json:"updateAvailable"`
+	Upgraded        bool   `json:"upgraded,omitempty"`
+	InstallPath     string `json:"installPath,omitempty"`
+	ReleaseURL      string `json:"releaseUrl,omitempty"`
+	CheckedAt       string `json:"checkedAt,omitempty"`
+	Source          string `json:"source,omitempty"`
+}
+
 // Execute runs the CLI and returns the process exit code.
 func Execute() int {
 	root := NewRootCmd()
 	err := root.Execute()
+	code := exitCode(err)
+	if code != 2 {
+		maybeNotifyUpdate(root)
+	}
+	return code
+}
+
+func exitCode(err error) int {
 	if err == nil {
 		return 0
 	}
@@ -61,6 +95,52 @@ func Execute() int {
 	return 2
 }
 
+// maybeNotifyUpdate prints a one-line notice to stderr when an interactive
+// command finishes and a newer GitHub Release exists. Failures are silent and
+// never affect the command's exit code.
+func maybeNotifyUpdate(root *cobra.Command) {
+	if root.Annotations[annotationUpdateChecked] == "true" {
+		return
+	}
+	if updatecheck.Disabled() || !stderrIsTerminal() {
+		return
+	}
+	if q, err := root.PersistentFlags().GetBool("quiet"); err == nil && q {
+		return
+	}
+	if !autoNoticeRequested(os.Args) {
+		return
+	}
+	res, err := checkForUpdate(context.Background(), version.Version, false)
+	if err != nil || !res.UpdateAvailable {
+		return
+	}
+	if msg := updatecheck.Notice(res); msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+	}
+}
+
+// autoNoticeRequested reports whether args look like an actual command (not
+// help, shell completion or a bare root flag such as --version).
+func autoNoticeRequested(args []string) bool {
+	if len(args) < 2 {
+		return false
+	}
+	if strings.HasPrefix(args[1], "-") {
+		return false
+	}
+	switch args[1] {
+	case "help", "completion", "__complete", "__completeNoDesc":
+		return false
+	}
+	for _, a := range args[1:] {
+		if a == "-h" || a == "--help" {
+			return false
+		}
+	}
+	return true
+}
+
 // NewRootCmd builds the root command.
 func NewRootCmd() *cobra.Command {
 	g := &globals{}
@@ -70,6 +150,7 @@ func NewRootCmd() *cobra.Command {
 		Long:          "snc runs scriptable, bounded stress and health checks on server nodes\nand produces a verdict, a terminal console and a Markdown or JSON report.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		Annotations:   map[string]string{},
 		Version:       version.String(),
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if g.verbose && g.quiet {
@@ -491,12 +572,75 @@ func newScenariosCmd(g *globals) *cobra.Command {
 }
 
 func newVersionCmd() *cobra.Command {
-	var asJSON bool
+	var asJSON, check, upgrade bool
 	cmd := &cobra.Command{
 		Use:   "version",
-		Short: "Print version information",
+		Short: "Print version information, check for, or upgrade to the latest release",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if check && upgrade {
+				return &exitError{code: 2, msg: "--check and --upgrade are mutually exclusive"}
+			}
+			if check || upgrade {
+				cmd.Root().Annotations[annotationUpdateChecked] = "true"
+				ctx := cmd.Context()
+				if ctx == nil {
+					ctx = context.Background()
+				}
+				if upgrade {
+					up, err := upgradeToLatest(ctx, version.Version)
+					if err != nil {
+						return &exitError{code: 1, msg: err.Error()}
+					}
+					if asJSON {
+						return printVersionJSON(versionCheckOutput{
+							Info:            version.Get(),
+							LatestVersion:   up.LatestVersion,
+							UpdateAvailable: up.UpdateAvailable,
+							Upgraded:        up.Upgraded,
+							InstallPath:     up.InstallPath,
+							ReleaseURL:      up.ReleaseURL,
+							CheckedAt:       up.CheckedAt,
+							Source:          up.Source,
+						})
+					}
+					fmt.Println(version.String())
+					fmt.Printf("latest release: %s\n", up.LatestVersion)
+					if up.Upgraded {
+						fmt.Printf("upgraded: %s -> %s (%s)\n", up.CurrentVersion, up.LatestVersion, up.InstallPath)
+						fmt.Println("run 'snc version' again to verify the new binary")
+					} else {
+						fmt.Printf("already up to date (%s)\n", up.LatestVersion)
+					}
+					return nil
+				}
+				res, err := checkForUpdate(ctx, version.Version, true)
+				if err != nil {
+					return &exitError{code: 1, msg: err.Error()}
+				}
+				if asJSON {
+					return printVersionJSON(versionCheckOutput{
+						Info:            version.Get(),
+						LatestVersion:   res.LatestVersion,
+						UpdateAvailable: res.UpdateAvailable,
+						ReleaseURL:      res.ReleaseURL,
+						CheckedAt:       res.CheckedAt,
+						Source:          res.Source,
+					})
+				}
+				fmt.Println(version.String())
+				fmt.Printf("latest release: %s\n", res.LatestVersion)
+				if res.UpdateAvailable {
+					fmt.Printf("update available: %s (current %s)\n", res.LatestVersion, res.CurrentVersion)
+					fmt.Println("upgrade: run 'snc version --upgrade'")
+					if res.ReleaseURL != "" {
+						fmt.Printf("release: %s\n", res.ReleaseURL)
+					}
+				} else {
+					fmt.Println("snc is up to date")
+				}
+				return nil
+			}
 			if asJSON {
 				data, err := json.MarshalIndent(version.Get(), "", "  ")
 				if err != nil {
@@ -510,7 +654,18 @@ func newVersionCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "machine-readable JSON output")
+	cmd.Flags().BoolVar(&check, "check", false, "check GitHub Releases for a newer version")
+	cmd.Flags().BoolVar(&upgrade, "upgrade", false, "download, verify and replace the current binary with the latest release")
 	return cmd
+}
+
+func printVersionJSON(out versionCheckOutput) error {
+	data, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return &exitError{code: 2, msg: err.Error()}
+	}
+	fmt.Println(string(data))
+	return nil
 }
 
 // keep node import used even if flags evolve
