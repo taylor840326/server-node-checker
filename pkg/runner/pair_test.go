@@ -108,13 +108,19 @@ func newPairRun(t *testing.T, speed string) (*run, *fakePairPlugin, *scenario.Sc
 			Profiles:       map[string]scenario.ProfileDef{"fast": {DefaultDuration: "2s"}},
 			Checks: []scenario.CheckSpec{{
 				Name: "iperf2", Plugin: "pairprobe",
-				Options: map[string]any{"nic": "eth0", "port": 5001, "streams": 32, "thresholdPercent": 90},
+				Options: map[string]any{
+					"nics": map[string]any{
+						"ctl": map[string]any{"eth0": "10.0.0.1"},
+						"w1":  map[string]any{"eth0": "10.0.0.2"},
+					},
+					"port": 5001, "streams": 32, "thresholdPercent": 90,
+				},
 			}},
 		},
 	}
 	nodes := []node.Node{
-		{Name: "ctl", Address: "10.0.0.1", Role: node.RoleControl, Nics: map[string]string{"eth0": "10.0.0.1"}},
-		{Name: "w1", Address: "10.0.0.2", Role: node.RoleWorker, User: "root", Port: 22, Nics: map[string]string{"eth0": "10.0.0.2"}},
+		{Name: "ctl", Address: "10.0.0.1", Role: node.RoleControl},
+		{Name: "w1", Address: "10.0.0.2", Role: node.RoleWorker, User: "root", Port: 22},
 	}
 	p := &fakePairPlugin{Base: plugin.Base{Desc: pairDescriptor()}}
 	crit := criteria.Criteria{APIVersion: "snc/v1", Kind: "Criteria", Spec: criteria.CriteriaSpec{Checks: map[string]criteria.CheckCriteria{}}}

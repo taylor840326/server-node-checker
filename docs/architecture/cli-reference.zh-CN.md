@@ -68,7 +68,7 @@ snc check --scenario <name> [--config nodes.yaml] [--criteria custom.yaml] [flag
 | `--scenario-dir <dir>` | 见 §8 | 场景搜索目录（优先级最高） |
 | `--profile <fast\|durable>` | 场景 `defaultProfile`（`fast`） | 档位；fast 默认 1h、durable 默认 24h（时长可在场景中配置并覆盖）。未知档位报错并列出可用档位 |
 | `--duration <dur>` | 档位默认值 | 覆盖**所有启用检查项**的时长（如 `30m`、`2h`），范围 `1m` ~ `168h`。**时长统一只用本参数**：不提供 `--cpu-duration`/`--memory-duration` 等按项参数，也不支持按项覆盖时长。对 `iperf2`，这是**每个方向**的时长（`iperf -t`） |
-| `--check-param <check>.<key>=<value>` | 无 | 可重复。仅用于**非时长**参数，如 `--check-param memory.target_percent=85`、`--check-param memory.workers=8`（`<check>.duration` 被拒绝并提示改用 `--duration`）。v1.4 起，`<check>.enabled=true|false` 可在过滤前开关场景检查项（如 `--check-param iperf2.enabled=true` 启用默认禁用的 iperf2；布尔值非法或检查项未知则报错退出 2） |
+| `--check-param <check>.<key>=<value>` | 无 | 可重复。仅用于**非时长**参数，如 `--check-param memory.target_percent=85`、`--check-param memory.workers=8`（`<check>.duration` 被拒绝并提示改用 `--duration`）。v1.4 起，`<check>.enabled=true|false` 可在过滤前开关场景检查项（如 `--check-param iperf2.enabled=true` 启用默认禁用的 iperf2；布尔值非法或检查项未知则报错退出 2）。v0.7.0 起，以 `{` 或 `[` 开头的值按 JSON（对象或数组）解析并作为结构化数据传给插件参数；JSON 非法则退出 2 |
 | `--config <nodes.yaml>` | 无 | 节点清单与 SSH 默认配置（格式见 §9）；**节点清单只能通过本参数提供**（已去掉 `-N`） |
 | `--criteria <file>` | 无 | 用户评判规则 YAML（最高优先级，覆盖场景规则）；可重复，后者覆盖前者 |
 | `--skip-check <name>` ♦ | 无 | 跳过指定检查（按场景中的检查 `name`），可重复 |
@@ -152,7 +152,7 @@ snc check --scenario example --config nodes.yaml --dry-run
 # 直接使用场景文件路径
 snc check --scenario ./server-node-scenarios/scenarios/example/scenario.yaml --config nodes.yaml --yes
 
-# 启用 iperf2 全互连检查（需显式控制节点 + nodes[].nics；每方向时长来自 --duration）
+# 启用 iperf2 全互连检查（需显式控制节点 + options.nics.<node>.<nic>；每方向时长来自 --duration）
 snc check --scenario example --config nodes.yaml --only-check iperf2 \
   --check-param iperf2.enabled=true --duration 1m --yes
 ```
@@ -491,7 +491,9 @@ spec:
         fast:    { duration: 1m }
         durable: { duration: 5m }
       options:
-        nic: eth0
+        nics:                     # 节点 -> NIC -> 地址（必填）
+          node-a: { eth0: 10.0.0.11, eth1: 10.1.0.11 }
+          node-b: { eth0: 10.0.0.12, eth1: 10.1.0.12 }
         port: 5001
         streams: 32
         thresholdPercent: 90
@@ -840,7 +842,7 @@ snc clean --yes --plugins
 
 ### 18.1 检查项、选项与场景
 
-场景通过检查名与插件名 `iperf2` 引用该插件。Catalog 条目声明 `pairwise: true`。
+场景通过检查名与插件名 `iperf2` 引用该插件。Catalog 条目声明 `pairwise: true`。**v0.7.0 破坏性变更**：网卡地址只在 `options.nics` 中按 `{<node>: {<nic>: <IP 或 IP/CIDR>}}` 配置；`nodes.yaml` 的 `nics`、`options.nic`、列表/字符串形式的 `options.nics` 均被拒绝。
 
 ```yaml
 - name: iperf2
@@ -850,7 +852,9 @@ snc clean --yes --plugins
     fast:    { duration: 1m }
     durable: { duration: 5m }
   options:
-    nic: eth0                    # 默认；或 nics: [eth0, eth1]（二者互斥）
+    nics:                        # 必填：节点 -> NIC -> 地址（IP 或 IP/CIDR）
+      node-a: { eth0: 10.0.0.11, eth1: 10.1.0.11 }
+      node-b: { eth0: 10.0.0.12, eth1: 10.1.0.12 }
     pairMode: same-device        # 默认；cross-device 表示跨设备跨网段配对
     baselineMbps: 25000          # 可选基线覆盖（单个数值或按 NIC 映射）；默认：发起端 ethtool Speed
     port: 5001                   # 默认 TCP 端口
@@ -861,8 +865,8 @@ snc clean --yes --plugins
 
 | 选项 | 默认 | 说明 |
 | --- | --- | --- |
-| `nic` | `eth0`（`same-device`）；`cross-device` 未指定时为全部已配置 NIC | 单个被测 NIC 名称；支持 bond（`bond0`）、VLAN（`eth0.3100`）以及 veth 风格（`eth0@if7`）名称 |
-| `nics` | — | NIC 名称列表；与 `nic` 互斥；空/重复名称报错；`same-device` 对每个 NIC 依次做全互连串行测试；`cross-device` 将候选限制在该列表 |
+| `nics` | —（必填） | 映射 `{<节点>: {<NIC>: <地址>}}`；节点名必须与 `nodes.yaml` 一致（含显式控制节点），每个节点至少配置一个 NIC；地址接受 IP 或 IP/CIDR（纯 IP 默认 IPv4 `/24`、IPv6 `/64`）；NIC 名支持 bond、VLAN 与 veth 形式。`same-device` 取已配置 NIC 名的并集并要求每个节点都有每个 NIC 的地址；`cross-device` 使用各节点已配置的 NIC。空名称/空地址、非字符串值、未知/缺失节点、非法 IP/CIDR 与回环地址均报错 |
+| `nic` | — | **v0.7.0 起废弃并被拒绝**（错误提示改用 `options.nics.<node>.<nic>`） |
 | `pairMode` | `same-device` | `same-device`：两节点必须配置相同 NIC 名且同网段；`cross-device`：只测客户端 NIC 名与服务端 NIC 名不同**且**网段不同的配对（CIDR 判定；不带前缀的 IP 按 IPv4 `/24`、IPv6 `/64` 处理） |
 | `baselineMbps` | 发起端 `ethtool` Speed | 可选正数 Mbps 基线覆盖：单个数值用于所有配对，或映射 `{<nic>: <mbps>}`；显式 `PairTest.BaselineMbps` 优先级最高 |
 | `port` | `5001` | iperf TCP 端口（1–65535）；端口占用/服务端启动失败为 ERROR |
@@ -876,7 +880,7 @@ snc clean --yes --plugins
 
 - 所有节点（含控制节点）均参与。节点顺序即 `nodes.yaml` 中的顺序。测试**全局串行**，一次一个方向。`same-device` 模式（默认）下按每个被测 NIC 对所有 `i < j` 配对，每对先测正向（`i` 客户端 → `j` 服务端）再测反向（`-R`）；`cross-device` 模式下候选为客户节点 `i`、服务节点 `j` 以及客户端 NIC ≠ 服务端 NIC 且网段不同的 NIC 组合，只为这些组合生成正反方向测试。每个测试记录客户端 NIC 与服务端 NIC（`clientNIC`/`serverNIC`）。
 - runner 集中编排（方案 B）：在**所有节点并行**启动 `iperf -i1 -s` 服务端（插件 `server` 操作在监听后报告 `ready`）；通过插件 `client` 操作运行每个客户端（`iperf -c <serverAddress> -B <clientAddress> -i 1 -t <duration> -P <streams> -p <port> -f m`，反向加 `-R`）；收集 SUM 带宽；结束时停止全部服务端（出错/中断时同样停止）。服务端在整个检查期间保持存活。
-- 打流前的校验错误（退出 2 / 检查项 ERROR）：节点少于 2 个；缺少显式 `role: control` 节点或其地址为回环（自动加入的 `127.0.0.1`）；节点缺少 `nics.<nic>`；NIC 地址为回环；IP/CIDR 非法；NIC 重复；同时设置 `nic` 和 `nics`；`same-device` 下某个被测 NIC 在任一节点缺失或网段不一致；`cross-device` 下不存在不同 NIC/不同网段配对，或显式选择的 NIC 在所有节点都缺失；端口/流数/阈值/模式/`pairMode`/`baselineMbps` 非法；端口占用/服务端启动失败。
+- 打流前的校验错误（退出 2 / 检查项 ERROR）：节点少于 2 个；缺少显式 `role: control` 节点或其地址为回环（自动加入的 `127.0.0.1`）；`nodes.yaml` 含 `nics`（提示迁移）；缺少 `options.nics`；存在 `options.nic`；`options.nics` 为列表/字符串；`options.nics` 含未知或缺失节点；节点/NIC 值不是映射；节点映射为空、NIC 名为空或地址为空；地址不是字符串；地址为回环或非法 IP/CIDR；`same-device` 下某已配置 NIC 在任一节点缺失或网段不一致；`cross-device` 下不存在不同 NIC/不同网段配对；端口/流数/阈值/模式/`pairMode`/`baselineMbps` 非法；端口占用/服务端启动失败。
 - 进度：NIC → 节点对 → 方向（`done/total`），显示当前命令与发起端基线；检查超时 = `有向测试数 × 每方向时长 + 启动/清理缓冲（每 NIC 约 3 分钟）`。
 
 ### 18.3 基线、结论、指标与报告
@@ -885,31 +889,38 @@ snc clean --yes --plugins
 - 每方向结论：利用率 >= thresholdPercent（恰好相等通过）为 PASS；低于则 FAIL（继续跑完其余测试；低带宽配对会报告供复测）；`ethtool` Speed 缺失/非法/`Unknown!` 时为 SKIP（不打流，备注 `retest required`）；命令/超时/服务端失败或结果非法为 ERROR。
 - 检查项结论：存在 ERROR 则 ERROR；否则存在 FAIL 则 FAIL；否则存在 SKIP 则 SKIP；否则 PASS。全 SKIP 的检查项本身不会使进程以非零退出（无 FAIL/ERROR）。
 - 指标：`pairs_total`、`pairs_passed`、`pairs_failed`、`pairs_skipped`、`pairs_error`；findings：`iperf2_pair`，expected 为 `>= <threshold>% of negotiated link speed`。
-- 状态/报告字段：`checks[].thresholdPercent`、`checks[].nics`、`nodes[].nics` 与 `checks[].pairs[]`（`index`、`nic`、`clientNIC`、`serverNIC`、`from`、`to`、`reverse`、`client`、`server`、`state`、`sumMbps`、`baselineMbps`、`utilizationPercent`、`verdict`、`note`、`command`）。行排序为 ERROR → FAIL → WARN → SKIP → PASS（失败/低带宽优先）；节点结论反映参与健康度（已完成参与的节点即使某个配对失败仍为 PASS）。
-- Web/TUI：检查表显示 `Network Throughput` / `iperf2`；详情卡片显示阈值、NIC、配对、完成情况与结果表；TUI 显示 `IPERF2 RESULTS` 以及当前命令/基线；多 NIC 地址显示在节点卡片中。
+- 状态/报告字段：`checks[].thresholdPercent`、`checks[].nics`（计划测试的 NIC 名）与 `checks[].pairs[]`（`index`、`nic`、`clientNIC`、`serverNIC`、`from`、`to`、`reverse`、`client`、`server`、`state`、`sumMbps`、`baselineMbps`、`utilizationPercent`、`verdict`、`note`、`command`）。`nodes[].nics` 仅为向后兼容保留在 schema 中，v0.7.0 起始终为空。行排序为 ERROR → FAIL → WARN → SKIP → PASS（失败/低带宽优先）；节点结论反映参与健康度（已完成参与的节点即使某个配对失败仍为 PASS）。
+- Web/TUI/Markdown：检查表显示 `Network Throughput` / `iperf2`；详情卡片显示阈值、NIC、配对、完成情况与结果表；TUI 显示 `IPERF2 RESULTS` 以及当前命令/基线。节点卡片不再显示 NIC 行（Web/TUI 隐藏该行，Markdown 节点 NIC 字段为 `-`）；每对 NIC 明细仍保留在结果表中。
 
 ### 18.4 依赖与版本
 
 - 工具：`iperf >= 2.1.0`（`-R`/`--reverse` 需要）与 `ethtool`；声明于`插件仓库 manifest.json`（apt/dnf 包名、`--version` 探测模式）；`snc deps check|install` 从所属插件仓库解析它们。
-- 插件：`server-node-checker-plugins` 中的 `iperf2` 1.0.0，发布在 `plugins-v0.1.3`（双架构二进制、固定 catalog sha256）。场景：`example` 1.0.2（要求 snc `v0.5.0`），发布在 `server-node-scenarios` `v1.0.1`。主二进制：`v0.5.0`。
+- 插件：`server-node-checker-plugins` 中的 `iperf2` 2.0.0，发布在 `plugins-v0.1.10`（双架构二进制、固定 catalog sha256）。场景：`example` 1.0.3（要求 snc `v0.7.0`），发布在 `server-node-scenarios` `v1.2.0`。主二进制：`v0.7.0`。
 
 ### 18.5 示例
 
 ```yaml
-# nodes.yaml（iperf2 必须显式配置控制节点与可达 NIC 地址）
+# nodes.yaml（iperf2 必须显式配置可达控制节点；不要在此写 nics）
 apiVersion: snc/v1
 kind: NodeConfig
 nodes:
   - name: snc-01
     address: 10.24.8.11
     role: control
-    nics: { eth0: 10.24.8.11, eth1: 10.25.8.11 }
   - name: snc-02
     address: 10.24.8.12
-    nics: { eth0: 10.24.8.12, eth1: 10.25.8.12 }
   - name: snc-03
     address: 10.24.8.13
-    nics: { eth0: 10.24.8.13, eth1: 10.25.8.13 }
+```
+
+NIC 地址写在场景参数（或 `--check-param` 的 JSON 值）中：
+
+```yaml
+options:
+  nics:
+    snc-01: { eth0: 10.24.8.11, eth1: 10.25.8.11 }
+    snc-02: { eth0: 10.24.8.12, eth1: 10.25.8.12 }
+    snc-03: { eth0: 10.24.8.13, eth1: 10.25.8.13 }
 ```
 
 ```bash
@@ -917,12 +928,13 @@ nodes:
 snc deps check --scenario example --config nodes.yaml
 snc deps install --scenario example --config nodes.yaml --yes
 
-# 以双 NIC、每方向 1m 运行默认禁用的 iperf2 检查
+# 以双 NIC、每方向 1m 运行 iperf2，并用 JSON 从命令行覆盖地址
 snc check --scenario example --config nodes.yaml --only-check iperf2 \
-  --check-param iperf2.enabled=true --check-param iperf2.nics=eth0,eth1 \
+  --check-param iperf2.enabled=true \
+  --check-param 'iperf2.nics={"snc-01":{"eth0":"10.24.8.11","eth1":"10.25.8.11"},"snc-02":{"eth0":"10.24.8.12","eth1":"10.25.8.12"},"snc-03":{"eth0":"10.24.8.13","eth1":"10.25.8.13"}}' \
   --duration 1m --yes
 
-# 跨设备跨网段模式（nodes.yaml 中各节点配置不同 NIC 名/网段）
+# 跨设备跨网段模式（各节点的 options.nics 列出其 NIC 名/地址）
 snc check --scenario example --config nodes.yaml --only-check iperf2 \
   --check-param iperf2.enabled=true --check-param iperf2.pairMode=cross-device \
   --duration 1m --yes
@@ -944,7 +956,7 @@ snc check --scenario example --config nodes.yaml --only-check iperf2 \
 - Markdown 报告以 `<!-- snc-report schema=1 run=<runId> -->` 开头，随后是 `# snc Inspection Report`，包含 Overview、Summary、Nodes、Checks（方法/时长/指标/findings/evidence，以及存在时的配对表）和运行日志。JSON schema 除配对行可新增 `clientNIC`/`serverNIC` 外保持不变。
 - 任一检查项以 FAIL 或 ERROR 结束时（含预检 connectivity 错误），runner 在该检查完成后立即向 stderr 写入 `[<VERDICT>] <检查名> (<check-id>): <原因>`（多节点包含节点名），并附带其他失败 finding 提示。该行为独立于 `--quiet`；常规终端摘要仍会在结束时输出（TUI 退出后补打一次）。`--output -` 时 stdout 保持纯净的 Markdown/JSON，失败行写到 stderr。
 - `snc clean --reports` 与旧报告扫描接受带上述 marker 的 Markdown 报告，也继续接受 `tool.name=="server-node-checker"` 的 JSON 报告。
-- 节点 `nics` 值接受 `IP` 或 `IP/CIDR`；CIDR 用于同网段判断与 `cross-device` 配对选择。`iperf2` 的 `pairMode` 接受 `same-device`（默认）与 `cross-device`；`baselineMbps` 接受正数或按 NIC 映射。配对状态/报告行携带 `clientNIC`/`serverNIC`（`nic` 表示当前方向源 NIC）。
+- v0.7.0：网卡地址不再从 `nodes.yaml` 读取；`options.nics.<node>.<nic>` 值接受 `IP` 或 `IP/CIDR`，CIDR 用于同网段判断与 `cross-device` 配对选择。`iperf2` 的 `pairMode` 接受 `same-device`（默认）与 `cross-device`；`baselineMbps` 接受正数或按 NIC 映射。配对状态/报告行携带 `clientNIC`/`serverNIC`（`nic` 表示当前方向源 NIC）；旧报告中的节点 `nics` 字段仍可读取并渲染为 `-`。
 
 
 ## 21. 跨节点一致性规则（v0.6.2，仅协议扩展）

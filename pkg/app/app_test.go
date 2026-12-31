@@ -83,14 +83,23 @@ func TestParseCheckParams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := ParseCheckParams([]string{"cpu.workers=8", "cpu.method=vm", "cpu.ratio=0.5"}, sc)
+	out, err := ParseCheckParams([]string{"cpu.workers=8", "cpu.method=vm", "cpu.ratio=0.5", `cpu.labels={"rack":"a1","zone":2}`, `cpu.list=[1,"x",true]`}, sc)
 	if err != nil {
 		t.Fatalf("unexpected: %v", err)
 	}
 	if out["cpu"]["workers"] != int64(8) || out["cpu"]["method"] != "vm" || out["cpu"]["ratio"] != 0.5 {
 		t.Errorf("parsed = %#v", out)
 	}
+	labels, ok := out["cpu"]["labels"].(map[string]any)
+	if !ok || labels["rack"] != "a1" || labels["zone"] != float64(2) {
+		t.Errorf("labels = %#v", out["cpu"]["labels"])
+	}
+	list, ok := out["cpu"]["list"].([]any)
+	if !ok || len(list) != 3 || list[0] != float64(1) || list[1] != "x" || list[2] != true {
+		t.Errorf("list = %#v", out["cpu"]["list"])
+	}
 	bad := []string{"cpu.duration=5m", "cpu.noequals", "unknown.cpu=1", "cpu.workers="}
+	bad = append(bad, `cpu.labels={"rack":}`, `cpu.list=[1,`)
 	for _, p := range bad {
 		if _, err := ParseCheckParams([]string{p}, sc); err == nil {
 			t.Errorf("ParseCheckParams(%q) should fail", p)

@@ -68,7 +68,7 @@ Run one scenario check. Checks execute serially in the order defined by the scen
 | `--scenario-dir <dir>` | see §8 | Scenario search directory (highest priority) |
 | `--profile <fast\|durable>` | scenario `defaultProfile` (`fast`) | Profile; fast defaults to 1h, durable defaults to 24h (durations can be configured in the scenario and override). Unknown profile errors and lists available profiles |
 | `--duration <dur>` | profile default | Overrides the duration of **all enabled checks** (e.g. `30m`, `2h`), range `1m` ~ `168h`. **Duration is set only through this flag**: no per-item flags such as `--cpu-duration`/`--memory-duration` are provided, and per-item duration overrides are not supported. For `iperf2`, this is the duration of **each direction** (`iperf -t`) |
-| `--check-param <check>.<key>=<value>` | none | Repeatable. Only for **non-duration** parameters, e.g. `--check-param memory.target_percent=85`, `--check-param memory.workers=8` (`<check>.duration` is rejected with a hint to use `--duration`). Since v1.4, `<check>.enabled=true|false` toggles a scenario check before filtering (e.g. `--check-param iperf2.enabled=true` enables the disabled iperf2 check; invalid boolean or an unknown check errors, exit 2) |
+| `--check-param <check>.<key>=<value>` | none | Repeatable. Only for **non-duration** parameters, e.g. `--check-param memory.target_percent=85`, `--check-param memory.workers=8` (`<check>.duration` is rejected with a hint to use `--duration`). Since v1.4, `<check>.enabled=true|false` toggles a scenario check before filtering (e.g. `--check-param iperf2.enabled=true` enables the disabled iperf2 check; invalid boolean or an unknown check errors, exit 2). Since v0.7.0 a value starting with `{` or `[` is parsed as JSON (object or array) and passed to the plugin option as structured data; invalid JSON exits 2 |
 | `--config <nodes.yaml>` | none | Node inventory and SSH defaults (format in §9); **the node inventory can only be provided through this flag** (`-N` removed) |
 | `--criteria <file>` | none | User criteria YAML (highest priority, overrides scenario rules); repeatable, later ones override earlier ones |
 | `--skip-check <name>` ♦ | none | Skip the specified check (by the check `name` in the scenario), repeatable |
@@ -152,7 +152,7 @@ snc check --scenario example --config nodes.yaml --dry-run
 # Use a scenario file path directly
 snc check --scenario ./server-node-scenarios/scenarios/example/scenario.yaml --config nodes.yaml --yes
 
-# Enable the iperf2 full-mesh check (explicit control node + nodes[].nics required; per-direction duration from --duration)
+# Enable the iperf2 full-mesh check (explicit control node + options.nics.<node>.<nic> required; per-direction duration from --duration)
 snc check --scenario example --config nodes.yaml --only-check iperf2 \
   --check-param iperf2.enabled=true --duration 1m --yes
 ```
@@ -491,7 +491,9 @@ spec:
         fast:    { duration: 1m }
         durable: { duration: 5m }
       options:
-        nic: eth0
+        nics:                     # node -> NIC -> address (required)
+          node-a: { eth0: 10.0.0.11, eth1: 10.1.0.11 }
+          node-b: { eth0: 10.0.0.12, eth1: 10.1.0.12 }
         port: 5001
         streams: 32
         thresholdPercent: 90
@@ -840,7 +842,7 @@ snc clean --yes --plugins
 
 ### 18.1 Check, Options, and Scenario
 
-Scenarios reference the plugin with check name and plugin name `iperf2`. Catalog entry declares `pairwise: true`.
+Scenarios reference the plugin with check name and plugin name `iperf2`. Catalog entry declares `pairwise: true`. **v0.7.0 breaking change**: NIC addresses are configured only in `options.nics` as `{<node>: {<nic>: <IP or IP/CIDR>}}`; `nodes.yaml` `nics`, `options.nic`, and list/string `options.nics` are rejected.
 
 ```yaml
 - name: iperf2
@@ -850,7 +852,9 @@ Scenarios reference the plugin with check name and plugin name `iperf2`. Catalog
     fast:    { duration: 1m }
     durable: { duration: 5m }
   options:
-    nic: eth0                    # default; or nics: [eth0, eth1] (mutually exclusive)
+    nics:                        # required: node -> NIC -> address (IP or IP/CIDR)
+      node-a: { eth0: 10.0.0.11, eth1: 10.1.0.11 }
+      node-b: { eth0: 10.0.0.12, eth1: 10.1.0.12 }
     pairMode: same-device        # default; cross-device for different-NIC/different-subnet pairs
     baselineMbps: 25000          # optional override (scalar or per-NIC map); default: initiator ethtool Speed
     port: 5001                   # default TCP port
@@ -861,8 +865,8 @@ Scenarios reference the plugin with check name and plugin name `iperf2`. Catalog
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `nic` | `eth0` (`same-device`); all configured NICs (`cross-device` when omitted) | Single tested NIC name; supports bond (`bond0`), VLAN (`eth0.3100`) and veth-style (`eth0@if7`) names |
-| `nics` | — | List of NIC names; mutually exclusive with `nic`; empty/duplicate names error; `same-device` tests each NIC full-mesh serially; `cross-device` restricts candidates to this list |
+| `nics` | — (required) | Map `{<node>: {<nic>: <address>}}`; node names must match `nodes.yaml` (including the explicit control node) and each node needs at least one NIC; address accepts IP or IP/CIDR (plain IP defaults `/24` IPv4, `/64` IPv6); NIC names support bond (`bond0`), VLAN and veth forms. `same-device` uses the union of configured NIC names and requires every node to have an address for each; `cross-device` uses each node's configured NICs. Empty names/addresses, non-string values, unknown/missing nodes, invalid IP/CIDR and loopback addresses are rejected |
+| `nic` | — | **Deprecated and rejected since v0.7.0** (error suggests `options.nics.<node>.<nic>`) |
 | `pairMode` | `same-device` | `same-device`: both nodes must configure the same NIC key with the same subnet; `cross-device`: test only pairs where client NIC name differs from server NIC name **and** their subnets differ (CIDR-aware; IP without prefix uses `/24` for IPv4 and `/64` for IPv6) |
 | `baselineMbps` | initiator `ethtool` Speed | Optional positive Mbps baseline override: one number for all pairs, or a map `{<nic>: <mbps>}`; explicit `PairTest.BaselineMbps` wins first |
 | `port` | `5001` | iperf TCP port (1–65535); a busy port/server startup failure is an ERROR |
@@ -876,7 +880,7 @@ Per-direction duration is the existing check duration (scenario profile duration
 
 - All nodes including the control node participate. Node order is the order in `nodes.yaml`. Tests run **serially globally**, one direction at a time. In `same-device` mode (default) pairs are all `i < j` for each tested NIC key present on both nodes with the same subnet; each pair is tested forward (`i` client → `j` server) and reverse (`-R`). In `cross-device` mode, candidates are ordered client node `i`, server node `j`, and NIC combinations where client NIC ≠ server NIC and their CIDRs are different; only those pairs/directions are generated. Every test records which NIC is on the client and which on the server (`clientNIC`/`serverNIC`).
 - The runner orchestrates centrally (scheme B): start `iperf -i1 -s` servers on **all nodes in parallel** (plugin `server` operation reports `ready` when listening); run each client via the plugin `client` operation (`iperf -c <serverAddress> -B <clientAddress> -i 1 -t <duration> -P <streams> -p <port> -f m`, add `-R` for reverse); collect SUM bandwidth; stop all servers at the end (also on error/interrupt). Servers stay alive for the whole check.
-- Validation errors before traffic (exit 2 / check ERROR): fewer than 2 nodes; missing explicit `role: control` node or its address is loopback (auto-added `127.0.0.1`); node missing `nics.<nic>`; loopback NIC address; invalid IP/CIDR; duplicate NICs; `nic` and `nics` both set; in `same-device` mode a tested NIC missing on either node or subnet mismatch; in `cross-device` mode no different-NIC/different-subnet pair exists or an explicitly selected NIC is missing on all nodes; invalid port/streams/threshold/mode/pairMode/baselineMbps; port busy/server startup failure.
+- Validation errors before traffic (exit 2 / check ERROR): fewer than 2 nodes; missing explicit `role: control` node or its address is loopback (auto-added `127.0.0.1`); `nodes.yaml` contains `nics` (migration hint); missing `options.nics`; `options.nic` present; list/string `options.nics`; unknown or missing node in `options.nics`; non-map node/NIC values; empty node map/NIC name/address; non-string address; loopback or invalid IP/CIDR; in `same-device` mode a configured NIC missing on any node or subnet mismatch; in `cross-device` mode no different-NIC/different-subnet pair exists; invalid port/streams/threshold/mode/pairMode/baselineMbps; port busy/server startup failure.
 - Progress: NIC → node pair → direction (`done/total`), showing current command and initiator baseline; check timeout = `num_directed_tests × per-direction duration + startup/cleanup buffer (~3 min per NIC)`.
 
 ### 18.3 Baseline, Verdicts, Metrics, and Report
@@ -885,31 +889,38 @@ Per-direction duration is the existing check duration (scenario profile duration
 - Per-direction verdict: PASS when utilization >= thresholdPercent (exact equality passes); FAIL when below (run continues through all remaining tests; low pairs are reported for retest); SKIP when ethtool Speed is missing/invalid/`Unknown!` (no traffic, note `retest required`); ERROR on command/timeout/server failure or invalid result.
 - Check verdict: ERROR if any ERROR; else FAIL if any FAIL; else SKIP if any SKIP; else PASS. An all-SKIP check does not make the process exit non-zero by itself (no FAIL/ERROR).
 - Metrics: `pairs_total`, `pairs_passed`, `pairs_failed`, `pairs_skipped`, `pairs_error`; findings: `iperf2_pair` with expected `>= <threshold>% of negotiated link speed`.
-- State/report fields: `checks[].thresholdPercent`, `checks[].nics`, `nodes[].nics`, and `checks[].pairs[]` (`index`, `nic`, `clientNIC`, `serverNIC`, `from`, `to`, `reverse`, `client`, `server`, `state`, `sumMbps`, `baselineMbps`, `utilizationPercent`, `verdict`, `note`, `command`). Rows are sorted ERROR → FAIL → WARN → SKIP → PASS (failures/low bandwidth first); node verdicts reflect participation health (nodes stay PASS for completed participation even when a pair fails).
-- Web/TUI: the check table shows `Network Throughput` / `iperf2`; detail card shows threshold, NICs, pairs, completion and the results table; TUI shows `IPERF2 RESULTS` with current command/baseline; multi-NIC addresses appear in node cards.
+- State/report fields: `checks[].thresholdPercent`, `checks[].nics` (planned tested NIC names), and `checks[].pairs[]` (`index`, `nic`, `clientNIC`, `serverNIC`, `from`, `to`, `reverse`, `client`, `server`, `state`, `sumMbps`, `baselineMbps`, `utilizationPercent`, `verdict`, `note`, `command`). `nodes[].nics` remains in the schema for backward compatibility but is always empty since v0.7.0. Rows are sorted ERROR → FAIL → WARN → SKIP → PASS (failures/low bandwidth first); node verdicts reflect participation health (nodes stay PASS for completed participation even when a pair fails).
+- Web/TUI/Markdown: the check table shows `Network Throughput` / `iperf2`; detail card shows threshold, NICs, pairs, completion and the results table; TUI shows `IPERF2 RESULTS` with current command/baseline. Node cards no longer display NIC rows (Web/TUI hide the row; Markdown node NIC field is `-`); per-pair NIC details remain in the results table.
 
 ### 18.4 Dependencies and Versions
 
 - Tools: `iperf >= 2.1.0` (required for `-R`/`--reverse`) and `ethtool`; declared in `plugin repository manifest.json` (apt/dnf package names, `--version` probe pattern); `snc deps check|install` resolves them from the owning plugin repository.
-- Plugin: `iperf2` 1.0.0 in `server-node-checker-plugins`, published in `plugins-v0.1.3` (dual-arch binaries, pinned catalog sha256). Scenario: `example` 1.0.2 (requires snc `v0.5.0`), published in `server-node-scenarios` `v1.0.1`. Main binary: `v0.5.0`.
+- Plugin: `iperf2` 2.0.0 in `server-node-checker-plugins`, published in `plugins-v0.1.10` (dual-arch binaries, pinned catalog sha256). Scenario: `example` 1.0.3 (requires snc `v0.7.0`), published in `server-node-scenarios` `v1.2.0`. Main binary: `v0.7.0`.
 
 ### 18.5 Examples
 
 ```yaml
-# nodes.yaml (explicit control node + reachable NIC addresses are mandatory for iperf2)
+# nodes.yaml (explicit reachable control node is mandatory for iperf2; do NOT put nics here)
 apiVersion: snc/v1
 kind: NodeConfig
 nodes:
   - name: snc-01
     address: 10.24.8.11
     role: control
-    nics: { eth0: 10.24.8.11, eth1: 10.25.8.11 }
   - name: snc-02
     address: 10.24.8.12
-    nics: { eth0: 10.24.8.12, eth1: 10.25.8.12 }
   - name: snc-03
     address: 10.24.8.13
-    nics: { eth0: 10.24.8.13, eth1: 10.25.8.13 }
+```
+
+Scenario options (or `--check-param` JSON) hold the NIC addresses:
+
+```yaml
+options:
+  nics:
+    snc-01: { eth0: 10.24.8.11, eth1: 10.25.8.11 }
+    snc-02: { eth0: 10.24.8.12, eth1: 10.25.8.12 }
+    snc-03: { eth0: 10.24.8.13, eth1: 10.25.8.13 }
 ```
 
 ```bash
@@ -917,12 +928,13 @@ nodes:
 snc deps check --scenario example --config nodes.yaml
 snc deps install --scenario example --config nodes.yaml --yes
 
-# Run the disabled-by-default iperf2 check with both NICs, 1m per direction
+# Run iperf2 with both NICs (1m per direction), overriding addresses from the CLI as JSON
 snc check --scenario example --config nodes.yaml --only-check iperf2 \
-  --check-param iperf2.enabled=true --check-param iperf2.nics=eth0,eth1 \
+  --check-param iperf2.enabled=true \
+  --check-param 'iperf2.nics={"snc-01":{"eth0":"10.24.8.11","eth1":"10.25.8.11"},"snc-02":{"eth0":"10.24.8.12","eth1":"10.25.8.12"},"snc-03":{"eth0":"10.24.8.13","eth1":"10.25.8.13"}}' \
   --duration 1m --yes
 
-# Cross-device / cross-subnet mode (nodes.yaml maps different NIC names/subnets per node)
+# Cross-device / cross-subnet mode (each node's options.nics lists its NIC names/addresses)
 snc check --scenario example --config nodes.yaml --only-check iperf2 \
   --check-param iperf2.enabled=true --check-param iperf2.pairMode=cross-device \
   --duration 1m --yes
@@ -944,7 +956,7 @@ snc check --scenario example --config nodes.yaml --only-check iperf2 \
 - Markdown report begins with `<!-- snc-report schema=1 run=<runId> -->`, followed by `# snc Inspection Report` with Overview, Summary, Nodes, Checks (method/duration/metrics/findings/evidence, and pair tables when present), and run logs. JSON schema is unchanged except pairwise rows may include `clientNIC`/`serverNIC`.
 - For every check that ends FAIL or ERROR (including preflight connectivity errors), the runner writes a line to stderr as soon as the check completes: `[<VERDICT>] <Check Name> (<check-id>): <reason>`; multi-node failures include the node name. Additional failure findings are appended as hints. This is independent of `--quiet`; the normal terminal summary is still printed at the end (or replayed after TUI exits). When `--output -` is used, report stdout stays clean Markdown/JSON and failure lines go to stderr.
 - `snc clean --reports` / legacy report scanning accepts Markdown reports carrying the marker above and JSON reports with `tool.name=="server-node-checker"`.
-- Node `nics` values accept `IP` or `IP/CIDR`; CIDR is used for same-subnet checks and `cross-device` pair selection. `iperf2` `pairMode` accepts `same-device` (default) and `cross-device`; `baselineMbps` accepts a positive number or per-NIC map. Pair state/report rows carry `clientNIC`/`serverNIC` (with `nic` reflecting the active direction source NIC).
+- v0.7.0: NIC addresses are no longer read from `nodes.yaml`; `options.nics.<node>.<nic>` values accept `IP` or `IP/CIDR` and CIDR is used for same-subnet checks and `cross-device` pair selection. `iperf2` `pairMode` accepts `same-device` (default) and `cross-device`; `baselineMbps` accepts a positive number or per-NIC map. Pair state/report rows carry `clientNIC`/`serverNIC` (with `nic` reflecting the active direction source NIC); node `nics` fields in old reports stay readable and render as `-`.
 
 
 ## 21. Cross-Node Consistency Rules (v0.6.2, protocol extension only)

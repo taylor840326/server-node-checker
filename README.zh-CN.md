@@ -9,9 +9,9 @@
 - GitHub 仓库：<https://github.com/taylor840326/server-node-checker>
 - 场景仓库（公开）：<https://github.com/taylor840326/server-node-scenarios>
 - 插件仓库（公开）：<https://github.com/taylor840326/server-node-checker-plugins>（`connectivity`、`cpu`、`memory`、`example`、`iperf2` 及 v0.5.1 的 `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`、`sysdisk`/`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi` 源码 + `plugins-v*` Release 插件二进制）
-- 场景仓库（公开）：<https://github.com/taylor840326/server-node-scenarios>（`example` 1.0.2 与 v0.5.1 的 `amd-epyc` 1.0.0）
+- 场景仓库（公开）：<https://github.com/taylor840326/server-node-scenarios>（`example` 1.0.3 与 v0.5.1 的 `amd-epyc` 1.0.0）
 - 模块路径：`github.com/taylor840326/server-node-checker`，许可证 Apache-2.0（[LICENSE](LICENSE)）
-- 当前状态：**G0–G5 完成，v0.6.2 已发布**（[Release v0.6.2](https://github.com/taylor840326/server-node-checker/releases/tag/v0.6.2)）：v0.6.2 新增跨节点一致性规则（`Data.Consistency`，仅协议扩展，TUI/Web 无变化）：插件可声明需要在节点间保持一致的指标，只有偏离多数的异常节点会收到 WARN finding（以多数值为准；票数相同/全不相同则所有节点 WARN；单节点运行时从而产生一条 SKIP 一致性 finding）。配套插件 Release `plugins-v0.1.9` 发布 `datadisk` 1.1.0，支持正则/通配符设备模式与跨节点数据盘数量一致性。v0.6.1 新增版本更新检查与自升级（`snc version --check` / `snc version --upgrade`、交互式终端自动提示、24 小时检查缓存，支持 Linux amd64/arm64），并为每个插件提供中英文 README 与双语 Agent Skill（`skills/<name>/SKILL.md`）。v0.6.0 将报告默认格式改为 Markdown（`--report-format markdown|json`），把每个 FAIL/ERROR 检查项的原因实时打印到 stderr（TUI 退出后补打），并扩展 `iperf2`：支持 bond/VLAN/veth 网卡名、按 NIC 配置 `baselineMbps` 覆盖与 `pairMode`（默认 `same-device`，`cross-device` 测不同网卡且不同网段的配对）；配套插件 Release `plugins-v0.1.5`。v0.5.1 扩展插件结果协议 `Data.Findings`（外部插件可上报自身生成的 findings 与 SKIP 判定；TUI/Web 无变化），配套发布插件 Release `plugins-v0.1.4`（新增 10 个 AMD-EPYC、存储、主机、DMI、网卡链路与 IPMI 插件）与场景 Release `v1.1.0`（`amd-epyc` 1.0.0）。历史：v0.1.0 交付框架 + CPU/内存检查 + Example 场景；v0.2.0 新增 `snc clean` 清理命令；v0.2.1 修复远端清理的在用检测与命令输出流竞态；v0.3.0 将插件拆分为独立仓库，新增外部插件协议 v1、`snc plugins add/update/remove/list` 与插件仓库管理；v0.4.0 将外部工具清单 `manifest.json` 与 `tools-stress-ng-*` Release 迁入插件仓库，`snc deps` 从插件仓库解析工具规格并扩展路径/版本探测字段；v0.5.0 新增以太网 `iperf2` 全网吞吐检查（覆盖全部节点对、含控制节点、正向 + `-R`、`ethtool` 协商速率基线、90% 阈值、多网卡、runner 串行调度节点对）——作为新插件 `iperf2` 提供，依赖 `iperf >= 2.1.0`/`ethtool`，`nodes.yaml` 支持配置网卡地址，Web/TUI 增加节点对结果表，`example` 场景 1.0.2 默认禁用 `iperf2`（系统盘/数据盘/RDMA 检查仍为 v2 规划）
+- 当前状态：**G0–G5 完成，v0.7.0 已发布**（[Release v0.7.0](https://github.com/taylor840326/server-node-checker/releases/tag/v0.7.0)）：v0.7.0 将 iperf2 的网卡地址从 `nodes.yaml` 迁入场景检查项参数 `options.nics.<node>.<nic>: <address>`（嵌套映射、严格校验；废弃的 `options.nic` 与列表/字符串形式均报错；`nodes.yaml` 中的 `nics` 报错并给出迁移提示），TUI/Web 页面保持不变（隐藏节点网卡行，Markdown 显示 `-`），`--check-param` 支持 JSON 对象/数组值，并发布 `iperf2` 2.0.0、插件 Release `plugins-v0.1.10` 与场景 Release `v1.2.0`（`example` 1.0.3）。v0.6.2 新增跨节点一致性规则（`Data.Consistency`，仅协议扩展，TUI/Web 无变化）：插件可声明需要在节点间保持一致的指标，只有偏离多数的异常节点会收到 WARN finding（以多数值为准；票数相同/全不相同则所有节点 WARN；单节点运行时从而产生一条 SKIP 一致性 finding）。配套插件 Release `plugins-v0.1.9` 发布 `datadisk` 1.1.0，支持正则/通配符设备模式与跨节点数据盘数量一致性。v0.6.1 新增版本更新检查与自升级（`snc version --check` / `snc version --upgrade`、交互式终端自动提示、24 小时检查缓存，支持 Linux amd64/arm64），并为每个插件提供中英文 README 与双语 Agent Skill（`skills/<name>/SKILL.md`）。v0.6.0 将报告默认格式改为 Markdown（`--report-format markdown|json`），把每个 FAIL/ERROR 检查项的原因实时打印到 stderr（TUI 退出后补打），并扩展 `iperf2`：支持 bond/VLAN/veth 网卡名、按 NIC 配置 `baselineMbps` 覆盖与 `pairMode`（默认 `same-device`，`cross-device` 测不同网卡且不同网段的配对）；配套插件 Release `plugins-v0.1.5`。v0.5.1 扩展插件结果协议 `Data.Findings`（外部插件可上报自身生成的 findings 与 SKIP 判定；TUI/Web 无变化），配套发布插件 Release `plugins-v0.1.4`（新增 10 个 AMD-EPYC、存储、主机、DMI、网卡链路与 IPMI 插件）与场景 Release `v1.1.0`（`amd-epyc` 1.0.0）。历史：v0.1.0 交付框架 + CPU/内存检查 + Example 场景；v0.2.0 新增 `snc clean` 清理命令；v0.2.1 修复远端清理的在用检测与命令输出流竞态；v0.3.0 将插件拆分为独立仓库，新增外部插件协议 v1、`snc plugins add/update/remove/list` 与插件仓库管理；v0.4.0 将外部工具清单 `manifest.json` 与 `tools-stress-ng-*` Release 迁入插件仓库，`snc deps` 从插件仓库解析工具规格并扩展路径/版本探测字段；v0.5.0 新增以太网 `iperf2` 全网吞吐检查（覆盖全部节点对、含控制节点、正向 + `-R`、`ethtool` 协商速率基线、90% 阈值、多网卡、runner 串行调度节点对）——作为新插件 `iperf2` 提供，依赖 `iperf >= 2.1.0`/`ethtool`，`nodes.yaml` 支持配置网卡地址，Web/TUI 增加节点对结果表，`example` 场景 1.0.2 默认禁用 `iperf2`（系统盘/数据盘/RDMA 检查仍为 v2 规划）
   - v0.6.0：`snc check` 报告默认改为 Markdown（`.md`），支持 `--report-format markdown|json`；每个失败/错误检查项的 `[FAIL]`/`[ERROR]` 原因实时打印到 stderr（TUI 退出后补打）；`iperf2` 插件支持 bond/VLAN/veth 风格网卡名（`bond0`、`eth0.3100`、`eth0@if7`）、按 NIC 配置 `baselineMbps` 覆盖，并新增 `pairMode`（默认 `same-device`，可选 `cross-device` 进行不同网卡、不同网段的配对打流）。
 - 插件文档：`server-node-checker-plugins` 中每个插件都有 `docs/<name>/README.md`（英文）与 `docs/<name>/README.zh-CN.md`（中文），说明用途、检查项与判定、依赖、参数及使用示例，并在 `skills/<name>/SKILL.md` 提供双语 Agent Skill。
 
@@ -29,9 +29,9 @@
 | --- | --- |
 | 框架 | 插件协议 v1（外部静态二进制 + stdio NDJSON）、场景/评判 YAML、规则引擎（`== != > >= < <= in not_in between`、缺失策略、来源可追溯）、状态快照与事件总线、报告、退出码 `0/1/2` |
 | 插件（独立仓库） | `server-node-checker-plugins` 提供 `connectivity`（SSH 免密/提权/二进制分发预检）、`cpu`（stress-ng 全核压测，判定计算错误）、`memory`（stress-ng 填充整机 MemTotal 的 80%，持续换页，判定计算错误与 OOM）、`example`、`iperf2`（v0.5.0：全部节点对之间的全网 TCP 吞吐，含控制节点全部参与，串行执行，正向 + `-R`，发起节点 `ethtool` 速率基线，≥ 90% 通过，多网卡）以及 v0.5.1 的 `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`、`sysdisk`/`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi`（插件 Release `plugins-v0.1.4`）；`snc plugins add/update/remove/list` 管理插件仓库与来源 |
-| 以太网 iperf2（v0.5.0） | 插件/检查项 `iperf2`：在 `nodes.yaml` 中显式配置可达的控制节点；节点 `nics: {eth0: IP/前缀, bond0: IP, eth0.3100: IP, eth0@if7: IP}` 地址映射（支持 IP 或 IP/CIDR；默认前缀 IPv4 `/24`、IPv6 `/64`）；所有节点启动 `iperf -i1 -s` 服务端，runner 串行运行有向客户端，`-P 32`、端口 5001、单方向时长 = 检查时长；`pairMode` 默认 `same-device`（每个被测 NIC 需在两节点使用相同 key 且同网段；`nic` 默认 `eth0`，或 `nics` 列表），也可设为 `cross-device`（只测试网卡名不同 **且** 网段不同的节点对；`nic` 可选，省略表示所有已配置 NIC）；先正向再反向 `-R`；基线取发起节点 `ethtool` 协商速率（VLAN/veth 名会回退探测其父接口），也可用 `baselineMbps` 覆盖（标量或按 NIC 映射）；恰好 90% 通过，速率无效 → SKIP 并提示复测，低于 90% → 继续全部测试后 FAIL；超时自动延长；Web/TUI 按节点对/方向列出全部结果（含客户端/服务端 NIC）并将失败项置前；工具 `iperf >= 2.1.0` + `ethtool` 来自插件清单 |
+| 以太网 iperf2（v0.7.0） | 插件/检查项 `iperf2` 2.0.0：网卡地址只配置在场景检查项参数 `options.nics.<node>.<nic>: <IP 或 IP/CIDR>`（节点 → 网卡 → 地址；不带前缀默认 IPv4 `/24`、IPv6 `/64`）；`nodes.yaml` 中**禁止**再写 `nics`（报错并提示迁移）。`same-device`（默认）对每个节点都配置且同名同网段的 NIC 做全网互打；`cross-device` 测试已配置且网卡名、网段不同的组合。旧参数 `options.nic` 与列表/字符串形式的 `options.nics` 均被拒绝。所有节点启动 `iperf -i1 -s` 服务端，runner 串行运行有向客户端，`-P 32`、端口 5001、单方向时长 = 检查时长；先正向再反向 `-R`；基线取发起节点 `ethtool` 协商速率，也可用 `baselineMbps` 覆盖（标量或按 NIC 映射）；恰好 90% 通过，速率无效 → SKIP 并提示复测，低于 90% → 继续全部测试后 FAIL；超时自动延长；Web/TUI/Markdown 不再显示节点 NIC 行（Markdown 节点显示 `-`）；工具 `iperf >= 2.1.0` + `ethtool` 来自插件清单 |
 | 外部插件管理（v0.3.0） | 默认预置官方仓库 `official`；支持添加私有/定制仓库（`snc plugins add <owner/repo|URL|local-dir> --yes`）、`update` 刷新、`remove` 只删登记与 catalog（不级联删已下载文件）、`list` 输出 `SOURCE/REPO`；下载需 `--yes`；多仓库同名冲突报错；二进制在每个目标节点本地分发并校验 sha256 执行 |
-| 场景 | `example` 1.0.2（`fast` 1h / `durable` 24h，均可 `--duration` 或场景内覆盖；v0.5.0 新增默认禁用的 `iperf2`，fast 每方向 1m / durable 每方向 5m，可用 `--check-param iperf2.enabled=true` 启用）；v0.5.1 场景仓库 v1.1.0 新增 `amd-epyc` 1.0.0（connectivity + `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`，fast 1m / durable 5m） |
+| 场景 | `example` 1.0.3（`fast` 1h / `durable` 24h，均可 `--duration` 或场景内覆盖；v0.5.0 新增默认禁用的 `iperf2`，fast 每方向 1m / durable 每方向 5m，可用 `--check-param iperf2.enabled=true` 启用）；v0.5.1 场景仓库 v1.1.0 新增 `amd-epyc` 1.0.0（connectivity + `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`，fast 1m / durable 5m） |
 | 多节点 | `--config nodes.yaml` 指定节点；支持 root 直接执行、普通用户免密 sudo、以及 **sudo 交互密码**（TTY 下掩码输入、仅存内存、可复用全部节点） |
 | 依赖 | `snc deps check|install --scenario example [--yes]`；安装优先级：GitHub 预编译静态资产 → apt → dnf(EPEL)；支持 `HTTPS_PROXY`/`HTTP_PROXY`；工具包括 `stress-ng >= 0.18.0`（CPU/内存），启用 `iperf2` 时还包括 `iperf >= 2.1.0` + `ethtool >= 1.0`；v0.5.1 插件另外声明 `dmidecode >= 3.0`、`smartmontools >= 7.0`、`ipmitool >= 1.8.18`，均由插件仓库 `manifest.json` 提供 |
 | 呈现 | TUI（bubbletea/lipgloss，英文多色）、`--web` 只读 Web 控制台、状态 API、Markdown/JSON 报告（默认 Markdown）+ 终端摘要 |
@@ -43,7 +43,7 @@
 从 GitHub Release 下载静态二进制（Linux）：
 
 ```bash
-curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.6.2/snc-linux-amd64
+curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.7.0/snc-linux-amd64
 # 或 snc-linux-arm64
 chmod +x snc-linux-amd64
 sudo mv snc-linux-amd64 /usr/local/bin/snc
@@ -56,7 +56,7 @@ snc version --upgrade   # 下载、校验 SHA-256 并替换当前二进制（Lin
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.6.2" \
+  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.7.0" \
   -o snc ./cmd/snc
 ```
 
@@ -241,7 +241,7 @@ tests/e2e/          容器 e2e 脚本与缩短判定 fixture（含 build-plugin-
 ## 已知限制（v0.5.1）
 
 - 已实现检查：连通性、CPU、内存与以太网 iperf2（`example` 中默认禁用），以及 v0.5.1 插件 catalog 新增项（`amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu` 用于 `amd-epyc` 1.0.0 场景；`sysdisk`、`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi` 为独立插件，不包含在任何场景中）。RDMA 仍为后续工作；六个独立插件本轮仅有 mock/fixture 测试，未在真实 AMD/EPYC、IPMI、SMART 或 DMI 硬件上验证。
-- 完整执行 iperf2 需要至少 2 个节点、一个显式配置且地址可达（非回环）的 `role: control` 节点，以及每个被测网卡对应的 `nodes[].nics` 地址；启用 iperf2 的单节点运行在配置校验阶段失败，退出码 2。
+- 完整执行 iperf2 需要至少 2 个节点、一个显式配置且地址可达（非回环）的 `role: control` 节点，以及每个被测网卡对应的 `iperf2` 参数 `options.nics.<node>.<nic>` 地址（v0.7.0 起 `nodes.yaml` 中的 `nics` 会被拒绝）；启用 iperf2 的单节点运行在配置校验阶段失败，退出码 2。
 - `snc clean` 只清理有台账记录或能通过内容校验识别的本工具产物（v0.3.0 起默认包含插件二进制与 catalog）；apt/dnf 安装的系统软件包与 `~/.ssh/known_hosts` 永不清理；远端清理需要 `--remote --config nodes.yaml`。
 - 插件不再内嵌在 `snc` 二进制中：首次使用（或升级后）需执行 `snc plugins update --yes` 拉取官方仓库插件；场景引用的插件未下载时退出 2 并给出提示；插件仓库不可达时保留旧缓存。
 - 插件仓库注册表（`~/.config/snc/plugins/repos.yaml`）与缓存（`~/.local/share/snc/plugins/`）按运行 `snc` 的本地用户共享，不按 SSH 目标用户区分。

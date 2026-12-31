@@ -211,7 +211,14 @@ func ParseCheckParams(params []string, sc *scenario.Scenario) (map[string]map[st
 			return nil, Usagef("--check-param %q: empty value", raw)
 		}
 		var v any = rhs
-		if iv, err := strconv.ParseInt(rhs, 10, 64); err == nil {
+		trimmed := strings.TrimSpace(rhs)
+		if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+			var jv any
+			if err := json.Unmarshal([]byte(trimmed), &jv); err != nil {
+				return nil, Usagef("--check-param %q: invalid JSON value: %v", raw, err)
+			}
+			v = jv
+		} else if iv, err := strconv.ParseInt(rhs, 10, 64); err == nil {
 			v = iv
 		} else if fv, err := strconv.ParseFloat(rhs, 64); err == nil {
 			v = fv

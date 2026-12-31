@@ -44,8 +44,8 @@ func TestProbePairSpeedsUsesPerSourceNICAndOverride(t *testing.T) {
 		},
 	}
 	nodes := []node.Node{
-		{Name: "a", Nics: map[string]string{"bond0": "10.0.10.1/24", "eth1.3100": "10.0.30.1/24"}},
-		{Name: "b", Nics: map[string]string{"bond0": "10.0.10.2/24", "eth1.3100": "10.0.20.2/24"}},
+		{Name: "a"},
+		{Name: "b"},
 	}
 	crit := criteria.Criteria{APIVersion: "snc/v1", Kind: "Criteria", Spec: criteria.CriteriaSpec{Checks: map[string]criteria.CheckCriteria{}}}
 	r := newTestRun(sc, crit, nodes, "fast")

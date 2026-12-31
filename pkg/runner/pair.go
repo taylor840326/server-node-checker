@@ -17,13 +17,12 @@ import (
 )
 
 // pairNodes returns the node view handed to a pairwise plugin. The control
-// node is included; its NIC addresses come from nodes.yaml nodes[].nics.
+// node is included; NIC addresses are configured in the plugin's options.nics.
 func (r *run) pairNodes() []plugin.PairNode {
 	out := make([]plugin.PairNode, 0, len(r.opts.Nodes))
 	for _, n := range r.opts.Nodes {
 		out = append(out, plugin.PairNode{
 			Name: n.Name, Address: n.Address, IsControl: n.Role == node.RoleControl,
-			Nics: n.Nics,
 		})
 	}
 	return out

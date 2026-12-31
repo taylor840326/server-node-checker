@@ -195,7 +195,7 @@ func (r *run) initState() {
 		for _, n := range r.opts.Nodes {
 			s.Nodes = append(s.Nodes, state.NodeInfo{
 				Name: n.Name, Address: n.Address, Role: string(n.Role),
-				State: "unknown", Labels: n.Labels, Nics: n.Nics,
+				State: "unknown", Labels: n.Labels,
 			})
 		}
 		s.Checks = s.Checks[:0]

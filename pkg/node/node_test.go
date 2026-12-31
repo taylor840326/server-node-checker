@@ -297,28 +297,14 @@ func TestShellJoin(t *testing.T) {
 	}
 }
 
-func TestParseConfigNICs(t *testing.T) {
-	// Append the nics map to worker w1 (indent matches w1 fields).
+func TestParseConfigRejectsNICs(t *testing.T) {
+	// nodes[].nics was removed; NIC addresses now live in iperf2 options.nics.
 	doc := strings.Replace(validNodes, "    labels: { rack: a1 }\n", "    labels: { rack: a1 }\n    nics:\n      eth0: 10.0.0.10\n      eth1: 10.1.0.10\n", 1)
-	cfg, err := ParseConfig([]byte(doc), "nodes.yaml")
-	if err != nil {
-		t.Fatalf("ParseConfig: %v", err)
+	_, err := ParseConfig([]byte(doc), "nodes.yaml")
+	if err == nil {
+		t.Fatal("expected error for nodes[].nics")
 	}
-	nodes, _, err := Resolve(cfg, FlagOverrides{}, "myhost")
-	if err != nil {
-		t.Fatalf("Resolve: %v", err)
-	}
-	w1 := nodes[1]
-	if w1.Nics["eth0"] != "10.0.0.10" || w1.Nics["eth1"] != "10.1.0.10" {
-		t.Errorf("nics = %+v", w1.Nics)
-	}
-	bad := map[string]string{
-		"invalid address": strings.Replace(doc, "eth1: 10.1.0.10", "eth1: nope", 1),
-		"empty nic":       strings.Replace(doc, "      eth0: 10.0.0.10\n", "      \"\": 10.0.0.10\n", 1),
-	}
-	for name, d := range bad {
-		if _, err := ParseConfig([]byte(d), "nodes.yaml"); err == nil {
-			t.Errorf("%s: expected error", name)
-		}
+	if !strings.Contains(err.Error(), "options.nics") || !strings.Contains(err.Error(), "no longer supported") {
+		t.Errorf("error = %v, want migration hint mentioning options.nics", err)
 	}
 }

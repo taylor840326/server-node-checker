@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.0（G0–G5 完成 + v0.2.0 `snc clean` 增量 + v0.3.0 外部插件仓库增量 + v0.4.0 外部工具清单迁入插件仓库增量 + v0.5.0 以太网 iperf2 全互连检查增量 + v0.5.1 插件上报判定结果增量 + v0.6.2 跨节点一致性规则增量 + v1.6 工作区 Markdown 报告 / iperf2 网卡与配对 / 终端失败行增量 + v0.1.2 内存默认 80% 调整） |
+| 文档版本 | v1.0（G0–G5 完成 + v0.2.0 `snc clean` 增量 + v0.3.0 外部插件仓库增量 + v0.4.0 外部工具清单迁入插件仓库增量 + v0.5.0 以太网 iperf2 全互连检查增量 + v0.5.1 插件上报判定结果增量 + v0.6.2 跨节点一致性规则增量 + v1.6 工作区 Markdown 报告 / iperf2 网卡与配对 / 终端失败行增量 + v0.1.2 内存默认 80% 调整 + v0.7.0 iperf2 `options.nics` 参数迁移增量） |
 | 日期 | 2026-12-26 |
 | 状态 | **G0 需求、G1 架构、G2 CLI 契约已确认并冻结**（增量 v1.1：`snc clean`；v1.2：外部插件仓库；v1.3：工具清单迁入插件仓库；v1.4：以太网 iperf2 全互连检查；v1.5：插件上报判定结果增量；v1.6 工作区：Markdown 默认报告 + `--report-format`、iperf2 网卡/pairMode/baselineMbps、终端失败行）；G3 实现完成，G4 验证记录见 `docs/qa/test-report.md`，G5 发布流程见 `.github/workflows/`（仓库 `taylor840326/server-node-checker` 与独立插件仓库 `taylor840326/server-node-checker-plugins`） |
 | 输入 | `docs/product/requirements-analysis.zh-CN.md` v0.9 |
@@ -231,7 +231,7 @@ runner 汇总为 CheckResult（节点级 + 检查项级），写入 state
 - 增量式协议扩展；现有 `describe`/`collect` 行为不变。`Request` 新增 `operation`（默认 `collect`，另有 `server`、`client`）与 `pair *PairTest`；事件新增 `ready`（服务端进程已绑定端口并开始监听）。
 - SDK 类型（`pkg/plugin/pair.go`）：`PairNode{Name, Address, Role, Nics}`、`PairTest{Index, Total, NIC, ClientNIC, ServerNIC, Client, Server, ClientAddress, ServerAddress, Reverse, Port, Streams, DurationSec, BaselineMbps, BaselineNote, Command}`（含 `Source()`/`Target()`/`Direction()` 辅助方法）、`PairResult{NIC, ClientNIC, ServerNIC, From, To, Reverse, Client, Server, SumMbps, BaselineMbps, UtilizationPercent, ThresholdPercent, Verdict, Note}`、`PairPlan{PairMode, NICs, Tests, ThresholdPercent, Port, Streams, DurationSec}`、`PairServerHandle{WaitReady(ctx) error; Stop() error}`。
 - 插件侧接口：`PairwiseExecutor{PlanPairwise(nodes, options, duration) (PairPlan, error); StartPairServer(ctx, env) (PairServerHandle, error); RunPairClient(ctx, env, test) (Data, error)}`；`PairServerPlugin{Base; Serve(ctx, env) error}` 与 `PairClientPlugin{Base; Client(ctx, env, test) (PairResult, error)}`；`pluginmain` 基于这些接口实现 `server`/`client` 子命令。
-- `plugin.BuildFullMeshPlan(nodes, options, duration)` 校验并构建计划：默认 `nic=eth0`（same-device）、`pairMode=same-device`、`port=5001`、`streams=32`、`thresholdPercent=90`、`mode=full-mesh-serial`；支持 `nic`（字符串）或 `nics`（列表，二者互斥）；NIC 名支持 bond/VLAN/veth 形式（`bond0`、`eth0.3100`、`eth0@if7`），节点 `nics` 值接受 IP 或 IP/CIDR（无前缀默认 IPv4 `/24`、IPv6 `/64`）；拒绝重复/空 NIC、非法 IP/CIDR、非法端口/流数/阈值/pairMode/baselineMbps、少于 2 个节点、缺失/回环 NIC 地址（对自动加入的控制节点 `127.0.0.1` 有专门提示）、被测 NIC 缺少地址、same-device 网段不一致以及 cross-device 无不同 NIC/不同网段配对。`same-device` 按 `nodes.yaml` 顺序为每个共享 NIC 生成 `i < j` 正向再反向测试；`cross-device` 只生成客户端 NIC 名与服务端 NIC 名不同**且**网段不同的配对（每个测试记录 `ClientNIC`/`ServerNIC`；`NIC` 为当前方向源 NIC）。命令为 `iperf -c <serverAddr> -B <clientAddr> -i 1 -t <sec> -P <streams> -p <port> -f m`，反向再加 `-R`。`DurationSec` 为检查时长向上取整到至少 1 秒。`baselineMbps`（标量或按 NIC 映射）覆盖发起端 ethtool 基线；显式 `PairTest.BaselineMbps` 优先级最高。
+- `plugin.BuildFullMeshPlan(nodes, options, duration)` 校验并构建计划：v0.7.0 移除 `PairNode.Nics`，要求 `options.nics` 为 `{<node>: {<nic>: <IP 或 IP/CIDR>}}`；默认 `pairMode=same-device`、`port=5001`、`streams=32`、`thresholdPercent=90`、`mode=full-mesh-serial`。`options.nic` 作为废弃参数被拒绝；列表/字符串形式的 `options.nics`、未知/缺失节点、非映射的节点/NIC 值、空 NIC 名或空地址、非法 IP/CIDR 与回环地址均被拒绝。NIC 名支持 bond/VLAN/veth 形式；CIDR 默认 `/24`（IPv4）、`/64`（IPv6）。`same-device` 取已配置 NIC 名的并集并要求每个节点都有每个 NIC 的地址（缺失 NIC 或网段不一致报错）；`cross-device` 使用各节点已配置的 NIC，只生成客户端 NIC 名与服务端 NIC 名不同**且**网段不同的配对。非法端口/流数/阈值/pairMode/baselineMbps、少于 2 个节点以及 cross-device 无不同 NIC/不同网段配对均被拒绝。`same-device` 按 `nodes.yaml` 顺序为每个共享 NIC 生成 `i < j` 正向再反向测试；每个测试记录 `ClientNIC`/`ServerNIC`（`NIC` 为当前方向源 NIC）。命令为 `iperf -c <serverAddr> -B <clientAddr> -i 1 -t <sec> -P <streams> -p <port> -f m`，反向再加 `-R`。`DurationSec` 为检查时长向上取整到至少 1 秒。`baselineMbps`（标量或按 NIC 映射）覆盖发起端 ethtool 基线；显式 `PairTest.BaselineMbps` 优先级最高。`nodes.yaml` 中的 `nics` 由节点配置解析拒绝并提示迁移。
 - `plugin.FindingsFromPairs` 将非 PASS 的成对结果转换为 findings（`metric: iperf2_pair`，expected 为 `>= <threshold>% of negotiated link speed`，保留 verdict/note）；指标 `pairs_total/passed/failed/skipped/error` 由 runner 上报。
 - `plugin.ParseEthtoolSpeed` 解析 `Speed:` 行（`Mb/s`、`Gb/s`）；`ProbeEthtoolSpeed` 将 `name@ifN` 规范化为 `name`，并在字面名称失败时去掉 VLAN 后缀（`.3100`）回退探测父接口。缺失/`Unknown!`/非法值返回说明，并令 runner 以「待复测」备注 SKIP 该测试，而不是启动 iperf（除非配置了基线覆盖）。
 - 外部插件宿主（`pkg/pluginrepo/pair.go`）：`ExternalPlugin.PlanPairwise` 要求 `Descriptor.Pairwise`，否则返回 `plugin.ErrNotPairwise`（runner 回退为常规逐节点采集）。以 `server`（请求 `operation=server`）启动插件二进制，等待 `ready` 事件，通过结束进程停止；每个客户端测试以 `client` 与编码后的 `PairTest` 启动二进制，解析 NDJSON 的 metrics/pairs/evidence 并返回 `Data`。
@@ -336,7 +336,7 @@ Node×Check: pending ─► running ─► passed | failed | warn | error | skip
 }
 ```
 
-- v0.5.0 新增（schema `status.schema.json`）：`nodes[].nics`（NIC→地址映射）；`checks[].thresholdPercent`、`checks[].nics`、`checks[].pairs[]`（`PairInfo`：index、nic、clientNIC、serverNIC、from、to、reverse、client、server、state、sumMbps、baselineMbps、utilizationPercent、verdict、note、command）；成对检查按 NIC → 节点对 → 方向上报进度并列出全部配对行（排序 ERROR → FAIL → WARN → SKIP → PASS，失败/低带宽优先），节点结论反映参与健康度。
+- v0.5.0 新增（schema `status.schema.json`）：`nodes[].nics`（v0.7.0 起保留但始终为空，地址迁移到 `options.nics.<node>.<nic>`）；`checks[].thresholdPercent`、`checks[].nics`（计划测试的 NIC 名）、`checks[].pairs[]`（`PairInfo`：index、nic、clientNIC、serverNIC、from、to、reverse、client、server、state、sumMbps、baselineMbps、utilizationPercent、verdict、note、command）；成对检查按 NIC → 节点对 → 方向上报进度并列出全部配对行（排序 ERROR → FAIL → WARN → SKIP → PASS，失败/低带宽优先），节点结论反映参与健康度。
 - 完整 schema（字段类型、必填项、枚举）在 G2 以 `docs/architecture/schemas/status.schema.json` 冻结。
 - 状态更新频率：进度每 ≤1s 更新；采样指标每 2s（可配）；事件带 `seq` 单调递增。
 
@@ -431,7 +431,7 @@ type Result struct {
 - **参与者与控制节点**：所有节点（含控制节点）均参与。由于自动加入的控制节点使用 `127.0.0.1`，启用 iperf2 时必须显式配置一个具有可达地址的 `role: control` 节点；每个被测节点都需要 `nics.<nic>` 地址（IP 或 IP/CIDR）。`same-device` 要求两节点 NIC 名与网段一致；`cross-device` 只配对不同 NIC 名且不同网段。节点少于 2 个或无有效配对属于配置错误（退出 2）。
 - **超时与进度**：检查超时延长为 `sum(directed tests) × 每方向时长 + 启动/清理缓冲（每 NIC 约 3 分钟）`；进度按 NIC → 节点对 → 方向（done/total）上报，并显示已用/剩余时间与当前命令/基线。`--duration`/profile 时长即每方向时长；不设单独的时长参数。
 - **NIC/基线/结论**：发起端协商速率（或显式 `baselineMbps`）为基线（Mb/s；Gb/s 自动换算）；利用率 = iperf SUM 带宽 / 基线 × 100；恰好等于 `thresholdPercent`（默认 90）通过；低于则 FAIL（其余测试仍全部执行）；`ethtool` Speed 非法/缺失且无基线覆盖 → SKIP 并附待复测备注；命令/超时/服务端错误 → ERROR。结果排序 ERROR → FAIL → WARN → SKIP → PASS（失败/低带宽优先）；节点结论反映参与健康度，已完成参与的节点即使某个配对失败仍为 PASS。
-- **状态/报告/UI**：`checks[].pairs[]`（含 `clientNIC`/`serverNIC`）、`thresholdPercent`、`nics` 与 `nodes[].nics` 将矩阵带到报告、Web 控制台与 TUI（`IPERF2 RESULTS` 表）。RDMA 仍在未来版本中以同一成对框架预留。
+- **状态/报告/UI**：`checks[].pairs[]`（含 `clientNIC`/`serverNIC`）、`thresholdPercent` 与 `nics` 将矩阵带到报告、Web 控制台与 TUI（`IPERF2 RESULTS` 表）。v0.7.0 仅在 schema/报告中保留 `nodes[].nics` 以兼容旧数据，但始终为空；Web/TUI 隐藏节点 NIC 行，Markdown 显示 `-`。`snc check --check-param` 支持 JSON 对象/数组值（例如嵌套的 `options.nics` 映射）。RDMA 仍在未来版本中以同一成对框架预留。
 
 ---
 
@@ -485,7 +485,10 @@ spec:
         fast:    { duration: 1m }
         durable: { duration: 5m }
       options:
-        nic: eth0
+        nics:                     # 节点 -> NIC -> 地址（IP 或 IP/CIDR），必填
+          node-a: { eth0: 10.0.0.11, eth1: 10.1.0.11 }
+          node-b: { eth0: 10.0.0.12, eth1: 10.1.0.12 }
+        pairMode: same-device      # 或 cross-device
         port: 5001
         streams: 32
         thresholdPercent: 90
@@ -810,7 +813,7 @@ spec:
 
 **第七轮增量确认（v0.5.0 以太网 iperf2 全互连检查，2026-12-26，详见需求分析 §10.7）**：
 
-21. 检查在所有节点对之间运行（含控制节点）；按 nodes.yaml 顺序全局串行执行；所有节点启动服务端并在整个检查期间保持存活；方案 B（runner 集中调度，无协调端口）；正向 + `-R`；仅 TCP；端口 5001、`-P 32`；每方向时长 = 现有检查时长；默认 `eth0`、`nic`/`nics` + 节点 `nics` 映射；以发起端 ethtool 协商速率为基线；恰好 90% 通过，低于 90% 继续执行再 FAIL/报告低带宽配对，速率非法 SKIP 并附待复测备注；显式可达控制节点与 NIC 地址；超时自动延长与按 NIC/配对/方向进度；全部配对明细失败优先列出；`iperf >= 2.1.0` + `ethtool` 经插件 manifest apt/dnf 安装；示例 `iperf2` 默认禁用（D-67~D-70）。
+21. 检查在所有节点对之间运行（含控制节点）；按 nodes.yaml 顺序全局串行执行；所有节点启动服务端并在整个检查期间保持存活；方案 B（runner 集中调度，无协调端口）；正向 + `-R`；仅 TCP；端口 5001、`-P 32`；每方向时长 = 现有检查时长；v0.7.0：必须配置 `options.nics`（节点→NIC→地址映射），旧 `options.nic` 与列表形式 `nics` 被拒绝，`nodes.yaml` 的 `nics` 被拒绝，Web/TUI 隐藏节点 NIC 行，Markdown 显示 `-`；以发起端 ethtool 协商速率为基线；恰好 90% 通过，低于 90% 继续执行再 FAIL/报告低带宽配对，速率非法 SKIP 并附待复测备注；显式可达控制节点与 NIC 地址；超时自动延长与按 NIC/配对/方向进度；全部配对明细失败优先列出；`iperf >= 2.1.0` + `ethtool` 经插件 manifest apt/dnf 安装；示例 `iperf2` 默认禁用（D-67~D-70）。
 
 **第八轮增量确认（v1.6 工作区，2026-12-31）**：
 

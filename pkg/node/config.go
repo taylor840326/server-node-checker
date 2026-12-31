@@ -3,7 +3,6 @@ package node
 import (
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -33,7 +32,10 @@ type Entry struct {
 	Key     string            `yaml:"key"`
 	Labels  map[string]string `yaml:"labels"`
 	RDMA    []string          `yaml:"rdmaDevices"`
-	Nics    map[string]string `yaml:"nics"`
+	// Nics is retained only to detect and reject the removed nodes.yaml
+	// field with a migration hint; NIC addresses now live in the iperf2
+	// plugin option options.nics.<node>.<nic>.
+	Nics map[string]string `yaml:"nics"`
 }
 
 // Config is the parsed nodes.yaml document.
@@ -102,19 +104,8 @@ func ParseConfig(data []byte, path string) (*Config, error) {
 		if e.Port != 0 && (e.Port < 1 || e.Port > 65535) {
 			return nil, fmt.Errorf("node config %s: nodes[%d]: port %d out of range", path, i, e.Port)
 		}
-		for nic, addr := range e.Nics {
-			if strings.TrimSpace(nic) == "" {
-				return nil, fmt.Errorf("node config %s: nodes[%d]: nics: NIC name must not be empty", path, i)
-			}
-			okAddr := net.ParseIP(strings.TrimSpace(addr)) != nil
-			if !okAddr && strings.Contains(addr, "/") {
-				if _, _, err := net.ParseCIDR(strings.TrimSpace(addr)); err == nil {
-					okAddr = true
-				}
-			}
-			if !okAddr {
-				return nil, fmt.Errorf("node config %s: nodes[%d]: nics[%s]: address %q is not a valid IP or IP/CIDR", path, i, nic, addr)
-			}
+		if e.Nics != nil {
+			return nil, fmt.Errorf("node config %s: nodes[%d]: nics is no longer supported in nodes.yaml; move NIC addresses to the iperf2 plugin option options.nics.<node>.<nic>", path, i)
 		}
 	}
 	if c.SSH.Port != 0 && (c.SSH.Port < 1 || c.SSH.Port > 65535) {
@@ -256,7 +247,7 @@ func Resolve(cfg *Config, flags FlagOverrides, hostname string) ([]Node, []DialC
 		if role == RoleControl {
 			hasControl = true
 		}
-		n := Node{Name: name, Address: e.Address, Role: role, User: u, Port: p, Key: k, Labels: e.Labels, RDMA: e.RDMA, Nics: e.Nics}
+		n := Node{Name: name, Address: e.Address, Role: role, User: u, Port: p, Key: k, Labels: e.Labels, RDMA: e.RDMA}
 		nodes = append(nodes, n)
 		dials = append(dials, DialConfig{
 			Host: e.Address, Port: p, User: u,
