@@ -11,9 +11,9 @@
 - 插件仓库（公开）：<https://github.com/taylor840326/server-node-checker-plugins>（`connectivity`、`cpu`、`memory`、`example`、`iperf2` 及 v0.5.1 的 `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`、`sysdisk`/`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi` 源码 + `plugins-v*` Release 插件二进制）
 - 场景仓库（公开）：<https://github.com/taylor840326/server-node-scenarios>（`example` 1.0.2 与 v0.5.1 的 `amd-epyc` 1.0.0）
 - 模块路径：`github.com/taylor840326/server-node-checker`，许可证 Apache-2.0（[LICENSE](LICENSE)）
-- 当前状态：**G0–G5 完成，v0.6.1 已发布**（[Release v0.6.1](https://github.com/taylor840326/server-node-checker/releases/tag/v0.6.1)）：v0.6.1 新增版本更新检查与自升级（`snc version --check` / `snc version --upgrade`、交互式终端自动提示、24 小时检查缓存，支持 Linux amd64/arm64），并为每个插件提供中英文 README 与双语 Agent Skill（`skills/<name>/SKILL.md`）。v0.6.0 将报告默认格式改为 Markdown（`--report-format markdown|json`），把每个 FAIL/ERROR 检查项的原因实时打印到 stderr（TUI 退出后补打），并扩展 `iperf2`：支持 bond/VLAN/veth 网卡名、按 NIC 配置 `baselineMbps` 覆盖与 `pairMode`（默认 `same-device`，`cross-device` 测不同网卡且不同网段的配对）；配套插件 Release `plugins-v0.1.5`。v0.5.1 扩展插件结果协议 `Data.Findings`（外部插件可上报自身生成的 findings 与 SKIP 判定；TUI/Web 无变化），配套发布插件 Release `plugins-v0.1.4`（新增 10 个 AMD-EPYC、存储、主机、DMI、网卡链路与 IPMI 插件）与场景 Release `v1.1.0`（`amd-epyc` 1.0.0）。历史：v0.1.0 交付框架 + CPU/内存检查 + Example 场景；v0.2.0 新增 `snc clean` 清理命令；v0.2.1 修复远端清理的在用检测与命令输出流竞态；v0.3.0 将插件拆分为独立仓库，新增外部插件协议 v1、`snc plugins add/update/remove/list` 与插件仓库管理；v0.4.0 将外部工具清单 `manifest.json` 与 `tools-stress-ng-*` Release 迁入插件仓库，`snc deps` 从插件仓库解析工具规格并扩展路径/版本探测字段；v0.5.0 新增以太网 `iperf2` 全网吞吐检查（覆盖全部节点对、含控制节点、正向 + `-R`、`ethtool` 协商速率基线、90% 阈值、多网卡、runner 串行调度节点对）——作为新插件 `iperf2` 提供，依赖 `iperf >= 2.1.0`/`ethtool`，`nodes.yaml` 支持配置网卡地址，Web/TUI 增加节点对结果表，`example` 场景 1.0.2 默认禁用 `iperf2`（系统盘/数据盘/RDMA 检查仍为 v2 规划）
+- 当前状态：**G0–G5 完成，v0.6.2 已发布**（[Release v0.6.2](https://github.com/taylor840326/server-node-checker/releases/tag/v0.6.2)）：v0.6.2 新增跨节点一致性规则（`Data.Consistency`，仅协议扩展，TUI/Web 无变化）：插件可声明需要在节点间保持一致的指标，只有偏离多数的异常节点会收到 WARN finding（以多数值为准；票数相同/全不相同则所有节点 WARN；单节点运行时从而产生一条 SKIP 一致性 finding）。配套插件 Release `plugins-v0.1.9` 发布 `datadisk` 1.1.0，支持正则/通配符设备模式与跨节点数据盘数量一致性。v0.6.1 新增版本更新检查与自升级（`snc version --check` / `snc version --upgrade`、交互式终端自动提示、24 小时检查缓存，支持 Linux amd64/arm64），并为每个插件提供中英文 README 与双语 Agent Skill（`skills/<name>/SKILL.md`）。v0.6.0 将报告默认格式改为 Markdown（`--report-format markdown|json`），把每个 FAIL/ERROR 检查项的原因实时打印到 stderr（TUI 退出后补打），并扩展 `iperf2`：支持 bond/VLAN/veth 网卡名、按 NIC 配置 `baselineMbps` 覆盖与 `pairMode`（默认 `same-device`，`cross-device` 测不同网卡且不同网段的配对）；配套插件 Release `plugins-v0.1.5`。v0.5.1 扩展插件结果协议 `Data.Findings`（外部插件可上报自身生成的 findings 与 SKIP 判定；TUI/Web 无变化），配套发布插件 Release `plugins-v0.1.4`（新增 10 个 AMD-EPYC、存储、主机、DMI、网卡链路与 IPMI 插件）与场景 Release `v1.1.0`（`amd-epyc` 1.0.0）。历史：v0.1.0 交付框架 + CPU/内存检查 + Example 场景；v0.2.0 新增 `snc clean` 清理命令；v0.2.1 修复远端清理的在用检测与命令输出流竞态；v0.3.0 将插件拆分为独立仓库，新增外部插件协议 v1、`snc plugins add/update/remove/list` 与插件仓库管理；v0.4.0 将外部工具清单 `manifest.json` 与 `tools-stress-ng-*` Release 迁入插件仓库，`snc deps` 从插件仓库解析工具规格并扩展路径/版本探测字段；v0.5.0 新增以太网 `iperf2` 全网吞吐检查（覆盖全部节点对、含控制节点、正向 + `-R`、`ethtool` 协商速率基线、90% 阈值、多网卡、runner 串行调度节点对）——作为新插件 `iperf2` 提供，依赖 `iperf >= 2.1.0`/`ethtool`，`nodes.yaml` 支持配置网卡地址，Web/TUI 增加节点对结果表，`example` 场景 1.0.2 默认禁用 `iperf2`（系统盘/数据盘/RDMA 检查仍为 v2 规划）
   - v0.6.0：`snc check` 报告默认改为 Markdown（`.md`），支持 `--report-format markdown|json`；每个失败/错误检查项的 `[FAIL]`/`[ERROR]` 原因实时打印到 stderr（TUI 退出后补打）；`iperf2` 插件支持 bond/VLAN/veth 风格网卡名（`bond0`、`eth0.3100`、`eth0@if7`）、按 NIC 配置 `baselineMbps` 覆盖，并新增 `pairMode`（默认 `same-device`，可选 `cross-device` 进行不同网卡、不同网段的配对打流）。
-- 插件文档：`server-node-checker-plugins` 中每个插件都有 `plugins/<name>/README.md`（英文）与 `plugins/<name>/README.zh-CN.md`（中文），说明用途、检查项与判定、依赖、参数及使用示例，并在 `skills/<name>/SKILL.md` 提供双语 Agent Skill。
+- 插件文档：`server-node-checker-plugins` 中每个插件都有 `docs/<name>/README.md`（英文）与 `docs/<name>/README.zh-CN.md`（中文），说明用途、检查项与判定、依赖、参数及使用示例，并在 `skills/<name>/SKILL.md` 提供双语 Agent Skill。
 
 ## 为什么用它
 
@@ -43,7 +43,7 @@
 从 GitHub Release 下载静态二进制（Linux）：
 
 ```bash
-curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.6.1/snc-linux-amd64
+curl -LO https://github.com/taylor840326/server-node-checker/releases/download/v0.6.2/snc-linux-amd64
 # 或 snc-linux-arm64
 chmod +x snc-linux-amd64
 sudo mv snc-linux-amd64 /usr/local/bin/snc
@@ -56,7 +56,7 @@ snc version --upgrade   # 下载、校验 SHA-256 并替换当前二进制（Lin
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.6.1" \
+  -ldflags "-s -w -X github.com/taylor840326/server-node-checker/pkg/version.Version=v0.6.2" \
   -o snc ./cmd/snc
 ```
 

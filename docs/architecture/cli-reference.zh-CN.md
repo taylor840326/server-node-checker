@@ -2,7 +2,7 @@
 
 # snc 命令行参数说明（CLI Reference）
 
-> 状态：**v1.4 冻结 + v1.5/v1.6 扩展**（2026-12-31；v1.4 冻结于 2026-12-26：v1.0 + `snc clean` + 外部插件仓库管理 + 外部工具清单迁入插件仓库 + 以太网 iperf2 全互连检查；v1.5 增加 §19 插件上报 findings；v1.6 增加 §20 Markdown 默认报告、`--report-format`、`iperf2.pairMode`/网卡格式/`baselineMbps` 与 stderr 失败行；CLI 参数变化为 `--report-format`）｜适用二进制：`snc`（Server Node Checker）
+> 状态：**v1.4 冻结 + v1.5/v1.6 扩展**（2026-12-31；v1.4 冻结于 2026-12-26：v1.0 + `snc clean` + 外部插件仓库管理 + 外部工具清单迁入插件仓库 + 以太网 iperf2 全互连检查；v1.5 增加 §19 插件上报 findings；v1.6 增加 §20 Markdown 默认报告、`--report-format`、`iperf2.pairMode`/网卡格式/`baselineMbps` 与 stderr 失败行；v1.7 增加 §21 跨节点一致性规则；CLI 参数变化为 `--report-format`）｜适用二进制：`snc`（Server Node Checker）
 > 关联：[需求分析](../product/requirements-analysis.zh-CN.md) v0.9 · [架构设计](architecture.zh-CN.md) v1.0 · [前端 Demo](../../design/demo/index.html)（iperf2 Demo：`design/demo/iperf2/`）
 > `x-status: frozen`。v1.0 契约已于 2026-12-25 冻结（§14）；v1.1 增量新增 `snc clean`（§15）；v1.2 增量新增外部插件仓库命令与 `plugins list` 来源字段（§16）；v1.3 增量将外部工具清单迁入插件仓库并扩展依赖探测字段（§17）；v1.4 增量新增以太网 iperf2 全互连检查、节点 NIC 地址映射与成对插件协议操作（§18）；v1.5 增量仅增加插件上报 findings 的协议扩展（§19）；v1.6 新增 Markdown 默认报告、`--report-format`、iperf2 NIC/配对选项与终端失败行（§20）。标 **♦** 的为初始子命令之外的**建议新增项**（用户未否决，按保留处理）。
 
@@ -945,3 +945,16 @@ snc check --scenario example --config nodes.yaml --only-check iperf2 \
 - 任一检查项以 FAIL 或 ERROR 结束时（含预检 connectivity 错误），runner 在该检查完成后立即向 stderr 写入 `[<VERDICT>] <检查名> (<check-id>): <原因>`（多节点包含节点名），并附带其他失败 finding 提示。该行为独立于 `--quiet`；常规终端摘要仍会在结束时输出（TUI 退出后补打一次）。`--output -` 时 stdout 保持纯净的 Markdown/JSON，失败行写到 stderr。
 - `snc clean --reports` 与旧报告扫描接受带上述 marker 的 Markdown 报告，也继续接受 `tool.name=="server-node-checker"` 的 JSON 报告。
 - 节点 `nics` 值接受 `IP` 或 `IP/CIDR`；CIDR 用于同网段判断与 `cross-device` 配对选择。`iperf2` 的 `pairMode` 接受 `same-device`（默认）与 `cross-device`；`baselineMbps` 接受正数或按 NIC 映射。配对状态/报告行携带 `clientNIC`/`serverNIC`（`nic` 表示当前方向源 NIC）。
+
+
+## 21. 跨节点一致性规则（v0.6.2，仅协议扩展）
+
+- 不新增命令或 CLI 参数，也不改动 TUI/Web。插件 `collect` 结果的 `Data` 增加可选 `consistency` 数组（`pkg/plugin.Data.Consistency`），每项为 `{metric, label?}`：`metric` 为需要在节点间保持一致的数值指标名，`label` 为消息中使用的可选人类可读名称（缺省使用指标名）。
+- 该规则仅适用于自行上报 findings（`Data.Findings`）的单节点插件；成对检查与既有插件不受影响。规则按 metric 去重（以首次出现为准）。
+- 同一检查全部节点采集完成后，runner 对每个声明指标，收集各节点有限数值并比较，检查项额外增加一条名为 `<metric>_consistency` 的 finding：
+  - 所有值相同 => PASS（`<label> consistent across N nodes`）。
+  - 存在唯一覆盖值（多数值）=> 检查级一致性 finding 为 PASS，仅少数派节点额外收到一条 WARN finding（`[<节点>] <label> mismatch: this node reports <值>, majority reports <多数值> (<汇总>)`）；这些节点的节点判定变为 WARN（已为 FAIL/ERROR 时不降级），因此只警告不一致的节点。
+  - 票数相同或所有值互不相同 => 每个上报节点都收到 WARN finding（`no majority`）。
+  - 上报节点少于 2 个（单节点运行，或节点缺少该指标/采集失败）=> 产生一条 SKIP 一致性 finding（`requires at least 2 nodes` 等）。
+- 一致性 finding 追加到该检查的 findings 并参与检查最终判定（Worst）；不产生新检查项，也不会把 FAIL/ERROR 静默改为通过。
+- 插件仓库 `plugins-v0.1.9` 首个使用者为 `datadisk` 1.1.0：`devices` 条目除字面名称外，支持锚定正则与 shell 通配符模式（如 `/dev/sd[a-z]`、`/dev/nvme[0-23]n1`、`/dev/nvme*n1`），并声明 `data_disks` 一致性规则，使数据盘数量偏离多数的节点收到 WARN。

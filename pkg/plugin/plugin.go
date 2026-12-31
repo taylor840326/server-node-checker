@@ -120,6 +120,21 @@ type Data struct {
 	// return detailed explanations and SKIP verdicts. The overall check
 	// verdict is the worst finding verdict (all-SKIP => SKIP).
 	Findings []Finding `json:"findings,omitempty"`
+	// Consistency asks the runner to compare a per-node metric across all
+	// nodes after collection and warn about nodes whose value differs from
+	// the majority. Rules are evaluated only when their metric is reported.
+	Consistency []ConsistencyRule `json:"consistency,omitempty"`
+}
+
+// ConsistencyRule declares a cross-node consistency check for one per-node
+// numeric metric. The runner compares the metric values reported by all
+// nodes: when every value is equal it records a PASS finding; otherwise it
+// marks the inconsistent node(s) WARN. With a unique majority value, only
+// the minority nodes are warned; on a tie, all nodes reporting the metric
+// are warned. Fewer than two nodes reporting the metric yields SKIP.
+type ConsistencyRule struct {
+	Metric string `json:"metric" yaml:"metric"`
+	Label  string `json:"label,omitempty" yaml:"label,omitempty"`
 }
 
 // Finding is one rule outcome reported to the user.

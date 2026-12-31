@@ -709,13 +709,14 @@ func shellQuote(s string) string {
 // ---------- checks ----------
 
 type nodeOutcome struct {
-	verdict  plugin.Verdict
-	message  string
-	errorMsg string
-	metrics  map[string]float64
-	labels   map[string]string
-	findings []plugin.Finding
-	evidence string
+	verdict     plugin.Verdict
+	message     string
+	errorMsg    string
+	metrics     map[string]float64
+	labels      map[string]string
+	findings    []plugin.Finding
+	evidence    string
+	consistency []plugin.ConsistencyRule
 }
 
 func (r *run) runCheck(ctx context.Context, c scenario.CheckSpec) plugin.Verdict {
@@ -879,7 +880,26 @@ func (r *run) runCheck(ctx context.Context, c scenario.CheckSpec) plugin.Verdict
 			evidences = append(evidences, "["+name+"]\n"+o.evidence)
 		}
 	}
+	// Cross-node consistency rules reported by plugins are evaluated against
+	// the metrics collected on every node. Inconsistent nodes are downgraded
+	// to WARN (never overriding an existing FAIL/ERROR) and their message is
+	// replaced by the consistency finding.
+	cr := evaluateConsistency(collectConsistencyRules(outcomes, names), outcomes, names)
+	if len(cr.findings) > 0 {
+		findings = append(findings, cr.findings...)
+		for name, msg := range cr.nodeMessages {
+			if plugin.Verdict(nodeVerdicts[name]).Rank() < plugin.Warn.Rank() {
+				nodeVerdicts[name] = string(plugin.Warn)
+				nodeMessages[name] = msg
+			}
+		}
+	}
 	checkVerdict := plugin.Worst(verdicts...)
+	for _, f := range cr.findings {
+		if f.Verdict.Rank() > checkVerdict.Rank() {
+			checkVerdict = f.Verdict
+		}
+	}
 	errMsgs := make([]string, 0, len(nodeErrors))
 	for _, name := range names {
 		if m, ok := nodeErrors[name]; ok {
@@ -992,6 +1012,7 @@ func (r *run) collectNode(ctx context.Context, rt *nodeRuntime, c scenario.Check
 		return out
 	}
 	out.findings = findings
+	out.consistency = data.Consistency
 	out.verdict = verdict
 	out.message = nodeMessage(verdict, findings)
 	return out

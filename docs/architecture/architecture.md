@@ -4,7 +4,7 @@ English | [简体中文](architecture.zh-CN.md)
 
 | Item | Content |
 |---|---|
-| Document version | v1.0 (G0–G5 complete + v0.2.0 `snc clean` increment + v0.3.0 external plugin repository increment + v0.4.0 external tool manifest moved into plugin repository increment + v0.5.0 Ethernet iperf2 full-mesh check increment + v0.5.1 plugin-reported findings increment + v1.6 working-tree Markdown report / iperf2 NIC & pairing / terminal failure lines increment + v0.1.2 memory default 80% adjustment) |
+| Document version | v1.0 (G0–G5 complete + v0.2.0 `snc clean` increment + v0.3.0 external plugin repository increment + v0.4.0 external tool manifest moved into plugin repository increment + v0.5.0 Ethernet iperf2 full-mesh check increment + v0.5.1 plugin-reported findings increment + v0.6.2 cross-node consistency rules increment + v1.6 working-tree Markdown report / iperf2 NIC & pairing / terminal failure lines increment + v0.1.2 memory default 80% adjustment) |
 | Date | 2026-12-26 |
 | Status | **G0 requirements, G1 architecture, and G2 CLI contract confirmed and frozen** (increment v1.1: `snc clean`; v1.2: external plugin repository; v1.3: tool manifest moved into plugin repository; v1.4: Ethernet iperf2 full-mesh check; v1.5: plugin-reported findings increment; v1.6 working tree: Markdown default report + `--report-format`, iperf2 NIC/pairMode/baselineMbps, terminal failure lines); G3 implementation complete, G4 verification records in `docs/qa/test-report.md`, G5 release process in `.github/workflows/` (repositories `taylor840326/server-node-checker` and standalone plugin repository `taylor840326/server-node-checker-plugins`) |
 | Input | `docs/product/requirements-analysis.md` v0.9 |
@@ -95,7 +95,7 @@ server-node-checker/
 ```
 
 > `internal/` is no longer used; all internal implementations live under `pkg/`.
-> **Plugin implementations (connectivity/cpu/memory/example, and iperf2 since v0.5.0) have been maintained since v0.3.0 in the standalone GitHub repository `server-node-checker-plugins`** (ADR-014): `plugins/<name>/` source + `cmd/snc-plugin-<name>/` entry (`pluginmain.Main`) + `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/` (CI + `plugins-v*` Release + manual tool release `tools-release.yml`); this repository keeps the plugin SDK/protocol/host (`pkg/plugin`, `pkg/pluginrepo`) and the main flow. The main repository no longer compiles any built-in inspection plugins, nor embeds a tool manifest. The v0.5.0 `iperf2` plugin is declared `pairwise: true` in the catalog and its binary supports the `server`/`client` subcommands. v0.5.1 adds the `Data.Findings` protocol extension: external plugins may return their own findings/verdict (including SKIP) and the host uses them instead of criteria rules when present; plugin repo `plugins-v0.1.4` adds `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`, `sysdisk`, `datadisk`, `host-baseline`, `dmi`, `nic-link`, `ipmi`.
+> **Plugin implementations (connectivity/cpu/memory/example, and iperf2 since v0.5.0) have been maintained since v0.3.0 in the standalone GitHub repository `server-node-checker-plugins`** (ADR-014): `plugins/<name>/` source + `cmd/snc-plugin-<name>/` entry (`pluginmain.Main`) + `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/` (CI + `plugins-v*` Release + manual tool release `tools-release.yml`); this repository keeps the plugin SDK/protocol/host (`pkg/plugin`, `pkg/pluginrepo`) and the main flow. The main repository no longer compiles any built-in inspection plugins, nor embeds a tool manifest. The v0.5.0 `iperf2` plugin is declared `pairwise: true` in the catalog and its binary supports the `server`/`client` subcommands. v0.5.1 adds the `Data.Findings` protocol extension: external plugins may return their own findings/verdict (including SKIP) and the host uses them instead of criteria rules when present; v0.6.2 adds `Data.Consistency`: after per-node collection the runner compares each declared metric across nodes, adds a PASS/SKIP `*_consistency` finding, and raises only minority nodes (or all nodes on a tie) to WARN; plugin repo `plugins-v0.1.4` adds `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`, `sysdisk`, `datadisk`, `host-baseline`, `dmi`, `nic-link`, `ipmi`.
 > **Scenarios (scenario + default criteria) are maintained in the standalone GitHub repository `server-node-scenarios`** (D-22 / P-17), not placed in this repository and not embedded in the binary; this repository only keeps test samples under `tests/fixtures/scenarios/`.
 
 ---
@@ -138,6 +138,12 @@ type Data struct {            // Collect output
     Evidence string             // command output / evidence text
     Pairs    []PairResult       // pairwise checks (iperf2 since v0.5.0)
     Findings []Finding          // plugin-computed findings (v0.5.1): non-empty => host uses directly
+    Consistency []ConsistencyRule // cross-node consistency rules (v0.6.2): metrics that must agree across nodes
+}
+
+type ConsistencyRule struct { // v0.6.2 protocol extension
+    Metric string // metric key whose collected value is compared across nodes
+    Label  string // optional human-readable name used in finding messages
 }
 
 type Finding struct {         // Analyze output (single rule hit)

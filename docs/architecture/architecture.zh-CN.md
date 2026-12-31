@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.0（G0–G5 完成 + v0.2.0 `snc clean` 增量 + v0.3.0 外部插件仓库增量 + v0.4.0 外部工具清单迁入插件仓库增量 + v0.5.0 以太网 iperf2 全互连检查增量 + v0.5.1 插件上报判定结果增量 + v1.6 工作区 Markdown 报告 / iperf2 网卡与配对 / 终端失败行增量 + v0.1.2 内存默认 80% 调整） |
+| 文档版本 | v1.0（G0–G5 完成 + v0.2.0 `snc clean` 增量 + v0.3.0 外部插件仓库增量 + v0.4.0 外部工具清单迁入插件仓库增量 + v0.5.0 以太网 iperf2 全互连检查增量 + v0.5.1 插件上报判定结果增量 + v0.6.2 跨节点一致性规则增量 + v1.6 工作区 Markdown 报告 / iperf2 网卡与配对 / 终端失败行增量 + v0.1.2 内存默认 80% 调整） |
 | 日期 | 2026-12-26 |
 | 状态 | **G0 需求、G1 架构、G2 CLI 契约已确认并冻结**（增量 v1.1：`snc clean`；v1.2：外部插件仓库；v1.3：工具清单迁入插件仓库；v1.4：以太网 iperf2 全互连检查；v1.5：插件上报判定结果增量；v1.6 工作区：Markdown 默认报告 + `--report-format`、iperf2 网卡/pairMode/baselineMbps、终端失败行）；G3 实现完成，G4 验证记录见 `docs/qa/test-report.md`，G5 发布流程见 `.github/workflows/`（仓库 `taylor840326/server-node-checker` 与独立插件仓库 `taylor840326/server-node-checker-plugins`） |
 | 输入 | `docs/product/requirements-analysis.zh-CN.md` v0.9 |
@@ -95,7 +95,7 @@ server-node-checker/
 ```
 
 > `internal/` 不再使用；所有内部实现位于 `pkg/`。
-> **插件实现（connectivity/cpu/memory/example，v0.5.0 起新增 iperf2）自 v0.3.0 起维护在独立 GitHub 仓库 `server-node-checker-plugins`**（ADR-014）：`plugins/<name>/` 源码 + `cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）+ `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/`（CI + `plugins-v*` Release + 手动工具发布 `tools-release.yml`）；本仓库保留插件 SDK/协议/宿主（`pkg/plugin`、`pkg/pluginrepo`）与主流程。主仓库不再编译任何内置检查插件，也不再内嵌工具清单。v0.5.0 的 `iperf2` 插件在 catalog 中声明 `pairwise: true`，其二进制支持 `server`/`client` 子命令。v0.5.1 增加 `Data.Findings` 协议扩展：外部插件可返回自身生成的 findings/判定（含 SKIP），宿主在非空时直接使用而不再按 criteria 规则求值；插件仓库 `plugins-v0.1.4` 新增 `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`、`sysdisk`、`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi`。
+> **插件实现（connectivity/cpu/memory/example，v0.5.0 起新增 iperf2）自 v0.3.0 起维护在独立 GitHub 仓库 `server-node-checker-plugins`**（ADR-014）：`plugins/<name>/` 源码 + `cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）+ `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/`（CI + `plugins-v*` Release + 手动工具发布 `tools-release.yml`）；本仓库保留插件 SDK/协议/宿主（`pkg/plugin`、`pkg/pluginrepo`）与主流程。主仓库不再编译任何内置检查插件，也不再内嵌工具清单。v0.5.0 的 `iperf2` 插件在 catalog 中声明 `pairwise: true`，其二进制支持 `server`/`client` 子命令。v0.5.1 增加 `Data.Findings` 协议扩展：外部插件可返回自身生成的 findings/判定（含 SKIP），宿主在非空时直接使用而不再按 criteria 规则求值；插件仓库 `plugins-v0.1.4` 新增 `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`、`sysdisk`、`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi`。v0.6.2 增加 `Data.Consistency` 协议扩展：每个节点采集完成后 runner 跨节点比较声明指标，追加 PASS/SKIP 的 `*_consistency` finding，并仅将偏离多数的少数节点（平票时全部节点）提升为 WARN。
 > **场景（scenario + 默认 criteria）维护在独立 GitHub 仓库 `server-node-scenarios`**（D-22 / P-17），不放入本仓库、不内嵌进二进制；本仓库仅在 `tests/fixtures/scenarios/` 放测试用样例。
 
 ---
@@ -138,6 +138,12 @@ type Data struct {            // Collect 输出
     Evidence string             // 命令输出 / 证据文本
     Pairs    []PairResult       // 成对检查（v0.5.0 起为 iperf2）
     Findings []Finding          // 插件上报的 findings（v0.5.1）：非空时宿主直接使用
+    Consistency []ConsistencyRule // 跨节点一致性规则（v0.6.2）：需要在节点间保持一致的指标
+}
+
+type ConsistencyRule struct { // v0.6.2 协议扩展
+    Metric string // 需要在节点间比较收集值的指标键
+    Label  string // 可选的人类可读名称，用于 finding 消息
 }
 
 type Finding struct {         // Analyze 输出（单条规则命中）
