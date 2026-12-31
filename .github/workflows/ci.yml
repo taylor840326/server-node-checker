@@ -153,7 +153,7 @@ jobs:
           ./dist/snc plugins add /tmp/plugin-repo --name ci --yes
           ./dist/snc check --scenario example --scenario-dir /tmp/scenarios/scenarios --yes --no-tui \
             --duration 1m --check-param memory.targetPercent=20 --check-param memory.workers=2 \
-            --criteria tests/e2e/example-short-criteria.yaml --output dist/e2e-report.json
+            --criteria tests/e2e/example-short-criteria.yaml --report-format json --output dist/e2e-report.json
           python3 - <<'PY'
           import json
           r = json.load(open("dist/e2e-report.json"))

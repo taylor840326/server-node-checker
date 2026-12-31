@@ -10,7 +10,7 @@ snc scenarios pull --repo /work/dist/e2e/scenarios-repo --force >/dev/null
 snc plugins add /work/dist/e2e/plugins-repo --name local --yes >/dev/null
 snc check --scenario example --config /work/dist/e2e/multi/nodes.yaml --yes --no-tui --duration 1m \
   --check-param memory.targetPercent=20 --check-param memory.workers=2 \
-  --criteria /work/tests/e2e/example-short-criteria.yaml \
+  --criteria /work/tests/e2e/example-short-criteria.yaml --report-format json \
   --output /work/dist/e2e/example-multi.json
 # Remote temp dirs are cleaned at the end of a run and their ledger entries dropped.
 if [ -f /root/.local/state/snc/artifacts.json ] && grep -q 'remote-dir' /root/.local/state/snc/artifacts.json; then

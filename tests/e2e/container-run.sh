@@ -61,7 +61,7 @@ SH
 chmod 0755 /usr/local/bin/iperf /usr/local/bin/ethtool
 set +e
 snc check --scenario example --yes --no-tui --only-check iperf2 \
-  --check-param iperf2.enabled=true --duration 1m \
+  --check-param iperf2.enabled=true --duration 1m --report-format json \
   --output /work/dist/e2e/example-iperf2-error.json > /tmp/iperf2-error.log 2>&1
 IPERF_EXIT=$?
 set -e
@@ -76,7 +76,7 @@ grep -q 'iperf 2.1.8 (ok)' /tmp/iperf2-error.log
 echo "==> FAIL path (memory target 20% violates default >=80% rule)"
 set +e
 snc check --scenario example --yes --no-tui --duration 1m \
-  --check-param memory.targetPercent=20 --check-param memory.workers=2 \
+  --check-param memory.targetPercent=20 --check-param memory.workers=2 --report-format json \
   --output /work/dist/e2e/example-fail.json > /tmp/fail.log 2>&1
 FAIL_EXIT=$?
 set -e
@@ -91,7 +91,7 @@ grep -q 'exit=1' /tmp/fail.log
 echo "==> PASS path (relaxed criteria) with Web console & API"
 snc check --scenario example --yes --no-tui --duration 1m \
   --check-param memory.targetPercent=20 --check-param memory.workers=2 \
-  --criteria /work/tests/e2e/example-short-criteria.yaml \
+  --criteria /work/tests/e2e/example-short-criteria.yaml --report-format json \
   --web --web-addr 127.0.0.1:8787 --web-user admin --web-password secret \
   --output /work/dist/e2e/example-pass.json > /tmp/pass.log 2>&1 &
 PID=$!
