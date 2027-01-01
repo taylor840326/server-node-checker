@@ -47,13 +47,17 @@ func Probe(ctx context.Context, exec node.Executor, tool Tool, platform string) 
 		}
 	}
 	candidates = append(candidates, req.Name)
+	var lastErr error
 	for _, cand := range candidates {
 		found, ver, err := toolVersion(ctx, exec, cand, tool.Spec.VersionArgs, tool.Spec.VersionPattern)
 		if err != nil {
-			res.Status = "error"
-			res.Detail = err.Error()
-			return res
+			// A configured candidate that cannot be executed (for example an
+			// absolute install-dir path that does not exist yet) must not hide
+			// a working binary found through a later candidate such as PATH.
+			lastErr = err
+			continue
 		}
+		lastErr = nil
 		if !found {
 			continue
 		}
@@ -77,6 +81,11 @@ func Probe(ctx context.Context, exec node.Executor, tool Tool, platform string) 
 		if cand != req.Name {
 			res.Detail = "found at " + cand
 		}
+		return res
+	}
+	if lastErr != nil {
+		res.Status = "error"
+		res.Detail = lastErr.Error()
 		return res
 	}
 	res.Status = StatusMissing

@@ -204,8 +204,9 @@ func TestProxyEnv(t *testing.T) {
 }
 
 type probeExec struct {
-	outputs map[string]string
-	calls   [][]string
+	outputs  map[string]string
+	errPaths map[string]bool
+	calls    [][]string
 }
 
 func (e *probeExec) Name() string { return "fake" }
@@ -214,6 +215,9 @@ func (e *probeExec) Run(ctx context.Context, argv []string, opts node.RunOptions
 	key := strings.Join(argv, " ")
 	if out, ok := e.outputs[key]; ok {
 		return node.Result{ExitCode: 0, Stdout: out}, nil
+	}
+	if e.errPaths != nil && e.errPaths[argv[0]] {
+		return node.Result{}, &fs.PathError{Op: "fork/exec", Path: argv[0], Err: fs.ErrNotExist}
 	}
 	return node.Result{ExitCode: 127, Stderr: "not found"}, nil
 }
@@ -224,6 +228,60 @@ func (e *probeExec) Copy(ctx context.Context, localPath, remotePath string, mode
 	return nil
 }
 func (e *probeExec) Close() error { return nil }
+
+func TestWithInstallDirAddsProbeCandidate(t *testing.T) {
+	tool := Tool{Name: "iperf", Spec: ToolSpec{Paths: []string{"/opt/custom/iperf"}}}
+	got := WithInstallDir(tool, "/tmp/tools")
+	want := []string{"/tmp/tools/iperf", "/opt/custom/iperf"}
+	if !reflect.DeepEqual(got.Spec.Paths, want) {
+		t.Fatalf("paths = %v, want %v", got.Spec.Paths, want)
+	}
+	if !reflect.DeepEqual(tool.Spec.Paths, []string{"/opt/custom/iperf"}) {
+		t.Fatal("WithInstallDir must not mutate the input tool")
+	}
+	if again := WithInstallDir(got, "/tmp/tools"); !reflect.DeepEqual(again.Spec.Paths, want) {
+		t.Fatalf("duplicate candidate added: %v", again.Spec.Paths)
+	}
+}
+
+func TestReprobeInstalledPathWhenNotOnPath(t *testing.T) {
+	exec := &probeExec{outputs: map[string]string{
+		"/tmp/tools/iperf --version": "iperf 2.2.2 (11 November 2026) pthreads (community)",
+	}}
+	tool := Tool{
+		Name:        "iperf",
+		Requirement: plugin.Requirement{Name: "iperf", MinVersion: "2.1.0"},
+		Spec:        ToolSpec{VersionArgs: []string{"--version"}, VersionPattern: `([0-9]+\.[0-9]+(\.[0-9]+)?)`},
+	}
+	if !reprobeOK(context.Background(), exec, tool, "linux/amd64", "/tmp/tools/iperf") {
+		t.Fatal("installed binary outside PATH should be accepted after re-probing its absolute path")
+	}
+	tool.Requirement.MinVersion = "3.0.0"
+	if reprobeOK(context.Background(), exec, tool, "linux/amd64", "/tmp/tools/iperf") {
+		t.Fatal("binary below the minimum version must not pass re-probe")
+	}
+}
+
+func TestProbeSkipsUnrunnableCandidate(t *testing.T) {
+	exec := &probeExec{
+		outputs:  map[string]string{"iperf --version": "iperf 2.2.2 (11 November 2026) pthreads (community)"},
+		errPaths: map[string]bool{"/tmp/tools/iperf": true},
+	}
+	tool := Tool{
+		Name:        "iperf",
+		Requirement: plugin.Requirement{Name: "iperf", MinVersion: "2.1.0"},
+		Spec:        ToolSpec{Paths: []string{"/tmp/tools/iperf"}, VersionArgs: []string{"--version"}, VersionPattern: `([0-9]+\.[0-9]+(\.[0-9]+)?)`},
+	}
+	res := Probe(context.Background(), exec, tool, "linux/amd64")
+	if res.Status != StatusOK || res.Found != "2.2.2" || res.Path != "iperf" {
+		t.Fatalf("probe should skip the unrunnable candidate and fall back to PATH: %+v", res)
+	}
+	// If every candidate errors, the probe reports the error instead of missing.
+	exec2 := &probeExec{errPaths: map[string]bool{"/tmp/tools/iperf": true, "iperf": true}}
+	if r := Probe(context.Background(), exec2, tool, "linux/amd64"); r.Status != "error" {
+		t.Fatalf("all-error probe = %+v, want error", r)
+	}
+}
 
 func TestProbePathsVersionArgsAndPattern(t *testing.T) {
 	exec := &probeExec{outputs: map[string]string{

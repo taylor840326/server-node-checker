@@ -33,7 +33,7 @@
 | 外部插件管理（v0.3.0） | 默认预置官方仓库 `official`；支持添加私有/定制仓库（`snc plugins add <owner/repo|URL|local-dir> --yes`）、`update` 刷新、`remove` 只删登记与 catalog（不级联删已下载文件）、`list` 输出 `SOURCE/REPO`；下载需 `--yes`；多仓库同名冲突报错；二进制在每个目标节点本地分发并校验 sha256 执行 |
 | 场景 | `example` 1.0.4（`fast` 1h / `durable` 24h，均可 `--duration` 或场景内覆盖；v0.5.0 新增默认禁用的 `iperf2`，fast 每方向 1m / durable 每方向 5m，可用 `--check-param iperf2.enabled=true` 启用）；v0.5.1 场景仓库 v1.1.0 新增 `amd-epyc` 1.0.0（connectivity + `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`，fast 1m / durable 5m） |
 | 多节点 | `--config nodes.yaml` 指定节点；支持 root 直接执行、普通用户免密 sudo、以及 **sudo 交互密码**（TTY 下掩码输入、仅存内存、可复用全部节点） |
-| 依赖 | `snc deps check|install --scenario example [--yes]`；安装优先级：GitHub 预编译静态资产 → apt → dnf(EPEL)；支持 `HTTPS_PROXY`/`HTTP_PROXY`；工具包括 `stress-ng >= 0.18.0`（CPU/内存），启用 `iperf2` 时还包括 `iperf >= 2.1.0` + `ethtool >= 1.0`；v0.5.1 插件另外声明 `dmidecode >= 3.0`、`smartmontools >= 7.0`、`ipmitool >= 1.8.18`，均由插件仓库 `manifest.json` 提供 |
+| 依赖 | `snc deps check|install --scenario example [--yes]`；安装优先级：GitHub 预编译静态资产（优先 stress-ng、iperf2、ethtool，sha256 校验）→ apt → dnf(EPEL)；支持 `HTTPS_PROXY`/`HTTP_PROXY`；工具包括 `stress-ng >= 0.18.0`（CPU/内存），启用 `iperf2` 时还包括 `iperf >= 2.1.0` + `ethtool >= 1.0`；v0.5.1 插件另外声明 `dmidecode >= 3.0`、`smartmontools >= 7.0`、`ipmitool >= 1.8.18`，均由插件仓库 `manifest.json` 提供 |
 | 呈现 | TUI（bubbletea/lipgloss，英文多色）、`--web` 只读 Web 控制台、状态 API、Markdown/JSON 报告（默认 Markdown）+ 终端摘要 |
 | 清理（v0.2.0，v0.2.1 修复，v0.3.0 默认含插件） | `snc clean`：按生成物台账清理报告/日志/拉取场景/插件二进制与缓存/本地临时残留；`--remote --config nodes.yaml` 清理远端临时目录，`--tools` 删除 `snc` 新装的工具二进制；`--dry-run` 预览、`--yes` 确认；修改过的文件需 `--force`；系统软件包与 `known_hosts` 永不清理 |
 | 预留 | RDMA（`amd-rdma`/Mellanox）仍为后续工作；`sysdisk`/`datadisk` 已作为独立插件列入 catalog `plugins-v0.1.4`（不在 `example` 中）；以太网 `iperf2` 已在 v0.5.0 实现 |
@@ -173,9 +173,9 @@ server-node-scenarios/
 
 ## 外部工具与依赖分发
 
-- CPU/内存检查依赖 `stress-ng >= 0.18.0`；v0.5.0 的 `iperf2` 检查另需 `iperf >= 2.1.0`（用于 `-R`）与 `ethtool`（清单条目带 apt/dnf 包名）。v0.5.1 插件声明 `dmidecode >= 3.0`（`amd-memory`、`dmi`）、`smartmontools >= 7.0`（`sysdisk`、`datadisk`）、`ethtool >= 5.0`（`nic-link`）与 `ipmitool >= 1.8.18`（`ipmi`）；`amd-cpu`/`amd-numa`/`amd-iommu`/`host-baseline` 无外部工具依赖。`snc deps install --scenario example --yes` 会按顺序尝试：插件仓库 GitHub Release 静态资产（`server-node-checker-plugins` 的 `tools-stress-ng-<ver>`，带 sha256 校验）→ `apt` → `dnf`（RHEL 允许 EPEL）。也可在 `snc check` 时用 `--install-deps --yes` 自动安装。当 `iperf2` 禁用（example 默认）时，`iperf`/`ethtool` 不属于依赖集。
+- CPU/内存检查依赖 `stress-ng >= 0.18.0`；`iperf2` 检查另需 `iperf >= 2.1.0`（用于 `-R`）与 `ethtool >= 1.0`。v0.5.1 插件声明 `dmidecode >= 3.0`（`amd-memory`、`dmi`）、`smartmontools >= 7.0`（`sysdisk`、`datadisk`）、`ethtool >= 5.0`（`nic-link`）与 `ipmitool >= 1.8.18`（`ipmi`）；`amd-cpu`/`amd-numa`/`amd-iommu`/`host-baseline` 无外部工具依赖。`snc deps install --scenario example --yes` 会按顺序尝试：插件仓库 GitHub Release 静态资产（带 sha256 校验；`stress-ng`、`iperf2`（安装为 `/usr/local/bin/iperf`）与 `ethtool`（安装为 `/usr/local/bin/ethtool`）均提供 `linux/amd64`、`linux/arm64` 静态资产）→ `apt` → `dnf`（RHEL 允许 EPEL）。资产或对应 Release 不可用时，依次回退到 apt、dnf。也可在 `snc check` 时用 `--install-deps --yes` 自动安装。当 `iperf2` 禁用（example 默认）时，`iperf`/`ethtool` 不属于依赖集。
 - 外部工具清单 `manifest.json` 随插件仓库分发（v0.4.0 起）：`snc plugins add/update --yes` 在拉取插件 `catalog.yaml` 时一并拉取/校验并缓存到 `~/.local/share/snc/plugins/<repo>/manifest.json`；`snc deps` 按声明该依赖的插件所属仓库解析工具规格（多仓库不同定义会报错；缺失条目回退 PATH 与 apt/dnf）。manifest 可选 `paths`/`versionArgs`/`versionPattern` 探测字段；可执行文件存在但版本无法解析且要求最低版本时为 `unknown`，`deps install` 拒绝覆盖安装。
-- 清单与工具发布流程维护在 [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins)：其 `manifest.json` 钉扎 `repo/releaseTag/assets/sha256`，由插件仓库 `tools-release.yml` 构建（amd64/arm64）并回填校验和，构建脚本为插件仓库 `scripts/build-stress-ng.sh`。主仓库不再内嵌 `tools/manifest.json`；旧 `tools-stress-ng-0.18.07` 主仓库 Release 仅保留兼容 v0.3.0。
+- 清单与工具发布流程维护在 [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins)：其 `manifest.json` 钉扎 `repo/releaseTag/assets/sha256`。`tools-release.yml` 构建静态 `stress-ng`（amd64/arm64，`scripts/build-stress-ng.sh`）并发布 `tools-stress-ng-<ver>`；`tools-release-iperf2-ethtool.yml` 构建静态 iperf2 与 ethtool（`scripts/build-iperf2.sh`、`scripts/build-ethtool.sh`），分别发布 `tools-iperf2-<ver>` 与 `tools-ethtool-<ver>`，执行静态链接/版本/回环冒烟测试并回填 `manifest.json` 校验和。主仓库不再内嵌 `tools/manifest.json`；旧 `tools-stress-ng-0.18.07` 主仓库 Release 仅保留兼容 v0.3.0。
 - 所有依赖安装写入 `/usr/local/bin`（`--install-dir` 可改），临时目录与下载内容原子替换；支持 `HTTP_PROXY`/`HTTPS_PROXY`。
 
 ## 开发与测试
@@ -198,7 +198,7 @@ CI/CD（GitHub Actions）：
 
 - [ci.yml](.github/workflows/ci.yml)：gofmt、`go vet`、`go test -race`、linux amd64/arm64 静态交叉编译、status schema 校验、内嵌 Web 资产检查。
 - [release.yml](.github/workflows/release.yml)：推送 `v*` 标签时构建并发布 `snc-linux-amd64`、`snc-linux-arm64` 与 `SHA256SUMS`。每次发布必须在 `.github/release-notes/<tag>.md` 提供中英文变更说明，缺少该文件时工作流直接失败；已存在的 Release 会同步更新说明。
-- 插件仓库 [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins) 的 `.github/workflows/`：`ci.yml`（gofmt / vet / test / 双架构构建 / catalog 与 manifest 校验）、`release.yml`（推送 `plugins-v*` tag 时构建并发布插件二进制、catalog 与 checksums，并回填 catalog sha256）与 `tools-release.yml`（手动触发，构建静态 `stress-ng`、发布 `tools-stress-ng-<ver>` Release 并回填 `manifest.json`）。
+- 插件仓库 [server-node-checker-plugins](https://github.com/taylor840326/server-node-checker-plugins) 的 `.github/workflows/`：`ci.yml`（gofmt / vet / test / 双架构构建 / catalog 与 manifest 校验）、`release.yml`（推送 `plugins-v*` tag 时构建并发布插件二进制、catalog 与 checksums，并回填 catalog sha256）、`tools-release.yml`（手动触发，构建静态 `stress-ng`、发布 `tools-stress-ng-<ver>` Release 并回填 `manifest.json`）与 `tools-release-iperf2-ethtool.yml`（手动触发，构建静态 iperf2/ethtool，分别发布 `tools-iperf2-<ver>`、`tools-ethtool-<ver>`，执行静态链接/版本/回环冒烟测试并回填 `manifest.json`）。
 
 ## 仓库结构
 

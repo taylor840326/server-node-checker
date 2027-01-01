@@ -430,14 +430,15 @@ func (r *run) preflight(ctx context.Context) bool {
 			}
 			for _, tool := range tools {
 				req := tool.Requirement
-				pr := deps.Probe(ctx, rt.exec, tool, rt.platform)
+				probeTool := deps.WithInstallDir(tool, r.opts.InstallDir)
+				pr := deps.Probe(ctx, rt.exec, probeTool, rt.platform)
 				if pr.Status == deps.StatusOK {
 					rt.notes = append(rt.notes, fmt.Sprintf("%s %s (%s)", req.Name, pr.Found, pr.Status))
 					continue
 				}
 				if r.opts.InstallDeps {
 					r.log("INFO", "%s: installing %s (was %s)", rt.node.Name, req.Name, pr.Status)
-					act, err := deps.Install(ctx, rt.exec, rt.node.Name, tool, deps.InstallOptions{
+					act, err := deps.Install(ctx, rt.exec, rt.node.Name, probeTool, deps.InstallOptions{
 						Source: r.opts.DepsSource, InstallDir: r.opts.InstallDir, Platform: rt.platform,
 						Logf: func(format string, args ...any) { r.log("INFO", format, args...) },
 					})
@@ -445,7 +446,7 @@ func (r *run) preflight(ctx context.Context) bool {
 						rt.err = fmt.Errorf("dependency %s install failed: %w", req.Name, err)
 						break
 					}
-					pr2 := deps.Probe(ctx, rt.exec, tool, rt.platform)
+					pr2 := deps.Probe(ctx, rt.exec, probeTool, rt.platform)
 					if pr2.Status != deps.StatusOK {
 						rt.err = fmt.Errorf("dependency %s still not satisfied after install (%s)", req.Name, pr2.Status)
 						break

@@ -57,6 +57,25 @@ type InstallAction struct {
 	ExistedBefore bool `json:"existedBefore,omitempty"`
 }
 
+// WithInstallDir returns a copy of tool whose probe candidates include the
+// binary installed under installDir. This lets probes find tools installed
+// with a custom --install-dir even when that directory is not on PATH.
+func WithInstallDir(tool Tool, installDir string) Tool {
+	if installDir == "" {
+		return tool
+	}
+	cand := path.Join(installDir, tool.Name)
+	paths := tool.Spec.Paths
+	for _, p := range paths {
+		if p == cand {
+			return tool
+		}
+	}
+	out := tool
+	out.Spec.Paths = append([]string{cand}, paths...)
+	return out
+}
+
 // Install probes and installs one tool on one node according to the source
 // order (auto: github -> apt -> dnf), then re-probes.
 func Install(ctx context.Context, exec node.Executor, nodeName string, tool Tool, opts InstallOptions) (InstallAction, error) {
@@ -176,7 +195,7 @@ func trySource(ctx context.Context, exec node.Executor, nodeName string, tool To
 		if res, err := exec.Run(ctx, []string{"install", "-m", "0755", remote, dest}, node.RunOptions{Sudo: true, Timeout: 2 * time.Minute}); err != nil || res.ExitCode != 0 {
 			return false, act, fmt.Errorf("install asset: %w (exit %d) %s", err, res.ExitCode, strings.TrimSpace(res.Stderr))
 		}
-		return reprobeOK(ctx, exec, tool, platform), act, nil
+		return reprobeOK(ctx, exec, tool, platform, dest), act, nil
 
 	case SourceApt:
 		pkg := req.Apt
@@ -199,7 +218,7 @@ func trySource(ctx context.Context, exec node.Executor, nodeName string, tool To
 				return false, act, fmt.Errorf("apt install %s failed: %v %s", pkg, err, strings.TrimSpace(res.Stderr))
 			}
 		}
-		if !reprobeOK(ctx, exec, tool, platform) {
+		if !reprobeOK(ctx, exec, tool, platform, "") {
 			return false, act, fmt.Errorf("apt install %s finished but %s is still not satisfied", pkg, req.Name)
 		}
 		return true, act, nil
@@ -227,7 +246,7 @@ func trySource(ctx context.Context, exec node.Executor, nodeName string, tool To
 				return false, act, fmt.Errorf("dnf install %s failed: %v %s", pkg, err, strings.TrimSpace(res2.Stderr))
 			}
 		}
-		if !reprobeOK(ctx, exec, tool, platform) {
+		if !reprobeOK(ctx, exec, tool, platform, "") {
 			return false, act, fmt.Errorf("dnf install %s finished but %s is still not satisfied", pkg, req.Name)
 		}
 		return true, act, nil
@@ -235,9 +254,21 @@ func trySource(ctx context.Context, exec node.Executor, nodeName string, tool To
 	return false, act, fmt.Errorf("unknown source %q", source)
 }
 
-func reprobeOK(ctx context.Context, exec node.Executor, tool Tool, platform string) bool {
+func reprobeOK(ctx context.Context, exec node.Executor, tool Tool, platform, installedPath string) bool {
 	p := Probe(ctx, exec, tool, platform)
-	return p.Status == StatusOK
+	if p.Status == StatusOK {
+		return true
+	}
+	// A binary installed into a custom --install-dir is not on PATH yet, so
+	// probe the installed destination directly instead of reporting failure.
+	if installedPath == "" {
+		return false
+	}
+	found, ver, err := toolVersion(ctx, exec, installedPath, tool.Spec.VersionArgs, tool.Spec.VersionPattern)
+	if err != nil || !found || ver == "" || ver == "unknown" {
+		return false
+	}
+	return tool.Requirement.MinVersion == "" || VersionCompare(ver, tool.Requirement.MinVersion) >= 0
 }
 
 func proxyEnv(extra map[string]string) map[string]string {

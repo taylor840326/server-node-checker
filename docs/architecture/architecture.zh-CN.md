@@ -636,7 +636,7 @@ spec:
 - 仓库 `server-node-checker`（GitHub 账号 `taylor840326`）：
   - `ci.yml`：`golangci-lint`、`go test ./... -race`、`go build`（linux/amd64、linux/arm64，`CGO_ENABLED=0`）、schema 校验、前端资源构建检查。
   - `release.yml`：tag `v*` 触发，构建 `snc-linux-amd64`、`snc-linux-arm64`，生成 `SHA256SUMS`，创建带双语发布说明的 GitHub Release。
-  - `tools-release.yml` 已迁至插件仓库 `server-node-checker-plugins`（手动触发）：在 GitHub 托管 runner（`ubuntu-latest`、`ubuntu-24.04-arm`）上构建静态工具（如 stress-ng，`scripts/build-stress-ng.sh`），发布 `tools-stress-ng-<ver>` Release（资产 `stress-ng-linux-{amd64,arm64}` + `SHA256SUMS`）并回填该仓库根目录 `manifest.json` 的 `releaseTag`/sha256；`iperf` 与 `ethtool` 为 manifest 条目，声明 apt/dnf 包名与版本探测（无需静态资产）；主仓库旧 `tools-stress-ng-0.18.07` Release 保留只读用于兼容 v0.3.0 二进制（D-61）。
+  - 插件仓库 `server-node-checker-plugins` 托管手动触发的工具工作流（GitHub 托管 runner：`ubuntu-latest`、`ubuntu-24.04-arm`）：`tools-release.yml` 构建静态 `stress-ng`（`scripts/build-stress-ng.sh`）并发布 `tools-stress-ng-<ver>`（资产 `stress-ng-linux-{amd64,arm64}` + `SHA256SUMS`）；`tools-release-iperf2-ethtool.yml` 构建静态 iperf2 与 ethtool（`scripts/build-iperf2.sh`、`scripts/build-ethtool.sh`），分别发布 `tools-iperf2-<ver>`（资产 `iperf2-linux-{amd64,arm64}`）与 `tools-ethtool-<ver>`（资产 `ethtool-linux-{amd64,arm64}`）并附带 `SHA256SUMS`，校验静态链接、版本与回环可用性，并回填该仓库根目录 `manifest.json` 的 `releaseTag`/assets/sha256。`snc` 对 iperf/ethtool 优先使用这些静态资产，不可用时回退 apt/dnf；主仓库旧 `tools-stress-ng-0.18.07` Release 保留只读用于兼容 v0.3.0 二进制（D-61）。
 - arm64 runner：GitHub 托管 `ubuntu-24.04-arm` 可用性在 G2 前验证；若不可用，用 `ubuntu-latest` 交叉编译（必要时 QEMU 验证）。
 - stress-ng 静态构建风险：需在容器内静态链接（musl 或 glibc-static），逐项裁剪可选库；若受限，则工具发布仅提供 x86_64 静态包，arm64 走 apt/dnf（Ubuntu arm64 官方源有 stress-ng）。该风险登记见 §13。
 
@@ -813,7 +813,7 @@ spec:
 
 **第七轮增量确认（v0.5.0 以太网 iperf2 全互连检查，2026-12-26，详见需求分析 §10.7）**：
 
-21. 检查在所有节点对之间运行（含控制节点）；按 nodes.yaml 顺序全局串行执行；所有节点启动服务端并在整个检查期间保持存活；方案 B（runner 集中调度，无协调端口）；正向 + `-R`；仅 TCP；端口 5001、`-P 32`；每方向时长 = 现有检查时长；v0.7.0：必须配置 `options.nics`（节点→NIC→地址映射），旧 `options.nic` 与列表形式 `nics` 被拒绝，`nodes.yaml` 的 `nics` 被拒绝，Web/TUI 隐藏节点 NIC 行，Markdown 显示 `-`；以发起端 ethtool 协商速率为基线；恰好 90% 通过，低于 90% 继续执行再 FAIL/报告低带宽配对，速率非法 SKIP 并附待复测备注；显式可达控制节点与 NIC 地址；超时自动延长与按 NIC/配对/方向进度；全部配对明细失败优先列出；`iperf >= 2.1.0` + `ethtool` 经插件 manifest apt/dnf 安装；示例 `iperf2` 默认禁用（D-67~D-70）。
+21. 检查在所有节点对之间运行（含控制节点）；按 nodes.yaml 顺序全局串行执行；所有节点启动服务端并在整个检查期间保持存活；方案 B（runner 集中调度，无协调端口）；正向 + `-R`；仅 TCP；端口 5001、`-P 32`；每方向时长 = 现有检查时长；v0.7.0：必须配置 `options.nics`（节点→NIC→地址映射），旧 `options.nic` 与列表形式 `nics` 被拒绝，`nodes.yaml` 的 `nics` 被拒绝，Web/TUI 隐藏节点 NIC 行，Markdown 显示 `-`；以发起端 ethtool 协商速率为基线；恰好 90% 通过，低于 90% 继续执行再 FAIL/报告低带宽配对，速率非法 SKIP 并附待复测备注；显式可达控制节点与 NIC 地址；超时自动延长与按 NIC/配对/方向进度；全部配对明细失败优先列出；`iperf >= 2.1.0` + `ethtool` 经插件 manifest 安装（优先静态 GitHub 资产，回退 apt/dnf）；示例 `iperf2` 默认禁用（D-67~D-70）。
 
 **第八轮增量确认（v1.6 工作区，2026-12-31）**：
 

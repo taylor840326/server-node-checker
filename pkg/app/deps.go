@@ -346,7 +346,8 @@ func DepsInstall(ctx context.Context, o *DepsOptions) int {
 			fmt.Fprintf(errw, "deps: "+format+"\n", args...)
 		}
 		for _, tool := range tools {
-			act, ierr := deps.Install(ctx, exec, n.Name, tool, deps.InstallOptions{
+			probeTool := deps.WithInstallDir(tool, installDir)
+			act, ierr := deps.Install(ctx, exec, n.Name, probeTool, deps.InstallOptions{
 				Source:     source,
 				InstallDir: installDir,
 				Force:      o.Force,
@@ -373,7 +374,7 @@ func DepsInstall(ctx context.Context, o *DepsOptions) int {
 				}
 			}
 			// Re-probe after the action so the table reflects the final state.
-			res := deps.Probe(ctx, exec, tool, platform)
+			res := deps.Probe(ctx, exec, probeTool, platform)
 			dn.Tools = append(dn.Tools, DepsToolJSON{
 				Name: tool.Name, Required: res.Required, Found: res.Found, Status: res.Status, Path: res.Path,
 			})
