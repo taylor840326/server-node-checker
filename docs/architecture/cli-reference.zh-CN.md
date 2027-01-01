@@ -252,7 +252,7 @@ snc deps install --scenario example --config nodes.yaml --yes
 
 ## 5. `snc plugins`（v1.2：仓库管理与插件列表）
 
-插件实现（connectivity、cpu、memory、example）自 v0.3.0 起维护在独立仓库
+插件实现（connectivity、stress-ng-cpu、stress-ng-mem、example）自 v0.3.0 起维护在独立仓库
 `github.com/taylor840326/server-node-checker-plugins`，编译后的插件二进制在其 Release
 （tag `plugins-v*`）发布；`snc` 通过插件仓库管理这些二进制。详见 §16。
 
@@ -276,7 +276,7 @@ snc plugins list [--deps] [--json]
   "schemaVersion": "1",
   "plugins": [
     {
-      "name": "cpu", "version": "1.0.0",
+      "name": "stress-ng-cpu", "version": "2.0.0",
       "source": "official",
       "repo": "taylor840326/server-node-checker-plugins",
       "repoUrl": "taylor840326/server-node-checker-plugins",
@@ -459,7 +459,7 @@ spec:
       plugin: connectivity            # 框架预检，无外部依赖
       enabled: true
     - name: cpu
-      plugin: cpu                     # 插件 cpu 声明依赖 stress-ng
+      plugin: stress-ng-cpu           # 插件 stress-ng-cpu 声明依赖 stress-ng
       enabled: true
       profiles:
         fast:    { duration: 1h }
@@ -468,7 +468,7 @@ spec:
         method: all
         workers: 0
     - name: memory
-      plugin: memory                  # 插件 memory 声明依赖 stress-ng
+      plugin: stress-ng-mem           # 插件 stress-ng-mem 声明依赖 stress-ng
       enabled: true
       profiles:
         fast:    { duration: 1h }
@@ -714,7 +714,7 @@ snc clean --yes --force --json      # 允许清理已修改的登记文件，JSO
 
 插件实现拆分为独立仓库 `github.com/taylor840326/server-node-checker-plugins`：
 
-- 仓库内容：`plugins/<name>/`（connectivity、cpu、memory、example，以及 v0.5.0 起的 iperf2 源码）、`cmd/snc-plugin-<name>/`（`pluginmain.Main` 入口）、`catalog.yaml`、`manifest.json`（v1.3 起）、`scripts/build-stress-ng.sh`、`.github/workflows/`（CI、`plugins-v<version>` Release 与手动工具发布 `tools-release.yml`）。
+- 仓库内容：`plugins/<name>/`（connectivity、stress-ng-cpu、stress-ng-mem、example，以及 v0.5.0 起的 iperf2 源码）、`cmd/snc-plugin-<name>/`（`pluginmain.Main` 入口）、`catalog.yaml`、`manifest.json`（v1.3 起）、`scripts/build-stress-ng.sh`、`.github/workflows/`（CI、`plugins-v<version>` Release 与手动工具发布 `tools-release.yml`）。
 - Release tag `plugins-v<version>`，资产包含全部插件的 `linux/amd64`、`linux/arm64` 静态二进制、`catalog.yaml`（或 manifest）与校验文件（sha256、`protocolVersion`、`minSncVersion`）。
 - catalog 要求：`apiVersion: snc/v1`、`kind: PluginCatalog`、`protocolVersion: 1`；每插件必须提供 `linux/amd64` 与 `linux/arm64` 资产且 sha256 为 64 位小写十六进制；支持 `minSncVersion`、`releaseTag`、默认 criteria 与依赖声明。
 
@@ -895,7 +895,7 @@ snc clean --yes --plugins
 ### 18.4 依赖与版本
 
 - 工具：`iperf >= 2.1.0`（`-R`/`--reverse` 需要）与 `ethtool`；声明于`插件仓库 manifest.json`（apt/dnf 包名、`--version` 探测模式）；`snc deps check|install` 从所属插件仓库解析它们。
-- 插件：`server-node-checker-plugins` 中的 `iperf2` 2.0.0，发布在 `plugins-v0.1.10`（双架构二进制、固定 catalog sha256）。场景：`example` 1.0.3（要求 snc `v0.7.0`），发布在 `server-node-scenarios` `v1.2.0`。主二进制：`v0.7.0`。
+- 插件：`server-node-checker-plugins` 中的 `iperf2` 2.0.0，发布在 `plugins-v0.1.10`（双架构二进制、固定 catalog sha256）。场景：`example` 1.0.4（要求 snc `v0.7.0`），发布在 `server-node-scenarios` `v1.3.0`；插件 `stress-ng-cpu` 2.0.0 与 `stress-ng-mem` 2.0.0 随 `plugins-v0.1.11` 发布（检查项 ID 仍为 `cpu` / `memory`）。主二进制：`v0.7.0`。
 
 ### 18.5 示例
 

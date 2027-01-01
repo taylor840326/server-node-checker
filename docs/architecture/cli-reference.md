@@ -252,7 +252,7 @@ snc deps install --scenario example --config nodes.yaml --yes
 
 ## 5. `snc plugins` (v1.2: repository management and plugin list)
 
-Since v0.3.0, plugin implementations (connectivity, cpu, memory, example) are maintained in the independent repository
+Since v0.3.0, plugin implementations (connectivity, stress-ng-cpu, stress-ng-mem, example) are maintained in the independent repository
 `github.com/taylor840326/server-node-checker-plugins`, and the compiled plugin binaries are published in its Releases
 (tag `plugins-v*`); `snc` manages these binaries through plugin repositories. See §16 for details.
 
@@ -276,7 +276,7 @@ Table columns (default): `NAME · VERSION · SOURCE · REPO · DESCRIPTION`; `--
   "schemaVersion": "1",
   "plugins": [
     {
-      "name": "cpu", "version": "1.0.0",
+      "name": "stress-ng-cpu", "version": "2.0.0",
       "source": "official",
       "repo": "taylor840326/server-node-checker-plugins",
       "repoUrl": "taylor840326/server-node-checker-plugins",
@@ -459,7 +459,7 @@ spec:
       plugin: connectivity            # framework preflight, no external dependencies
       enabled: true
     - name: cpu
-      plugin: cpu                     # plugin cpu declares dependency on stress-ng
+      plugin: stress-ng-cpu           # plugin stress-ng-cpu declares dependency on stress-ng
       enabled: true
       profiles:
         fast:    { duration: 1h }
@@ -468,7 +468,7 @@ spec:
         method: all
         workers: 0
     - name: memory
-      plugin: memory                  # plugin memory declares dependency on stress-ng
+      plugin: stress-ng-mem           # plugin stress-ng-mem declares dependency on stress-ng
       enabled: true
       profiles:
         fast:    { duration: 1h }
@@ -714,7 +714,7 @@ snc clean --yes --force --json      # allow cleaning modified registered files, 
 
 Plugin implementations are split into the independent repository `github.com/taylor840326/server-node-checker-plugins`:
 
-- Repository contents: `plugins/<name>/` (connectivity, cpu, memory, example, and iperf2 since v0.5.0 source), `cmd/snc-plugin-<name>/` (`pluginmain.Main` entry), `catalog.yaml`, `manifest.json` (since v1.3), `scripts/build-stress-ng.sh`, `.github/workflows/` (CI, `plugins-v<version>` Release, and manual tool release `tools-release.yml`).
+- Repository contents: `plugins/<name>/` (connectivity, stress-ng-cpu, stress-ng-mem, example, and iperf2 since v0.5.0 source), `cmd/snc-plugin-<name>/` (`pluginmain.Main` entry), `catalog.yaml`, `manifest.json` (since v1.3), `scripts/build-stress-ng.sh`, `.github/workflows/` (CI, `plugins-v<version>` Release, and manual tool release `tools-release.yml`).
 - Release tag `plugins-v<version>`; assets include `linux/amd64` and `linux/arm64` static binaries for all plugins, `catalog.yaml` (or manifest), and verification files (sha256, `protocolVersion`, `minSncVersion`).
 - Catalog requirements: `apiVersion: snc/v1`, `kind: PluginCatalog`, `protocolVersion: 1`; every plugin must provide `linux/amd64` and `linux/arm64` assets with sha256 as 64-character lowercase hex; supports `minSncVersion`, `releaseTag`, default criteria, and dependency declarations.
 
@@ -895,7 +895,7 @@ Per-direction duration is the existing check duration (scenario profile duration
 ### 18.4 Dependencies and Versions
 
 - Tools: `iperf >= 2.1.0` (required for `-R`/`--reverse`) and `ethtool`; declared in `plugin repository manifest.json` (apt/dnf package names, `--version` probe pattern); `snc deps check|install` resolves them from the owning plugin repository.
-- Plugin: `iperf2` 2.0.0 in `server-node-checker-plugins`, published in `plugins-v0.1.10` (dual-arch binaries, pinned catalog sha256). Scenario: `example` 1.0.3 (requires snc `v0.7.0`), published in `server-node-scenarios` `v1.2.0`. Main binary: `v0.7.0`.
+- Plugin: `iperf2` 2.0.0 in `server-node-checker-plugins`, published in `plugins-v0.1.10` (dual-arch binaries, pinned catalog sha256). Scenario: `example` 1.0.4 (requires snc `v0.7.0`), published in `server-node-scenarios` `v1.3.0`; plugins `stress-ng-cpu` 2.0.0 and `stress-ng-mem` 2.0.0 ship in `plugins-v0.1.11` (check IDs remain `cpu` / `memory`). Main binary: `v0.7.0`.
 
 ### 18.5 Examples
 

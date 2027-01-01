@@ -95,7 +95,7 @@ server-node-checker/
 ```
 
 > `internal/` 不再使用；所有内部实现位于 `pkg/`。
-> **插件实现（connectivity/cpu/memory/example，v0.5.0 起新增 iperf2）自 v0.3.0 起维护在独立 GitHub 仓库 `server-node-checker-plugins`**（ADR-014）：`plugins/<name>/` 源码 + `cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）+ `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/`（CI + `plugins-v*` Release + 手动工具发布 `tools-release.yml`）；本仓库保留插件 SDK/协议/宿主（`pkg/plugin`、`pkg/pluginrepo`）与主流程。主仓库不再编译任何内置检查插件，也不再内嵌工具清单。v0.5.0 的 `iperf2` 插件在 catalog 中声明 `pairwise: true`，其二进制支持 `server`/`client` 子命令。v0.5.1 增加 `Data.Findings` 协议扩展：外部插件可返回自身生成的 findings/判定（含 SKIP），宿主在非空时直接使用而不再按 criteria 规则求值；插件仓库 `plugins-v0.1.4` 新增 `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`、`sysdisk`、`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi`。v0.6.2 增加 `Data.Consistency` 协议扩展：每个节点采集完成后 runner 跨节点比较声明指标，追加 PASS/SKIP 的 `*_consistency` finding，并仅将偏离多数的少数节点（平票时全部节点）提升为 WARN。
+> **插件实现（connectivity/stress-ng-cpu/stress-ng-mem/example，v0.5.0 起新增 iperf2）自 v0.3.0 起维护在独立 GitHub 仓库 `server-node-checker-plugins`**（ADR-014）：`plugins/<name>/` 源码 + `cmd/snc-plugin-<name>/` 入口（`pluginmain.Main`）+ `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/`（CI + `plugins-v*` Release + 手动工具发布 `tools-release.yml`）；本仓库保留插件 SDK/协议/宿主（`pkg/plugin`、`pkg/pluginrepo`）与主流程。主仓库不再编译任何内置检查插件，也不再内嵌工具清单。v0.5.0 的 `iperf2` 插件在 catalog 中声明 `pairwise: true`，其二进制支持 `server`/`client` 子命令。v0.5.1 增加 `Data.Findings` 协议扩展：外部插件可返回自身生成的 findings/判定（含 SKIP），宿主在非空时直接使用而不再按 criteria 规则求值；插件仓库 `plugins-v0.1.4` 新增 `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`、`sysdisk`、`datadisk`、`host-baseline`、`dmi`、`nic-link`、`ipmi`。v0.6.2 增加 `Data.Consistency` 协议扩展：每个节点采集完成后 runner 跨节点比较声明指标，追加 PASS/SKIP 的 `*_consistency` finding，并仅将偏离多数的少数节点（平票时全部节点）提升为 WARN。
 > **场景（scenario + 默认 criteria）维护在独立 GitHub 仓库 `server-node-scenarios`**（D-22 / P-17），不放入本仓库、不内嵌进二进制；本仓库仅在 `tests/fixtures/scenarios/` 放测试用样例。
 
 ---
@@ -205,7 +205,7 @@ runner 汇总为 CheckResult（节点级 + 检查项级），写入 state
 
 - 独立仓库 `server-node-checker-plugins` 维护插件源码、`catalog.yaml`、外部工具清单 `manifest.json` 与发布工作流；`connectivity`/`cpu`/`memory` 从主仓库迁入，逻辑保持不变。
 - 插件以 `snc-plugin-<name>` 静态二进制发布（`CGO_ENABLED=0`，支持 `linux/amd64`、`linux/arm64`，模块依赖主仓库 SDK `github.com/taylor840326/server-node-checker`）。
-- Release 规范：tag `plugins-v<version>`；资产包含全部插件的双架构静态二进制、`catalog.yaml`（或 manifest）与校验文件（`SHA256SUMS`/checksums，含 sha256、`protocolVersion`、`minSncVersion`）；官方仓库同样发布 connectivity/cpu/memory/example 全部插件二进制。主仓库 `.github/workflows/release.yml` 发布 `v*` tag 的 `snc`；插件仓库的发布工作流在 Release 后回填 `catalog.yaml` 的 `releaseTag`/资产 sha256 并提交到其 `main`。
+- Release 规范：tag `plugins-v<version>`；资产包含全部插件的双架构静态二进制、`catalog.yaml`（或 manifest）与校验文件（`SHA256SUMS`/checksums，含 sha256、`protocolVersion`、`minSncVersion`）；官方仓库同样发布 connectivity/stress-ng-cpu/stress-ng-mem/example 全部插件二进制。主仓库 `.github/workflows/release.yml` 发布 `v*` tag 的 `snc`；插件仓库的发布工作流在 Release 后回填 `catalog.yaml` 的 `releaseTag`/资产 sha256 并提交到其 `main`。
 - catalog（`apiVersion: snc/v1`、`kind: PluginCatalog`、`protocolVersion: 1`、`minSncVersion`、`releaseTag`、`plugins[]`）：每个插件含 `name/category/version/description/checks/order/defaults/requirements/platforms/assets/defaultCriteria`；`assets` 以平台为键（必须覆盖 linux/amd64、linux/arm64），每项为 `{file, url?, sha256}`（文件名为纯文件名，sha256 为 64 位小写十六进制）；解析使用严格 YAML（未知字段报错），协议版本与 `minSncVersion` 不兼容时显式报错拒绝。
 - 工具清单 `manifest.json`（v0.4.0，ADR-015）：仓库根目录，schema 与旧主仓库版本一致（`schemaVersion: "1"`, `tools.<name>.{minVersion,repo,releaseTag,assets,sha256,apt,dnf,epel}`），v0.4.0 新增可选探测字段 `paths`（绝对路径候选，按序探测后回退 PATH）、`versionArgs`（默认 `--version`）、`versionPattern`（正则，优先取捕获组 1）。`plugins add/update --yes` 随 catalog 一并拉取（缺失允许，视为空；存在但非法则失败且不写部分文件），缓存到 `$XDG_DATA_HOME/snc/plugins/<repo>/manifest.json` 并登记 `type=plugin` 台账；`plugins remove` 删除缓存 catalog+manifest（插件二进制保留）。
 
@@ -457,13 +457,13 @@ spec:
       plugin: connectivity          # 框架内置（SSH/sudo/分发）
       enabled: true
     - name: cpu
-      plugin: cpu
+      plugin: stress-ng-cpu
       enabled: true
       profiles:
         fast:    { duration: 1h }
         durable: { duration: 24h }
     - name: memory
-      plugin: memory
+      plugin: stress-ng-mem
       enabled: true
       options:
         targetPercent: 80

@@ -185,7 +185,7 @@ grep -q '"errors": 0' /tmp/clean.json
 [ ! -e /root/.config/snc/scenarios ]
 [ ! -e /root/.local/share/snc/plugins/local/catalog.yaml ]
 [ ! -e /root/.local/share/snc/plugins/local/manifest.json ]
-[ ! -e /root/.local/share/snc/plugins/local/cpu ]
+[ ! -e /root/.local/share/snc/plugins/local/stress-ng-cpu ]
 [ ! -e "$LEDGER" ]
 [ -x /usr/local/bin/stress-ng ]
 [ -x /usr/local/bin/snc ]
@@ -198,12 +198,12 @@ echo "==> plugin commands (list shows repo, remove keeps binaries, clean removes
 snc plugins remove local >/dev/null
 snc plugins add /work/dist/e2e/plugins-repo --name local --yes >/dev/null
 snc plugins list --json > /tmp/plugins.json
-grep -q '"name": "cpu"' /tmp/plugins.json
+grep -q '"name": "stress-ng-cpu"' /tmp/plugins.json
 grep -q '"source": "local"' /tmp/plugins.json
 snc plugins remove local >/dev/null
-[ -f /root/.local/share/snc/plugins/local/cpu/1.0.0/linux/$ARCH/snc-plugin-cpu-linux-$ARCH ]
-if snc plugins list --json | grep -q '"name": "cpu"'; then
-  echo "plugins list still shows cpu after remove"
+[ -f /root/.local/share/snc/plugins/local/stress-ng-cpu/2.0.0/linux/$ARCH/snc-plugin-stress-ng-cpu-linux-$ARCH ]
+if snc plugins list --json | grep -q '"name": "stress-ng-cpu"'; then
+  echo "plugins list still shows stress-ng-cpu after remove"
   exit 1
 fi
 snc clean --yes --plugins --json > /tmp/clean-plugins.json

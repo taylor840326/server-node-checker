@@ -95,7 +95,7 @@ server-node-checker/
 ```
 
 > `internal/` is no longer used; all internal implementations live under `pkg/`.
-> **Plugin implementations (connectivity/cpu/memory/example, and iperf2 since v0.5.0) have been maintained since v0.3.0 in the standalone GitHub repository `server-node-checker-plugins`** (ADR-014): `plugins/<name>/` source + `cmd/snc-plugin-<name>/` entry (`pluginmain.Main`) + `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/` (CI + `plugins-v*` Release + manual tool release `tools-release.yml`); this repository keeps the plugin SDK/protocol/host (`pkg/plugin`, `pkg/pluginrepo`) and the main flow. The main repository no longer compiles any built-in inspection plugins, nor embeds a tool manifest. The v0.5.0 `iperf2` plugin is declared `pairwise: true` in the catalog and its binary supports the `server`/`client` subcommands. v0.5.1 adds the `Data.Findings` protocol extension: external plugins may return their own findings/verdict (including SKIP) and the host uses them instead of criteria rules when present; v0.6.2 adds `Data.Consistency`: after per-node collection the runner compares each declared metric across nodes, adds a PASS/SKIP `*_consistency` finding, and raises only minority nodes (or all nodes on a tie) to WARN; plugin repo `plugins-v0.1.4` adds `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`, `sysdisk`, `datadisk`, `host-baseline`, `dmi`, `nic-link`, `ipmi`.
+> **Plugin implementations (connectivity/stress-ng-cpu/stress-ng-mem/example, and iperf2 since v0.5.0) have been maintained since v0.3.0 in the standalone GitHub repository `server-node-checker-plugins`** (ADR-014): `plugins/<name>/` source + `cmd/snc-plugin-<name>/` entry (`pluginmain.Main`) + `catalog.yaml` + `manifest.json` + `scripts/build-stress-ng.sh` + `.github/workflows/` (CI + `plugins-v*` Release + manual tool release `tools-release.yml`); this repository keeps the plugin SDK/protocol/host (`pkg/plugin`, `pkg/pluginrepo`) and the main flow. The main repository no longer compiles any built-in inspection plugins, nor embeds a tool manifest. The v0.5.0 `iperf2` plugin is declared `pairwise: true` in the catalog and its binary supports the `server`/`client` subcommands. v0.5.1 adds the `Data.Findings` protocol extension: external plugins may return their own findings/verdict (including SKIP) and the host uses them instead of criteria rules when present; v0.6.2 adds `Data.Consistency`: after per-node collection the runner compares each declared metric across nodes, adds a PASS/SKIP `*_consistency` finding, and raises only minority nodes (or all nodes on a tie) to WARN; plugin repo `plugins-v0.1.4` adds `amd-cpu`/`amd-memory`/`amd-numa`/`amd-iommu`, `sysdisk`, `datadisk`, `host-baseline`, `dmi`, `nic-link`, `ipmi`.
 > **Scenarios (scenario + default criteria) are maintained in the standalone GitHub repository `server-node-scenarios`** (D-22 / P-17), not placed in this repository and not embedded in the binary; this repository only keeps test samples under `tests/fixtures/scenarios/`.
 
 ---
@@ -205,7 +205,7 @@ runner aggregates into CheckResult (node-level + check-level), writes to state
 
 - The standalone repository `server-node-checker-plugins` maintains plugin source, `catalog.yaml`, the external tool manifest `manifest.json`, and release workflows; `connectivity`/`cpu`/`memory` were moved from the main repository with unchanged logic.
 - Plugins are released as `snc-plugin-<name>` static binaries (`CGO_ENABLED=0`, supporting `linux/amd64`, `linux/arm64`, with the module depending on the main repository SDK `github.com/taylor840326/server-node-checker`).
-- Release convention: tag `plugins-v<version>`; assets include dual-architecture static binaries for all plugins, `catalog.yaml` (or manifest), and checksum files (`SHA256SUMS`/checksums, containing sha256, `protocolVersion`, `minSncVersion`); the official repository also releases binaries for all connectivity/cpu/memory/example plugins. The main repository's `.github/workflows/release.yml` releases `snc` for `v*` tags; the plugin repository's release workflow backfills `releaseTag`/asset sha256 in `catalog.yaml` after the Release and commits to its `main`.
+- Release convention: tag `plugins-v<version>`; assets include dual-architecture static binaries for all plugins, `catalog.yaml` (or manifest), and checksum files (`SHA256SUMS`/checksums, containing sha256, `protocolVersion`, `minSncVersion`); the official repository also releases binaries for all connectivity/stress-ng-cpu/stress-ng-mem/example plugins. The main repository's `.github/workflows/release.yml` releases `snc` for `v*` tags; the plugin repository's release workflow backfills `releaseTag`/asset sha256 in `catalog.yaml` after the Release and commits to its `main`.
 - catalog (`apiVersion: snc/v1`, `kind: PluginCatalog`, `protocolVersion: 1`, `minSncVersion`, `releaseTag`, `plugins[]`): each plugin contains `name/category/version/description/checks/order/defaults/requirements/platforms/assets/defaultCriteria`; `assets` is keyed by platform (must cover linux/amd64 and linux/arm64), each entry is `{file, url?, sha256}` (filename is a bare filename, sha256 is 64 lowercase hex characters); parsing uses strict YAML (unknown fields are errors), and incompatible protocol version or `minSncVersion` is explicitly rejected with an error.
 - Tool manifest `manifest.json` (v0.4.0, ADR-015): at the repository root, schema identical to the old main-repository version (`schemaVersion: "1"`, `tools.<name>.{minVersion,repo,releaseTag,assets,sha256,apt,dnf,epel}`); v0.4.0 adds optional probing fields `paths` (absolute path candidates, probed in order then falling back to PATH), `versionArgs` (default `--version`), `versionPattern` (regex; capture group 1 preferred). `plugins add/update --yes` fetches it together with the catalog (missing is allowed and treated as empty; present but invalid fails without writing partial files), caches it to `$XDG_DATA_HOME/snc/plugins/<repo>/manifest.json`, and registers a `type=plugin` ledger entry; `plugins remove` deletes the cached catalog+manifest (plugin binaries are kept).
 
@@ -458,13 +458,13 @@ spec:
       plugin: connectivity          # framework built-in (SSH/sudo/distribution)
       enabled: true
     - name: cpu
-      plugin: cpu
+      plugin: stress-ng-cpu
       enabled: true
       profiles:
         fast:    { duration: 1h }
         durable: { duration: 24h }
     - name: memory
-      plugin: memory
+      plugin: stress-ng-mem
       enabled: true
       options:
         targetPercent: 80

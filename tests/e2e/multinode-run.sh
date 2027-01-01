@@ -40,6 +40,6 @@ fi
 grep -q '"type": "remote-dir"' /tmp/clean-remote.json
 grep -q '"errors": 0' /tmp/clean-remote.json
 [ -f /work/dist/e2e/example-multi.json ]
-if [ -d /root/.local/share/snc/plugins/local/cpu ]; then
+if [ -d /root/.local/share/snc/plugins/local/stress-ng-cpu ]; then
   : # plugin binaries are still installed here; only clean --plugins removes them
 fi
